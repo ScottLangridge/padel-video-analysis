@@ -180,6 +180,7 @@ class Rally(_Record):
     server: Optional[str] = None             # summary
     serving_team: Optional[str] = None       # summary
     sides: Optional[dict] = None             # {"A": "near"|"far", "B": ...}; None = unknown
+    teams: Optional[dict] = None             # line-up {"A": [pid, pid], "B": [...]}; None = players[].team
     winner_team: Optional[str] = None
     end_reason: str = "unknown"
     last_hitter: Optional[str] = None        # summary
@@ -801,9 +802,19 @@ def normalise(m: dict) -> dict:
         for f, v in derived.items():
             if not manual(f) and v is not None:
                 r[f] = v
-        if not manual("serving_team") and teams.get(r.get("server")):
-            r["serving_team"] = teams[r["server"]]
+        st = rally_team_of(r, r.get("server"), teams.get(r.get("server")))
+        if not manual("serving_team") and st:
+            r["serving_team"] = st
     return m
+
+
+def rally_team_of(rally: dict, pid: Optional[str], fallback: Optional[str]) -> Optional[str]:
+    """A player's team in one rally: the rally's line-up (`rally.teams`) if it has one, otherwise
+    `fallback` (their players[].team). SCHEMA.md §5: partners may rotate between sets."""
+    for team, ps in ((rally or {}).get("teams") or {}).items():
+        if pid in (ps or []):
+            return team
+    return fallback
 
 
 # ---------------------------------------------------------------------------
@@ -986,6 +997,12 @@ def validate(match: Match | dict) -> list:
         enum(r.get("end_reason"), END_REASONS, f"{w}.end_reason", nullable=False)
         if r.get("server") is not None and r["server"] not in players:
             err(f"{w}: unknown server {r['server']}")
+        lineup = r.get("teams")
+        if lineup is not None:
+            members = sorted(p for ps in lineup.values() for p in (ps or []))
+            if set(lineup) != {"A", "B"} or members != ["P1", "P2", "P3", "P4"] \
+                    or any(len(ps or []) != 2 for ps in lineup.values()):
+                err(f"{w}: teams must map A and B to 2 players each, P1..P4 once, got {lineup}")
         sides = r.get("sides")
         if sides is None:
             warn(f"{w}: sides unknown (loaders fall back to the court half of the serve)")

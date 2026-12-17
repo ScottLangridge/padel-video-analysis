@@ -9,6 +9,7 @@
     {"name": "H4 ghost records are skipped", "layers": [{"rallies": {"R999": {"winner_team": "B"}}, "shots": {"R999-S01": {"type": "lob"}}, "events": {"X-E99999": {"in": false}}, "segments": {"77.5": {"kind": "dead"}}}]},
     {"name": "H4 complete new records are created", "layers": [{"rallies": {"R900": {"start_t": 5330.0, "end_t": 5340.0, "index": 41, "winner_team": "A", "end_reason": "winner"}}}]},
     {"name": "H4 malformed layer parts", "layers": [{"players": "x", "rallies": [1, 2], "shots": {"R002-S01": 5}, "match": "nope"}, "not an object"]},
+    {"name": "rally line-up (rally.teams) decides serving_team", "layers": [{"rallies": {"R005": {"teams": {"A": ["P2", "P3"], "B": ["P1", "P4"]}}, "R006": {"teams": {"A": ["P2", "P4"], "B": ["P1", "P3"]}}}}]},
     {"name": "delete rally cascades", "layers": [{"rallies": {"R002": null}}]},
     {"name": "M6 shot moved to another rally moves its events", "layers": [{"shots": {"R002-S03": {"rally_id": "R003"}}}]},
     {"name": "two layers, the later wins", "layers": [{"players": {"P1": {"name": "Scott"}}, "rallies": {"R001": {"winner_team": "A"}}}, {"players": {"P1": {"name": "Scotty"}}, "rallies": {"R001": {"winner_team": null}}}]},

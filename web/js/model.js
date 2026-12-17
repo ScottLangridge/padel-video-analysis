@@ -280,9 +280,17 @@ export function normalise(m) {
     const derived = { serve_t: deciding?.t ?? null, server: deciding?.player ?? null, last_hitter: last?.player ?? null };
     const manual = (f) => r.prov?.[f]?.source === "manual";
     for (const [f, v] of Object.entries(derived)) if (!manual(f) && v != null) r[f] = v;
-    if (!manual("serving_team") && teams.get(r.server)) r.serving_team = teams.get(r.server);
+    const st = rallyTeamOf(r, r.server, teams.get(r.server));
+    if (!manual("serving_team") && st) r.serving_team = st;
   }
   return m;
+}
+
+/** A player's team in one rally: the rally's line-up (`rally.teams`) if it has one, otherwise
+ *  `fallback` (their players[].team). SCHEMA.md §5: partners may rotate between sets. */
+export function rallyTeamOf(rally, pid, fallback) {
+  for (const [team, ps] of Object.entries(rally?.teams ?? {})) if ((ps ?? []).includes(pid)) return team;
+  return fallback ?? null;
 }
 
 // ---------------------------------------------------------------------------
@@ -311,7 +319,7 @@ function hydrate(m) {
     s.hit = hit ?? null;
     s.t = hit?.t ?? null;
     s.player = hit?.player ?? null;
-    s.team = players.get(s.player)?.team ?? null;
+    s.team = rallyTeamOf(rallies.get(s.rally_id), s.player, players.get(s.player)?.team);
     s.contact_px = hit?.px ?? null;
     s.contact_court = hit?.court ?? null;
     // Ball facts of the shot come only from events at or after its hit, so a pre-serve
@@ -496,7 +504,7 @@ export function segmentAt(match, t) {
 
 /** The rally side ("near"|"far") of a player in a given rally. */
 export function sideOf(match, rally, playerId) {
-  const team = match.index.players.get(playerId)?.team;
+  const team = rallyTeamOf(rally, playerId, match.index.players.get(playerId)?.team);
   return team ? rally.sides?.[team] ?? null : null;
 }
 

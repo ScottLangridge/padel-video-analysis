@@ -88,7 +88,7 @@ data/<match_id>/
   net zone `0 ≤ d < 3`, no-man's-land `3 ≤ d < 7`, back `d ≥ 7`. The boundaries are configurable in
   `config.js` (`ZONES`). Zones are **derived** at load time and are not stored, so changing the config
   changes every stat.
-* Teams switch ends during a match (after odd games: 1, 3, 5, ...). Court coordinates are fixed to the
+* Teams switch ends during a match (in competition after odd games: 1, 3, 5, ...; in court7_2026-12-16 only between sets). Court coordinates are fixed to the
   court, not to the team. Each rally records which end each team occupied (`rally.sides`).
 * **Left and right in outcomes** (`out_left`, `out_right`) are from the **hitter's point of view**,
   facing the opponent. A near-side hitter's left is −x. A far-side hitter's left is +x. The raw
@@ -206,6 +206,8 @@ Exactly 4 entries:
 ```
 
 `P1` and `P2` are team A (near end at the start). `P3` and `P4` are team B. `name` defaults to `"Player N"`.
+`team` is the line-up at the start of the match. Partners can rotate later (for example a new pairing
+for the last set): a rally that has `teams` (§5) uses that line-up instead.
 The UI edits names through overrides or localStorage. `handedness` (`"right"|"left"|null`) is optional.
 
 ## 5. `rallies`
@@ -219,6 +221,7 @@ One entry per point, plus point lets (§2.1). They are ordered by `start_t` and 
   "serve_t": 1234.6,                       // summary: contact time of the deciding serve
   "server": "P3", "serving_team": "B",
   "sides": { "A": "far", "B": "near" },    // the end each team occupies in this rally; null = unknown
+  "teams": { "A": ["P1", "P4"], "B": ["P2", "P3"] },   // optional line-up of this rally; absent/null = players[].team
   "winner_team": "A",                      // "A" | "B" | null (point let, or unknown)
   "end_reason": "out_back",                // winner|error|out_left|out_right|out_back|net|double_fault|let|unknown
   "last_hitter": "P4",                     // summary
@@ -230,6 +233,11 @@ One entry per point, plus point lets (§2.1). They are ordered by `start_t` and 
 ```
 
 * `start_t` and `end_t` are required.
+* `teams` (optional) is the line-up for this rally when partners rotate during the match. Team letters
+  then mean "the pair called A in this rally". Every per-rally team lookup (`serving_team`,
+  `shot.team`, the side of a player) uses `rally.teams` first and `players[].team` otherwise
+  (`model.rally_team_of` / `rallyTeamOf`). Whole-match team totals that group by `players[].team`
+  are only meaningful while the line-up is fixed.
 * `score_before` is optional. `points` uses `"0"|"15"|"30"|"40"|"AD"`, or integers in a tie-break
   (`[5, 4]`). `games` and `sets` list team A first. Completed sets go in `sets`, and the current set's
   games go in `games`. The top-level `format` (optional) says how the match is scored: `golden_point`
