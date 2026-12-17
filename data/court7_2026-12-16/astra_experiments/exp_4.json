@@ -1,0 +1,261 @@
+{
+ "requests": [
+  {
+   "input_tokens": 11601,
+   "cached_input_tokens": 0,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 311,
+   "reasoning_output_tokens": 0,
+   "total_tokens": 11912
+  },
+  {
+   "input_tokens": 39248,
+   "cached_input_tokens": 11598,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 792,
+   "reasoning_output_tokens": 20,
+   "total_tokens": 40040
+  }
+ ],
+ "key": "7b875beef7102396",
+ "tag": "exp_4",
+ "purpose": "exp4 batched 3-min rally+hit list, sparse frames + audio",
+ "offset_s": 1140.0,
+ "clip": "s1140_d180_hsrc_a.mp4",
+ "view": {
+  "start": 0.0,
+  "end": 180.0,
+  "fps": 2.0,
+  "res": 240,
+  "modalities": [
+   "frames",
+   "audio"
+  ]
+ },
+ "effort": "low",
+ "usage": {
+  "input_tokens": 50849,
+  "cached_input_tokens": 11598,
+  "output_tokens": 1103,
+  "reasoning_output_tokens": 20,
+  "tool_calls": 34
+ },
+ "answer": {
+  "notes": "The single tool call returned footage only through 103.5 seconds, so the remaining 76.5 seconds could not be assessed. Contact times are approximate, and some far-side shots and point endings are uncertain because of the sparse frames and sounds from adjacent courts.",
+  "rallies": [
+   {
+    "end_reason": "winner",
+    "end_s": 8.1,
+    "hits": [
+     {
+      "shot": "serve",
+      "side": "left",
+      "t": 3.2,
+      "team": "near"
+     },
+     {
+      "shot": "return",
+      "side": "right",
+      "t": 4.7,
+      "team": "far"
+     }
+    ],
+    "last_hitter_team": "far",
+    "server_side": "left",
+    "server_team": "near",
+    "start_s": 3.2,
+    "winner_team": "far"
+   },
+   {
+    "end_reason": "winner",
+    "end_s": 37.8,
+    "hits": [
+     {
+      "shot": "serve",
+      "side": "right",
+      "t": 19.8,
+      "team": "near"
+     },
+     {
+      "shot": "serve",
+      "side": "right",
+      "t": 24.85,
+      "team": "near"
+     },
+     {
+      "shot": "return",
+      "side": "left",
+      "t": 26.6,
+      "team": "far"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "left",
+      "t": 28.55,
+      "team": "near"
+     },
+     {
+      "shot": "volley",
+      "side": "right",
+      "t": 30.2,
+      "team": "far"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "right",
+      "t": 31.2,
+      "team": "near"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "left",
+      "t": 33.15,
+      "team": "far"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "right",
+      "t": 34.7,
+      "team": "near"
+     },
+     {
+      "shot": "volley",
+      "side": "right",
+      "t": 35.95,
+      "team": "far"
+     }
+    ],
+    "last_hitter_team": "far",
+    "server_side": "right",
+    "server_team": "near",
+    "start_s": 19.8,
+    "winner_team": "far"
+   },
+   {
+    "end_reason": "net",
+    "end_s": 78.55,
+    "hits": [
+     {
+      "shot": "serve",
+      "side": "left",
+      "t": 53.05,
+      "team": "near"
+     },
+     {
+      "shot": "return",
+      "side": "right",
+      "t": 54.15,
+      "team": "far"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "right",
+      "t": 55.7,
+      "team": "near"
+     },
+     {
+      "shot": "lob",
+      "side": "left",
+      "t": 57.95,
+      "team": "far"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "right",
+      "t": 59.9,
+      "team": "near"
+     },
+     {
+      "shot": "volley",
+      "side": "right",
+      "t": 61,
+      "team": "far"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "left",
+      "t": 63.1,
+      "team": "near"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "right",
+      "t": 64.85,
+      "team": "far"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "right",
+      "t": 66.35,
+      "team": "near"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "right",
+      "t": 67.75,
+      "team": "far"
+     },
+     {
+      "shot": "lob",
+      "side": "left",
+      "t": 69.7,
+      "team": "near"
+     },
+     {
+      "shot": "lob",
+      "side": "right",
+      "t": 73.2,
+      "team": "far"
+     },
+     {
+      "shot": "volley",
+      "side": "left",
+      "t": 75.1,
+      "team": "near"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "right",
+      "t": 76.45,
+      "team": "far"
+     },
+     {
+      "shot": "groundstroke",
+      "side": "right",
+      "t": 77.95,
+      "team": "near"
+     }
+    ],
+    "last_hitter_team": "near",
+    "server_side": "left",
+    "server_team": "near",
+    "start_s": 53.05,
+    "winner_team": "far"
+   },
+   {
+    "end_reason": "net",
+    "end_s": 100.35,
+    "hits": [
+     {
+      "shot": "serve",
+      "side": "left",
+      "t": 98.05,
+      "team": "far"
+     },
+     {
+      "shot": "return",
+      "side": "right",
+      "t": 99.65,
+      "team": "near"
+     }
+    ],
+    "last_hitter_team": "near",
+    "server_side": "left",
+    "server_team": "far",
+    "start_s": 98.05,
+    "winner_team": "far"
+   }
+  ]
+ },
+ "created": "2026-12-17T01:39:57"
+}

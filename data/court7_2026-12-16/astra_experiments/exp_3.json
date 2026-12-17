@@ -1,0 +1,109 @@
+{
+ "requests": [
+  {
+   "input_tokens": 11582,
+   "cached_input_tokens": 0,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 314,
+   "reasoning_output_tokens": 0,
+   "total_tokens": 11896
+  },
+  {
+   "input_tokens": 37057,
+   "cached_input_tokens": 11579,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 419,
+   "reasoning_output_tokens": 34,
+   "total_tokens": 37476
+  }
+ ],
+ "key": "bf0eddec28f9f32c",
+ "tag": "exp_3",
+ "purpose": "exp3 = exp2 with code-mode output cap lifted",
+ "offset_s": 1159.0,
+ "clip": "s1159_d12_hsrc_a.mp4",
+ "view": {
+  "start": 0.0,
+  "end": 12.0,
+  "fps": 10.0,
+  "res": 360,
+  "modalities": [
+   "frames",
+   "audio"
+  ]
+ },
+ "effort": "low",
+ "usage": {
+  "input_tokens": 48639,
+  "cached_input_tokens": 11579,
+  "output_tokens": 733,
+  "reasoning_output_tokens": 34,
+  "tool_calls": 18
+ },
+ "answer": {
+  "notes": "High confidence in the near-side contacts. Far-side contacts and bounce times are approximate because the ball is small. Audio helped confirm the impacts. The first serve appears to hit the net, followed by a second serve. The rally is still in progress at the cut.",
+  "rally_end": {
+   "end_reason": "rally_continues_past_clip",
+   "t": 12.0,
+   "winner_team": "unknown"
+  },
+  "shots": [
+   {
+    "bounce_side": "near",
+    "bounce_t": 1.8,
+    "cue": "both",
+    "hitter_desc": "Grey/dark-green shirt, dark shorts",
+    "hitter_side": "right",
+    "hitter_team": "near",
+    "outcome": "error_net",
+    "shot_type": "serve",
+    "t": 0.82
+   },
+   {
+    "bounce_side": "far",
+    "bounce_t": 6.6,
+    "cue": "both",
+    "hitter_desc": "Grey/dark-green shirt, dark shorts",
+    "hitter_side": "right",
+    "hitter_team": "near",
+    "outcome": "in_play",
+    "shot_type": "serve",
+    "t": 5.92
+   },
+   {
+    "bounce_side": "near",
+    "bounce_t": 8.85,
+    "cue": "both",
+    "hitter_desc": "White/light-grey shirt, light shorts",
+    "hitter_side": "left",
+    "hitter_team": "far",
+    "outcome": "in_play",
+    "shot_type": "return",
+    "t": 7.6
+   },
+   {
+    "bounce_side": "none",
+    "bounce_t": null,
+    "cue": "both",
+    "hitter_desc": "Orange/red shirt, dark shorts",
+    "hitter_side": "left",
+    "hitter_team": "near",
+    "outcome": "in_play",
+    "shot_type": "lob",
+    "t": 9.55
+   },
+   {
+    "bounce_side": "near",
+    "bounce_t": 11.67,
+    "cue": "both",
+    "hitter_desc": "Black/dark shirt, dark shorts",
+    "hitter_side": "right",
+    "hitter_team": "far",
+    "outcome": "in_play",
+    "shot_type": "smash",
+    "t": 11.15
+   }
+  ]
+ },
+ "created": "2026-12-17T01:36:43"
+}

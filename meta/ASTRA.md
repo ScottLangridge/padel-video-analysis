@@ -9,6 +9,8 @@ Legend:
 
 Public information is thin. OpenAI publishes no maximum duration, no per-frame token formula, and no spatial or timestamp accuracy figures for video. The most precise facts below come from the local tool schema and token counts in past sessions, not from public docs.
 
+**Read "Empirical findings (2026-12-17)" at the end first.** It supersedes the template and estimates below where they differ. Call Astra only through `pipeline/astra.py`.
+
 ## Capabilities
 
 ### How it sees video
@@ -99,6 +101,8 @@ The public Responses API equivalent is `video_read`, with `frames.fps`, `frames.
 
 ## How to call it from this project
 
+> Superseded: use `pipeline/astra.py` (see Empirical findings). The template below is missing the exec pragma, so it silently loses frames.
+
 Recommended template [I], built only from documented flags. Run it from an empty scratch dir so no repo `AGENTS.md` is loaded and the model has nothing to explore:
 
 ```bash
@@ -162,3 +166,46 @@ Notes on the flags:
 7. **Flag survival**: confirm the video tools still appear under `--ignore-user-config` and under the `-c skills/permissions` overrides (check `--json` items for MCP tool calls).
 8. **fps above source fps**: check whether fps > `source_fps` returns duplicate frames billed at full price.
 9. **Ref reuse**: check whether a `source_ref` from one run still works in a later run, which would allow skipping re-upload.
+
+## Empirical findings (2026-12-17)
+
+Six `codex exec` calls, 256k input tokens in total (94k of them cached) and 5k output. Clips come from `work/proxy/match_360p10.mp4` (640x360, 10 fps). The 3-minute window is match time 1140–1320 s (7 rallies). Raw answers are in `data/court7_2026-12-16/astra_experiments/exp_1..6.json`, with the prompts and schemas in `prompts/`. Ledger: `meta/ASTRA_USAGE.md`.
+
+### How frames actually reach the model (the important part)
+- Codex 0.178 runs tools from JavaScript inside one `exec` tool (code mode). **An MCP image reaches the model only if the script forwards it with `image(block)`** (`audio(block)` for audio). When the model writes its own script, it pages through and forwards only some of the frames: exp 1 used 4 requests and showed the model 35 of 120 frames.
+- `video_view` returns **at most 12 frames per page** and follows `next_cursor`. Each page takes about 3 s of wall time.
+- `exec` has three silent caps. Each one ruined an experiment:
+  1. `max_output_tokens` defaults to **10,000**. Frames past it are discarded ("Code Mode session output limit reached ... discarded 99 images"). In exp 2 only 21 of 120 frames arrived.
+  2. `yield_time_ms` defaults to **30,000**. A longer script returns "Script running with cell ID". The model then **answered from the partial output instead of calling `wait`** (exp 4: 103.5 s of a 180 s clip).
+  3. **The output of one exec is capped at 64 MiB**, and the whole output is rejected if it goes over (exp 5: nothing delivered). Frames arrive as base64 PNG: about 230 KB per frame at res 240 and about 397 KB at res 360. Audio arrives as WAV at about 64 KB/s. One call therefore holds about 200 s at fps 1, res 240, with audio.
+- Fix, as used in `pipeline/astra.py`: give the model a **verbatim script** whose first line is the pragma `// @exec: {"yield_time_ms": 420000, "max_output_tokens": 250000}`. The script forwards every block, counts bytes and stops cleanly before 60 MB. The wrapper also refuses any plan whose estimated payload is over the cap. The run is then exactly **2 model requests**: the exec call, then the answer. It also passes `--disable code_mode_host_output_truncation -c tool_output_token_limit=200000`. These flags are untested in isolation: they were added together with the fix for exp 3, so their separate effect is unknown.
+
+### Flags
+All of these were accepted by `codex exec` 0.178: `-m gpt-6.3-astra`, `-c model_reasoning_effort=low`, `-c skills.include_instructions=false`, `-c include_permissions_instructions=false`, `-c include_environment_context=false`, `-c mcp_servers.local-video.enabled=false`, `--disable code_mode_host_output_truncation`, `-c tool_output_token_limit=200000`, `--sandbox read-only` (the MCP upload still works), `--skip-git-repo-check`, `--ephemeral`, `--json`, `--output-schema`, `-o`. None was rejected. stderr warns that "thread is configured to ask a human for approval", but the MCP calls ran anyway. Leave out `--ephemeral` (the wrapper option `keep_rollout`) to get per-request token counts from `~/.codex/sessions`.
+
+### Measured costs
+- **Fixed overhead: 11.6–11.7k input tokens on the first request**, with the trims above and the run started from an empty temp dir. It was **never cached across runs**: `cached_input_tokens` was 0 on every first request. The second request re-reads it from cache (~11.6k cached). Expect **~23k input tokens per call** before any media, plus ~0.3k output for the exec script.
+- **Tokens per frame, including the "Frame at t seconds." label**: about **120 at res 240** (427x240), measured as 121 from exp 4 and ~130 from exp 6, and about **205 at res 360** (640x360, from exp 3). Audio is about 20 tokens/s, consistent with the API docs.
+- In exp 6 (180 s, fps 1, res 240, frames + audio) the payload was 27.1k tokens. With the overhead that gives **51k input and 1.8k output for 3 minutes of match**, about 17k tokens per minute. Wall time was about 2.5 min.
+
+### Accuracy
+Hit times were checked two ways. Stills were pulled at 10 fps around the claimed times and viewed. A local high-pass audio onset detector was run over 1140–1320 s. In this proxy the audio lags the picture by about 0.1 s: the serve contact is visible at 0.80–0.85 s and its onset is at 0.94 s. Every Astra time sat **0.135 s before** its matching onset.
+| run | sampling | hits | matched an onset within 0.5 s | spread around the constant offset (MAD / p90) |
+|---|---|---|---|---|
+| exp 3 | 12 s, fps 10, res 360, + audio | 5 | 5 | ≤0.05 s. Stills confirm contact on the claimed frame (±1 frame) |
+| exp 4 | 103 s, fps 2, res 240, + audio | 28 | 25 (89%) | 0.065 s / 0.23 s |
+| exp 6 | 180 s, fps 1, res 240, + audio | 52 | 43 (83%) | 0.115 s / 0.26 s. A few hits were off by 0.5–0.7 s |
+- **Timestamps:** about ±0.1 s at fps 2 and about ±0.15–0.25 s at fps 1, both with audio. The model says it times contacts from the audio "pock", which is why sparse frames still give sub-frame times. Snap each hit to the nearest local audio onset (minus the 0.1 s lag) to get ~0.01 s.
+- **Hitter attribution:** near-team hitters were correct **7/7** against stills (2 in exp 3, 5 sampled from exp 6), by clothing and left/right. Far-team hitters could not be checked from stills at 360p, but they agree with exp 3. exp 4 and exp 6 agree on team+side for **24/24** shared hits, and near/far always alternates within a rally.
+- **Shot type:** exp 4 and exp 6 agree on only **16/24** shared hits. Treat shot type as weak at fps ≤2.
+- **Rally structure:** each rally's serve, server team and side, and the alternation of serve sides from point to point are consistent. The model recognised a first-serve fault followed by a second serve. Winner and end reason agree with the last hitter (for example, net with the near team hitting last gives a far-team win). Winners were not checked against ground truth (there is none yet).
+- exp 1's free-form 60 s rally list was useless (1 rally, because most frames never arrived). It says nothing about the model, only about the plumbing.
+
+### RECOMMENDED RECIPE (full-match semantic annotation)
+1. **Chunk locally.** Cut the match into windows of **≤180 s** (hard limit ~200 s at these settings). Place each boundary in a dead-ball gap found in `work/activity.csv` (low motion), so no rally is split. Leave out long breaks (change of ends, ball pickup) when they last over 20 s.
+2. **One call per chunk**, made with `pipeline/astra.ask(...)`: `fps=1`, `res=240`, `modalities=("frames","audio")`, `effort="low"`. Use the exp 6 prompt and schema (`data/court7_2026-12-16/astra_experiments/prompts/p6.txt` + `s4.json`). It returns rallies with serve, server team/side, winner, end reason and last hitter, plus every hit with t, team, side and shot. Describe the players by clothing in the prompt.
+3. **Post-process locally:** snap hit times to audio onsets; add `offset_s`; check near/far alternation and serve-side alternation; flag rallies with gaps over 3 s between hits.
+4. **Dense pass only where needed:** for rallies that need shot types or bounces, use 10–15 s windows at fps 10 and res 240. Cost is about 23k overhead + 12–18k payload per rally, so batch several rally windows into one clip (for example, concatenate them locally with ffmpeg), keeping the total under 60 MB.
+5. **Estimated cost of the base pass:** ~80 min of match at ~17k input tokens per minute is about **27–30 calls, ~1.4–1.5M input tokens (~0.35M of them cached) and ~50k output**. At API list prices that is about $10–11. Expect 1–2 h of wall time if calls run one at a time. This is spread over credit windows, so run it in batches of about 5 chunks and stop on exit code 3 (quota).
+6. Untested ideas that could cut cost further: fps 0.5 with audio, res 180, and dropping audio (it costs only ~7%, but it carries the hit timing, so keep it).
+

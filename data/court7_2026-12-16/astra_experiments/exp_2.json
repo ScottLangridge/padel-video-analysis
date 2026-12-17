@@ -1,0 +1,109 @@
+{
+ "requests": [
+  {
+   "input_tokens": 11582,
+   "cached_input_tokens": 0,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 313,
+   "reasoning_output_tokens": 0,
+   "total_tokens": 11895
+  },
+  {
+   "input_tokens": 17648,
+   "cached_input_tokens": 11579,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 403,
+   "reasoning_output_tokens": 31,
+   "total_tokens": 18051
+  }
+ ],
+ "key": "a6c4727e4c478b00",
+ "tag": "exp_2",
+ "purpose": "exp2 shot list, one rally, dense",
+ "offset_s": 1159.0,
+ "clip": "s1159_d12_hsrc_a.mp4",
+ "view": {
+  "start": 0.0,
+  "end": 12.0,
+  "fps": 10.0,
+  "res": 360,
+  "modalities": [
+   "frames",
+   "audio"
+  ]
+ },
+ "effort": "low",
+ "usage": {
+  "input_tokens": 29230,
+  "cached_input_tokens": 11579,
+  "output_tokens": 716,
+  "reasoning_output_tokens": 31,
+  "tool_calls": 18
+ },
+ "answer": {
+  "notes": "The first serve appears to hit the net. Contact timing is high confidence for this serve. Audio suggests a second serve and three subsequent hits, but frames after 2.0 seconds were discarded by the tool output limit. Later hitter identities, shot types and bounces are therefore uncertain. Audio helped identify approximate contact times.",
+  "rally_end": {
+   "end_reason": "unknown",
+   "t": 12.0,
+   "winner_team": "unknown"
+  },
+  "shots": [
+   {
+    "bounce_side": "none",
+    "bounce_t": null,
+    "cue": "both",
+    "hitter_desc": "Grey/dark-green shirt",
+    "hitter_side": "right",
+    "hitter_team": "near",
+    "outcome": "error_net",
+    "shot_type": "serve",
+    "t": 0.82
+   },
+   {
+    "bounce_side": "none",
+    "bounce_t": null,
+    "cue": "audio",
+    "hitter_desc": "Grey/dark-green shirt, presumed same server",
+    "hitter_side": "right",
+    "hitter_team": "near",
+    "outcome": "in_play",
+    "shot_type": "serve",
+    "t": 6.39
+   },
+   {
+    "bounce_side": "none",
+    "bounce_t": null,
+    "cue": "audio",
+    "hitter_desc": "Light-coloured shirt, presumed receiver",
+    "hitter_side": "left",
+    "hitter_team": "far",
+    "outcome": "in_play",
+    "shot_type": "return",
+    "t": 8.2
+   },
+   {
+    "bounce_side": "none",
+    "bounce_t": null,
+    "cue": "audio",
+    "hitter_desc": "Clothing colour uncertain",
+    "hitter_side": "unknown",
+    "hitter_team": "near",
+    "outcome": "in_play",
+    "shot_type": "other",
+    "t": 9.83
+   },
+   {
+    "bounce_side": "none",
+    "bounce_t": null,
+    "cue": "audio",
+    "hitter_desc": "Clothing colour uncertain",
+    "hitter_side": "unknown",
+    "hitter_team": "far",
+    "outcome": "unknown",
+    "shot_type": "other",
+    "t": 11.47
+   }
+  ]
+ },
+ "created": "2026-12-17T01:34:08"
+}

@@ -21,3 +21,8 @@ Note that only OpenAI's 6.3 Astra can do this, since only it has the native vide
 
 ## Lessons learned the hard way
 - (Append here as they are learned.)
+- Astra (codex code mode): an MCP frame reaches the model only if the exec script calls `image(block)` on it. `exec` silently drops frames beyond `max_output_tokens` (default 10k), yields after 30 s (the model may then answer from partial data), and rejects any output over 64 MiB (base64 PNG is ~230 KB per frame at res 240). Always go through `pipeline/astra.py`, which handles all three.
+- Before trusting an Astra answer, read its `notes`. It says when footage was missing ("only the first 17.5 s were visible"), and the call still returns exit code 0.
+- Each Astra call costs ~23k input tokens of fixed overhead (2 requests × 11.6k, never cached across runs). Batch up to ~180 s per call (fps 1, res 240, + audio ≈ 51k tokens) rather than many small calls.
+- Astra times padel hits from the audio "pock" (±0.1–0.25 s even at fps 1–2). Hitter attribution by clothing and side was reliable; shot type at fps ≤2 is not. Snap hit times to local audio onsets. In the 360p10 proxy the audio lags the picture by ~0.1 s.
+- In ffmpeg, `-ss` before `-i` with `drawtext %{pts}` labels the frames with their true times, but the first frame can start up to 0.5 s after the requested time. Trust the burned-in label, not the requested `-ss`.

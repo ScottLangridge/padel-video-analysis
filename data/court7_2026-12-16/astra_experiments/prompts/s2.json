@@ -1,0 +1,18 @@
+{"type":"object","additionalProperties":false,"required":["shots","rally_end","notes"],
+ "properties":{
+  "notes":{"type":"string"},
+  "rally_end":{"type":"object","additionalProperties":false,"required":["t","winner_team","end_reason"],
+    "properties":{"t":{"type":"number"},"winner_team":{"type":"string","enum":["near","far","unknown"]},
+    "end_reason":{"type":"string","enum":["winner","error","out","net","double_fault","unknown","rally_continues_past_clip"]}}},
+  "shots":{"type":"array","items":{"type":"object","additionalProperties":false,
+   "required":["t","hitter_team","hitter_side","hitter_desc","shot_type","bounce_t","bounce_side","outcome","cue"],
+   "properties":{
+    "t":{"type":"number"},
+    "hitter_team":{"type":"string","enum":["near","far","unknown"]},
+    "hitter_side":{"type":"string","enum":["left","right","unknown"]},
+    "hitter_desc":{"type":"string"},
+    "shot_type":{"type":"string","enum":["serve","return","forehand","backhand","volley_fh","volley_bh","lob","smash","bandeja","vibora","wall_exit","other"]},
+    "bounce_t":{"type":["number","null"]},
+    "bounce_side":{"type":"string","enum":["near","far","none"]},
+    "outcome":{"type":"string","enum":["in_play","winner","error_net","error_out","error_glass","unknown"]},
+    "cue":{"type":"string","enum":["visual","audio","both"]}}}}}}

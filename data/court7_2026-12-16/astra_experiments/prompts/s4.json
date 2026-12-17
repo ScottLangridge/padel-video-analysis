@@ -1,0 +1,18 @@
+{"type":"object","additionalProperties":false,"required":["rallies","notes"],
+ "properties":{
+  "notes":{"type":"string"},
+  "rallies":{"type":"array","items":{"type":"object","additionalProperties":false,
+   "required":["start_s","end_s","server_team","server_side","winner_team","end_reason","last_hitter_team","hits"],
+   "properties":{
+    "start_s":{"type":"number"},"end_s":{"type":"number"},
+    "server_team":{"type":"string","enum":["near","far","unknown"]},
+    "server_side":{"type":"string","enum":["left","right","unknown"]},
+    "winner_team":{"type":"string","enum":["near","far","unknown"]},
+    "end_reason":{"type":"string","enum":["winner","error","out","net","double_fault","unknown"]},
+    "last_hitter_team":{"type":"string","enum":["near","far","unknown"]},
+    "hits":{"type":"array","items":{"type":"object","additionalProperties":false,
+      "required":["t","team","side","shot"],
+      "properties":{"t":{"type":"number"},
+        "team":{"type":"string","enum":["near","far","unknown"]},
+        "side":{"type":"string","enum":["left","right","unknown"]},
+        "shot":{"type":"string","enum":["serve","return","groundstroke","volley","lob","smash","bandeja_vibora","wall","other"]}}}}}}}}}

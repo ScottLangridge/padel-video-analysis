@@ -1,0 +1,48 @@
+{
+ "requests": [
+  {
+   "input_tokens": 11649,
+   "cached_input_tokens": 0,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 335,
+   "reasoning_output_tokens": 0,
+   "total_tokens": 11984
+  },
+  {
+   "input_tokens": 12041,
+   "cached_input_tokens": 11646,
+   "cache_write_input_tokens": 0,
+   "output_tokens": 58,
+   "reasoning_output_tokens": 0,
+   "total_tokens": 12099
+  }
+ ],
+ "key": "a4d10c733edbbf88",
+ "tag": "exp_5",
+ "purpose": "exp5 = exp4 with exec yield/output limits lifted",
+ "offset_s": 1140.0,
+ "clip": "s1140_d180_hsrc_a.mp4",
+ "view": {
+  "start": 0.0,
+  "end": 180.0,
+  "fps": 2.0,
+  "res": 240,
+  "modalities": [
+   "frames",
+   "audio"
+  ]
+ },
+ "effort": "low",
+ "usage": {
+  "input_tokens": 23690,
+  "cached_input_tokens": 11646,
+  "output_tokens": 393,
+  "reasoning_output_tokens": 0,
+  "tool_calls": 34
+ },
+ "answer": {
+  "notes": "The script failed because its 94,446,079-byte output exceeded the 67,108,864-byte tool limit. No frames or audio were delivered, so I could not verify any rallies.",
+  "rallies": []
+ },
+ "created": "2026-12-17T01:44:51"
+}
