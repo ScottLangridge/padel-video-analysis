@@ -42,7 +42,7 @@ import model  # noqa: E402
 from ball_flight import Chain  # noqa: E402
 from player_tracks import PlayerTracks  # noqa: E402
 
-ROOT = artefacts.ROOT
+ROOT = artefacts.ROOT        # the repo root (artefacts owns it)
 SCHEMA = "padel-shots/1"
 
 # Thresholds (metres, m/s, seconds). Every decision is a sum of log-odds terms, each a feature's

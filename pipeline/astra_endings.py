@@ -58,7 +58,7 @@ import match_cli  # noqa: E402
 import jsonio  # noqa: E402
 from astra_clips import FPS, GAP_FRAMES, H, MAX_FRAMES, W  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[1]
+from artefacts import ROOT  # noqa: E402  (the repo root, one definition)
 
 # FPS: frames per second, in the clip AND in video_view (one frame per clip frame). The clip
 # layout (whole view + far-half zoom, W x H) is astra_clips'.

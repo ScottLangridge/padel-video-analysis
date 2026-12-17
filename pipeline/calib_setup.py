@@ -34,8 +34,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "pipeline"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from artefacts import ROOT  # noqa: E402  (the repo root, one definition)
 import calibrate as CAL  # noqa: E402
 import config as C  # noqa: E402
 import artefacts  # noqa: E402

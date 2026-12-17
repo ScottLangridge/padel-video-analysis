@@ -10,8 +10,8 @@ from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+sys.path.insert(0, str(Path(__file__).resolve().parents[1]))
+from artefacts import ROOT  # noqa: E402  (the repo root, one definition)
 import config as C  # noqa: E402  per-match config (data/<m>/match_config.json)
 import artefacts  # noqa: E402
 import media  # noqa: E402  ffmpeg / ffprobe

@@ -18,7 +18,6 @@ from .score_fit import unscored_rallies
 from .sources import rally_source
 from .state import FuseStats
 
-ROOT = Path(__file__).resolve().parents[2]
 BALL_EXTEND_SLACK_S = 0.5   # a rally whose ball events run past its end by more than this is extended
 BALL_EXTEND_PAD_S = 0.1     # ...to its last ball event + this
 
@@ -90,7 +89,7 @@ def write(res: FuseResult, data_dir: Path | None = None, work_dir: Path | None =
     data_dir = data_dir or artefacts.data_dir(m)
     work_dir = work_dir or artefacts.work_dir(m)
     if link_proxy:
-        ensure_proxy_link(res.inp, ROOT)
+        ensure_proxy_link(res.inp, artefacts.ROOT)
     issues = model.validate(res.match)
     errors = [msg for lv, msg in issues if lv == "error"]
     if errors:

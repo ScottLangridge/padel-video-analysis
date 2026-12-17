@@ -27,6 +27,8 @@ import match_cli  # noqa: E402
 from ball_cache import BallCache, find_video, window_of  # noqa: E402
 from ball_detect import iter_frames  # noqa: E402
 
+# str and abspath on purpose (not artefacts.ROOT, a resolved Path): MODEL_PATH is an os.path string
+# built from the unresolved location, as before the tidy-up.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_PATH = os.path.join(ROOT, "pipeline", "models", "ball_verifier.pt")
 HALF, CTX = 16, 32           # crop half sizes (px): 32x32 centre, 64x64 context

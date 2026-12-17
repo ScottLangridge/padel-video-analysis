@@ -36,8 +36,8 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[1]
-sys.path.insert(0, str(ROOT / "pipeline"))
+sys.path.insert(0, str(Path(__file__).resolve().parent))
+from artefacts import ROOT  # noqa: E402  (the repo root, one definition)
 import config as C  # noqa: E402
 import artefacts  # noqa: E402
 import match_cli  # noqa: E402

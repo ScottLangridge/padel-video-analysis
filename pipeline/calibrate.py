@@ -46,6 +46,8 @@ import media  # noqa: E402  ffmpeg / ffprobe
 import jsonio  # noqa: E402  atomic JSON writes
 from schema import COURT  # noqa: E402
 
+# str and abspath on purpose (not artefacts.ROOT, a resolved Path): calibrate builds and reports
+# os.path strings from the unresolved location, as it always has.
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION = "1.0"
 
