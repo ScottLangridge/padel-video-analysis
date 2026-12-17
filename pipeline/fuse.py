@@ -54,6 +54,10 @@ PROXY = {"width": 1280, "height": 720, "fps": 25}
 TITLE = "Court 7, Wed 16 Dec 2026, 20:00"
 RECORDED = ("2026-12-16T20:00:46", "2026-12-16T21:30:17")
 
+POST_POINT_S = 1.5      # s kept after the contact that ended a point (rally end trimming)
+TRIM_ENDINGS_CONF = 0.7 # endings confidence needed to cut hits on the endings evidence alone
+TRIM_PHANTOM_S = 1.5    # a hit counts as post-point if it is this long after endings' last hit
+POINT_ENDING_OUTCOMES = ("net", "out_back", "out_left", "out_right")
 PLAY_PAD = 0.4          # s added to each side of a rally window for its play segment (validate allows 0.5)
 HIT_TRACK_TOL = 0.3     # s: nearest player sample to a hit must be this close
 SIDE_MARGIN = 0.5       # m: a hitter this far past the net on the wrong half is a contradiction
@@ -74,7 +78,7 @@ SERVER_REL = 0.85       # prior P(observed server = the real one)
 SERVER_PARTNER = 0.12   # prior P(observed server = the real server's partner)
 OBS_PRIOR_N = 20.0      # pseudo-counts for the server / side accuracies
 P_FORMAT_SWITCH = 0.1   # prior that the scoring format (advantage / golden point) changes between sets
-BALL_ENDING_CONF = 0.7  # stated confidence of the ball-track ending (calibrated like the others)
+BALL_MIN_CONF = 0.5     # ball events below this confidence are not used (docs/BALL.md accuracy)
 
 
 def other(t):
@@ -151,8 +155,11 @@ class Ball:
     def __init__(self, doc):
         self.doc = doc or {}
         self.group = self.doc.get("group")
-        self.hits = sorted((e for e in self.doc.get("events", []) if e["type"] == "hit" and e.get("court")),
-                           key=lambda e: e["t"])
+        self.hits = sorted((e for e in self.doc.get("events", []) if e["type"] == "hit" and e.get("court")
+                            and (e.get("conf") or 0) >= BALL_MIN_CONF), key=lambda e: e["t"])
+        self.flights = {}            # (astra rally id) -> flights in order
+        for f in self.doc.get("flights", []):
+            self.flights.setdefault(f["rally_id"], []).append(f)
         self._ht = [e["t"] for e in self.hits]
 
     def hit_near(self, t, tol=0.3):
@@ -166,7 +173,7 @@ class Ball:
         if not self.group:
             return None
         s = model.track_sample(self.group, "ball", t)
-        if not s or s.get("x") is None or s.get("y") is None:
+        if not s or s.get("x") is None or s.get("y") is None or (s.get("conf") or 0) < BALL_MIN_CONF:
             return None
         return s["x"], s["y"]
 
@@ -206,6 +213,8 @@ def load_endings(path: Path):
                     "confidence": float(conf) if isinstance(conf, (int, float)) else None,
                     "consistent": it.get("consistent"), "ended_in_clip": it.get("ended_in_clip"),
                     "already_over": it.get("already_over_at_start"),
+                    "t_last_hit": it.get("t_last_hit"), "last_hitter_team": it.get("last_hitter_team"),
+                    "window_s": it.get("window_s"),
                     "evidence": it.get("evidence")})
     return out
 
@@ -285,6 +294,8 @@ class Fuser:
         self.ball = read_json(self.paths["ball"])
         self.bt = Ball(self.ball)
         self.endings = load_endings(self.paths["endings"]) if use_endings else []
+        self.endings_by_id = {e["id"]: e for e in self.endings}
+        self.trim_stats = Counter()
         chunks = read_json(self.paths["chunks"]) or {}
         self.chunk_spans = sorted((c["start_s"], c["start_s"] + c["dur_s"]) for c in chunks.get("chunks", []))
         if not self.ann or not self.ov:
@@ -402,6 +413,22 @@ class Fuser:
                 keep.append(h)
             if dead_hits:
                 flags.append("dead_ball_hits_dropped")
+            keep, et, trimmed, trim_note = self.trim_tail(ar, keep, st, et, lineup)
+            er_astra = ar["end_reason"]
+            er_src = None
+            if trimmed:
+                flags.append("post_point_hits_trimmed")
+                # Astra's end reason described the post-point hits: take the endings pass's, else
+                # the ball's outcome of the new last flight, else unknown
+                E = self.endings_by_id.get(ar["id"])
+                how = E.get("rule_how") if E and not E.get("already_over") else None
+                fl = [f for f in self.bt.flights.get(ar["id"], []) if abs(f["t_astra"] - keep[-1]["t"]) <= 0.3]
+                if how in model.END_REASONS or how in ("forced_error", "unforced_error"):
+                    er_astra, er_src = how, "endings"
+                elif fl and fl[0]["outcome"] in ("net", "out_back"):
+                    er_astra, er_src = fl[0]["outcome"], "ball"
+                else:
+                    er_astra, er_src = "unknown", "fused"
             if keep and keep[0]["shot_type"] != "serve":
                 flags.append("starts_without_serve")
             rshots, revents = [], []
@@ -413,11 +440,11 @@ class Fuser:
                     sr = h["serve_result"]
                     outcome = {"fault": "fault", "let": "let"}.get(sr, "in")
                     if last and outcome == "in":
-                        outcome = "winner" if ar["end_reason"] in ("winner",) else outcome
+                        outcome = "winner" if er_astra in ("winner",) else outcome
                 else:
                     outcome = "in"
                 if last and not (is_serve and outcome in ("fault", "let")):
-                    er = ar["end_reason"]
+                    er = er_astra
                     outcome = ("winner" if er == "winner" else er if er in model.ERROR_OUTCOMES
                                else "unknown" if er in ERROR_REASONS or er == "unknown" else outcome)
                     if is_serve and outcome in model.ERROR_OUTCOMES:
@@ -438,29 +465,132 @@ class Fuser:
                                 "rally_id": rid, "shot_id": sid, "player": h["player"], "in": None,
                                 "pre_serve": None, "wall": None, "confidence": r3(h["confidence"]),
                                 "source": "astra", "prov": {}, "ext": {}})
-            er = ar["end_reason"]
+            er = er_astra
             end_reason = ("error" if er in ("forced_error", "unforced_error") else er
                           if er in model.END_REASONS else "unknown")
+            if et < float(ar["end_s"]) - 1e-6:
+                prov_end = {"source": "fused", "confidence": 0.8, "note": trim_note}
+            else:
+                prov_end = None
             rally = {
                 "id": rid, "index": idx, "start_t": r3(st), "end_t": r3(et), "serve_t": None,
                 "server": None, "serving_team": None, "sides": sides, "teams": lineup,
                 "winner_team": None, "end_reason": end_reason, "last_hitter": None,
                 "score_before": None, "confidence": None, "source": "fused",
-                "prov": {"end_reason": {"source": "astra", "confidence": r3(ar.get("end_confidence"))},
+                "prov": {"end_reason": {"source": "astra", "confidence": r3(ar.get("end_confidence"))} if not er_src else
+                         {"source": "cv" if er_src == "ball" else "astra" if er_src == "endings" else "fused",
+                          "confidence": 0.6, "note": f"post-point hits cut; from {er_src} (Astra said {ar['end_reason']})"},
                          "sides": {"source": side_src, "confidence": 0.9 if side_src == "cv" else 0.8,
                                    "note": "player tracks" if side_src == "cv" else f"overview ({why})"},
-                         "teams": {"source": "astra", "note": "line-up from the overview + stills (astra_merge)"}},
+                         "teams": {"source": "astra", "note": "line-up from the overview + stills (astra_merge)"},
+                         **({"end_t": prov_end} if prov_end else {})},
                 "ext": {"astra_id": ar["id"], "set": ar.get("set"), "astra_server": ar.get("server"),
-                        "astra_last_hitter": ar.get("last_hitter"), "astra_end_reason": er,
+                        "astra_last_hitter": ar.get("last_hitter"), "astra_end_reason": ar["end_reason"],
                         "astra_winner_team": ar.get("winner_team"),
                         "winner_team_game_fit": ar.get("winner_team_game_fit"),
                         "end_confidence": ar.get("end_confidence"), "notes": ar.get("notes"),
                         "chunks": ar.get("chunks"), "flags": flags,
-                        "dead_ball_hits": [{"t": h["t"], "player": h["player"]} for h in dead_hits]},
+                        "dead_ball_hits": [{"t": h["t"], "player": h["player"]} for h in dead_hits],
+                        "end_trim": {"astra_end_t": r3(float(ar["end_s"])), "note": trim_note,
+                                     "hits": [{"t": h["t"], "player": h["player"], "type": h["shot_type"]}
+                                              for h in trimmed]} if trim_note else None},
                 "_hits": keep, "_shots": rshots, "_events": revents, "_ann": ar,
+                "_trimmed_end": et < float(ar["end_s"]) - 1e-6,
             }
             rallies.append(rally)
         self.rallies = rallies
+
+    # --- 1b. post-point hits and the rally end
+    def trim_tail(self, ar, keep, st, et, lineup):
+        """The full-match Astra pass often runs on past the end of the point (players knocking the
+        ball back). Find where the point ended and cut the hits after it. The ball tracker's
+        net/out outcomes mid-rally are often wrong (glass play read as out), so the ball alone
+        only marks candidates; the endings pass decides:
+          * endings has a last hit (confidence >= 0.7, ended in its clip): hits more than 1.5 s
+            after it are post-point (the kept last hit must be on endings' last-hitter team). A
+            ball net/out flight whose hit is within 1.5 s of endings' last hit pins the cut.
+          * endings says the point was already over when its clip started (window_s[0]): hits
+            from window_s[0] on are post-point; the cut is at the last ball net/out flight before
+            it if there is one, else just before window_s[0].
+        The rally end becomes the point-ending contact + 1.5 s (the ball's net/out contact, the
+        terminal flight's fitted span, or endings' end time + 0.5 s), never later than Astra's end
+        and never earlier than the last kept hit + 1.5 s. Returns (keep, end_t, trimmed hits, note)."""
+        ts = self.trim_stats
+        aid = ar["id"]
+        E = self.endings_by_id.get(aid)
+        over = bool(E and E.get("already_over") and E.get("window_s"))
+        win0 = E["window_s"][0] if over else None
+        e_last = E.get("t_last_hit") if E and not over and E.get("ended_in_clip") is not False else None
+        e_ok = isinstance(e_last, (int, float)) and (E.get("confidence") or 0) >= TRIM_ENDINGS_CONF
+        flights = [f for f in self.bt.flights.get(aid, []) if (f.get("quality") or 0) >= BALL_MIN_CONF]
+        hit_t = [h["t"] for h in keep]
+        cand = []                         # (hit index, flight): ball net/out flights with hits after
+        for f in flights:
+            if f["outcome"] not in POINT_ENDING_OUTCOMES or f.get("terminal") or f.get("shot_type") == "serve":
+                continue
+            j = next((i for i, t in enumerate(hit_t) if abs(t - f["t_astra"]) <= 0.3), None)
+            if j is not None and j < len(keep) - 1:
+                cand.append((j, f))
+        cut, how, end_contact = None, None, None
+        chain_t1 = lambda f: ((f.get("chain") or {}).get("T") or [f["t0"], f["t1"]])[1]
+        if e_ok:
+            later = [i for i, t in enumerate(hit_t) if t > e_last + TRIM_PHANTOM_S]
+            nearest = min(range(len(hit_t)), key=lambda i: abs(hit_t[i] - e_last)) if hit_t else None
+            pin = [(j, f) for j, f in cand if j == nearest and abs(e_last - hit_t[j]) <= TRIM_PHANTOM_S
+                   and E.get("last_hitter_team") in (None, self.team_in(lineup, keep[j]["player"]))]
+            ts["ball_net_out_mid_rally_disputed_by_endings"] += len(cand) - len(pin)
+            if pin:
+                cut, f = pin[-1]
+                how, end_contact = f"ball flight {f['id']} {f['outcome']}, endings' last hit at {e_last} s", chain_t1(f)
+                ts["cut_by_ball_and_endings"] += 1
+            elif later and later[0] > 0:
+                j = later[0] - 1
+                if E.get("last_hitter_team") in (None, self.team_in(lineup, keep[j]["player"])):
+                    cut, how = j, f"endings' last hit at {e_last} s"
+                    ts["cut_by_endings"] += 1
+                else:
+                    ts["endings_cut_team_mismatch"] += 1
+        elif over:
+            before = [(j, f) for j, f in cand if hit_t[j] < win0]
+            ts["ball_net_out_mid_rally_disputed_by_endings"] += len(cand) - len(before)
+            if before:
+                cut, f = before[-1]
+                how, end_contact = f"ball flight {f['id']} {f['outcome']}; endings: over before {win0} s", chain_t1(f)
+                ts["cut_by_ball_and_endings"] += 1
+            else:
+                prior = [i for i, t in enumerate(hit_t) if t < win0]
+                if prior and prior[-1] < len(keep) - 1:
+                    cut, how = prior[-1], f"endings: point over before its clip at {win0} s"
+                    end_contact = win0 - POST_POINT_S + 0.5
+                    ts["cut_by_endings_already_over"] += 1
+        elif cand:
+            ts["ball_net_out_mid_rally_no_endings"] += 1
+        trimmed = keep[cut + 1:] if cut is not None else []
+        keep = keep[:cut + 1] if cut is not None else keep
+        last_hit = keep[-1]["t"] if keep else st
+        if end_contact is None:
+            term = flights[-1] if flights and flights[-1].get("terminal") \
+                and abs(flights[-1]["t_astra"] - last_hit) <= 0.3 else None
+            if term is not None:
+                end_contact = term["t1"]
+                how = how or f"ball: terminal flight {term['id']} ({term['outcome']})"
+            elif e_ok and isinstance(E.get("t"), (int, float)):
+                end_contact = E["t"] - 1.0      # endings' t_end, at 4 fps: keep 0.5 s after it
+                how = how or "endings: end time"
+        new_et = et
+        if end_contact is not None:
+            new_et = min(et, max(end_contact + POST_POINT_S, last_hit + POST_POINT_S))
+        if trimmed:
+            ts["rallies_hits_trimmed"] += 1
+            ts["hits_trimmed"] += len(trimmed)
+        note = None
+        if new_et < et - 0.05:
+            ts["rallies_end_trimmed"] += 1
+            ts["seconds_trimmed"] += et - new_et
+            note = f"end {et:.2f} -> {new_et:.2f} s; {how}"
+        if trimmed:
+            note = f"{len(trimmed)} post-point hits cut; " + (note or how)
+        return keep, (r3(new_et) if note else et), trimmed, note
 
     # --- summaries (what normalise derives) + the hitter sanity checks
     def summaries_and_checks(self):
@@ -612,44 +742,39 @@ class Fuser:
             return other(serving_team)
         return None
 
+    # outcome of the rally's last flight -> does the last hitter win? (docs/BALL.md flights[].outcome)
+    FLIGHT_HITTER_WINS = {"in": True, "net": False, "out_back": False, "out_left": False,
+                          "out_right": False, "fault_long": False, "fault_box": False}
+
     def ball_ending(self, r):
-        """Winner evidence from the ball track after the last hit: the first contact after it
-        (within the rally + 2 s) decides when it is clear. A bounce in the opponents' half (inside
-        the court) -> the hitter's team won (nobody touched it again); a bounce on the hitter's own
-        half, the net, or a wall before any bounce -> the other team. Another hit first -> none
-        (a hit was missed). Returns (team, note) or None."""
-        if not self.ball or not r["_events"]:
+        """Winner evidence from the ball tracker's last flight of the rally: `in` on a terminal
+        flight (first bounce in, not returned) -> the hitter's team won; net, out or a serve fault
+        -> the other team. Only when the flight starts at the rally's last hit (within 0.5 s) and
+        its quality is >= 0.5. Returns (team, stated confidence, note) or None."""
+        fl = self.bt.flights.get(r["ext"]["astra_id"])
+        if not fl or not r["_events"]:
             return None
         last = r["_events"][-1]
-        team = self.team_in(r["teams"], last["player"])
-        side = r["sides"].get(team)
-        if side not in ("near", "far"):
+        f = min(fl, key=lambda f: abs(f["t_astra"] - last["t"]))
+        wins = self.FLIGHT_HITTER_WINS.get(f["outcome"])
+        # the flight from the last kept hit: terminal, or a net/out flight whose later hits were cut
+        ends = f.get("terminal") or (r.get("_trimmed_end") and f["outcome"] in POINT_ENDING_OUTCOMES)
+        if wins is None or not ends or (f.get("quality") or 0) < BALL_MIN_CONF \
+                or abs(f["t_astra"] - last["t"]) > 0.3:
             return None
-        evs = sorted((e for e in self.ball.get("events", []) if last["t"] + 0.1 < e["t"] <= r["end_t"] + 2.0
-                      and e["type"] in ("hit", "bounce", "wall", "net")), key=lambda e: e["t"])
-        if not evs or evs[0]["type"] == "hit":
+        team = self.team_in(r["teams"], last["prov"].get("player", {}).get("astra_player") or last["player"])
+        if team is None:
             return None
-        e = evs[0]
-        if e["type"] in ("net", "wall"):
-            return other(team), f"{e['type']} at {e['t']:.2f} s before any bounce"
-        if not e.get("court"):
-            return None
-        x, y = e["court"]
-        if abs(y) < 0.5:
-            return None
-        own = (y < 0) == (side == "near")
-        if own:
-            return other(team), f"first bounce on the hitter's own half (y={y:+.1f} m)"
-        inside = abs(x) <= model.COURT.get("half_width", 5.0) and abs(y) <= model.COURT.get("half_length", 10.0)
-        return (team, f"first bounce in the opponents' half (y={y:+.1f} m), not returned") if inside else \
-            (other(team), f"first bounce outside the court ({x:+.1f}, {y:+.1f})")
+        # stated confidence from the fit: quality, and the margin over the next contact sequence
+        c = min(0.85, 0.5 + 0.35 * f["quality"] * min(1.0, (f.get("margin") or 0) / 50.0))
+        return (team if wins else other(team)), c, f"last flight {f['id']}: {f['outcome']} (quality {f['quality']:.2f})"
 
     def evidence(self):
         """Per rally the winner evidence sources r["_src"] = [(source, pick, stated confidence)]:
           astra    the chunk answer: the (last hitter, end reason) rule, else its winner_team; when
                    the two disagree the source is dropped (it contradicts itself)
           endings  the targeted endings pass (endings.json): its winner, else its own rule
-          ball     the ball track's first contact after the last hit (ball_ending)
+          ball     the ball tracker's outcome of the rally's last flight (ball_ending)
         and the prior that the rally is not a point (q_skip). Source reliabilities are calibrated
         against the score model (score())."""
         stats = Counter()
@@ -657,11 +782,14 @@ class Fuser:
             lineup, flags = r["teams"], r["ext"]["flags"]
             # the chunk answer's own last hitter (the endings pass may have changed the player)
             astra_last = r["_events"][-1]["prov"].get("player", {}).get("astra_player") if r["_events"] else None
-            rule = self.rule_winner(lineup, astra_last or r["last_hitter"], r["ext"]["astra_end_reason"],
-                                    r["serving_team"])
+            post_point = "post_point_hits_trimmed" in flags
+            # after cutting post-point hits Astra's last hitter and end reason describe those hits:
+            # only its winner_team is kept, with less weight
+            rule = None if post_point else self.rule_winner(
+                lineup, astra_last or r["last_hitter"], r["ext"]["astra_end_reason"], r["serving_team"])
             astra = r["ext"]["astra_winner_team"] if r["ext"]["astra_winner_team"] in ("A", "B") else None
             conf = r["ext"]["end_confidence"] or 0.5
-            if "last_hitter_differs_from_last_hit" in flags:
+            if "last_hitter_differs_from_last_hit" in flags or post_point:
                 conf *= 0.85
             src = []
             if rule is not None and astra is not None and rule != astra:
@@ -671,9 +799,11 @@ class Fuser:
             astra_pick = src[0][1] if src else None
             be = self.ball_ending(r)
             if be is not None:
-                src.append(("ball", be[0], BALL_ENDING_CONF))
-                r["ext"]["ball_ending"] = {"winner": be[0], "note": be[1]}
+                src.append(("ball", be[0], be[1]))
+                r["ext"]["ball_ending"] = {"winner": be[0], "confidence": r3(be[1]), "note": be[2]}
                 stats["ball_endings"] += 1
+                if astra_pick and astra_pick != be[0]:
+                    stats["ball_disagree_astra"] += 1
             end = self.match_ending(r)
             e_pick = None
             if end is not None:
@@ -954,7 +1084,8 @@ class Fuser:
                         cur["missed"] += step["missed"]
                     cur["rallies"].append(r["id"])
                     cur["skips"] += step["act"] == "skip"
-                    cur["conf"].append(conf)
+                    if win:
+                        cur["conf"].append(conf)
                     # raw fit (the fuse v1 measure): the chunk answer's winner and server unchanged
                     if map_w is None or raw != map_w or r["_ann"].get("server") != exp_server:
                         cur["raw_ok"] = False
@@ -979,8 +1110,8 @@ class Fuser:
                                       and any(nm == "astra" and pk != st["act"] for nm, pk, _ in r["_src"])),
                 "alt_format_games": alt_best.final_games})
         for g in games:
-            g["min_conf"] = r3(min(g["conf"]))
-            g["mean_conf"] = r3(sum(g["conf"]) / len(g["conf"]))
+            g["min_conf"] = r3(min(g["conf"])) if g["conf"] else None
+            g["mean_conf"] = r3(sum(g["conf"]) / len(g["conf"])) if g["conf"] else None
             del g["conf"], g["key"]
         self.score_info["sets"] = sets_summary
         self.score_info["games"] = games
@@ -993,7 +1124,9 @@ class Fuser:
         win = [(w["t0"], w["t1"]) for w in self.ball.get("windows", [])]
         stats["windows"] = len(win)
         stats["seconds"] = round(sum(b - a for a, b in win), 1)
-        rally_at = lambda t: next((r for r in self.rallies if r["start_t"] - 0.5 <= t <= r["end_t"] + 0.5), None)
+        by_astra = {r["ext"]["astra_id"]: r for r in self.rallies}
+        rally_time = lambda t: next((r for r in self.rallies if r["start_t"] - 0.5 <= t <= r["end_t"] + 0.5), None)
+        rally_at = lambda e: by_astra.get((e.get("ext") or {}).get("rally_id")) or rally_time(e["t"])
         astra_hits = [(e["t"], r) for r in self.rallies for e in r["_events"]]
         ball_hits = [e for e in self.ball["events"] if e["type"] == "hit"]
         in_win = [t for t, _ in astra_hits if any(a <= t <= b for a, b in win)]
@@ -1004,8 +1137,14 @@ class Fuser:
         for e in sorted(self.ball["events"], key=lambda e: e["t"]):
             if e["type"] not in ("bounce", "wall", "net"):
                 continue
+            if (e.get("conf") or 0) < BALL_MIN_CONF:       # docs/BALL.md: decisions only above 0.5
+                stats[f"{e['type']}_low_conf_dropped"] += 1
+                continue
+            r = rally_at(e)
+            if r is not None and r.get("_trimmed_end") and e["t"] > r["end_t"] + 0.4:
+                stats["after_trimmed_rally_end_dropped"] += 1
+                continue
             stats[e["type"]] += 1
-            r = rally_at(e["t"])
             ev = {"type": e["type"], "t": r3(e["t"]), "px": e.get("px"), "court": e.get("court"),
                   "z": e.get("z"), "rally_id": r["id"] if r else None, "shot_id": None, "player": None,
                   "in": None, "pre_serve": None,
@@ -1024,6 +1163,12 @@ class Fuser:
                         ev["pre_serve"] = True
                         stats["pre_serve_bounces"] += 1
                 else:
+                    before_hit = bool((e.get("ext") or {}).get("before_hit"))
+                    if before_hit and len(prior) >= 2:
+                        # the incoming ball bounced before the hit; Astra's hit time was early, so
+                        # the bounce belongs to the previous shot
+                        prior = prior[:-1]
+                        stats["bounce_before_hit_moved_to_previous_shot"] += 1
                     s, h = prior[-1]
                     ev["shot_id"] = s["id"]
                     if e["type"] == "bounce" and ev["court"]:
@@ -1249,6 +1394,14 @@ class Fuser:
         self.evidence()
         self.score()
         ball_events, ball_stats = self.ball_events()
+        # the ball sees the real end of a point; Astra's end time is approximate: extend the rally
+        # window to cover its ball events (validate allows 0.5 s of slack)
+        for r in self.rallies:
+            ts = [e["t"] for e in ball_events if e["rally_id"] == r["id"]]
+            if ts and max(ts) > r["end_t"] + 0.5 and not r.get("_trimmed_end"):
+                r["prov"]["end_t"] = {"source": "fused", "note": f"extended from {r['end_t']} s to the last ball event"}
+                r["end_t"] = r3(max(ts) + 0.1)
+                ball_stats["rally_end_extended_to_ball"] += 1
         shots, events = [], []
         for r in self.rallies:
             shots += r["_shots"]
@@ -1358,6 +1511,8 @@ class Fuser:
                  "targeted endings pass (`data/<m>/astra/endings.json`). Each source's accuracy per "
                  "stated-confidence bin is calibrated against the score model (EM, shrunk to the stated value).", "",
                  f"- endings.json: {'present, ' + str(es.get('endings_matched', 0)) + ' rallies matched, ' + str(es.get('endings_with_winner', 0)) + ' with a winner, ' + str(es.get('endings_disagree_astra', 0)) + ' disagree with the chunk answer' if self.endings else 'not present'}",
+                 f"- ball tracker last-flight outcome: {es.get('ball_endings', 0)} rallies, "
+                 f"{es.get('ball_disagree_astra', 0)} disagree with the chunk answer",
                  "- reliability (prior -> fitted, n): " + "; ".join(
                      f"{k} {v['prior']} -> {v['fitted']} ({v['n']})" for k, v in si["reliability"].items()),
                  f"- rule vs Astra winner_team disagreements (source dropped): "
@@ -1444,6 +1599,15 @@ class Fuser:
                       f"- hits with a tracked hitter position: {cs.get('hits_with_position', 0)}/{cs.get('hits', 0)}"]
         else:
             lines.append("- player tracks: none (sides from the overview, no contact positions)")
+        tsx = self.trim_stats
+        lines += [f"- rally ends (post-point trimming): {tsx.get('hits_trimmed', 0)} post-point hits cut in "
+                  f"{tsx.get('rallies_hits_trimmed', 0)} rallies (ball net/out flight + endings "
+                  f"{tsx.get('cut_by_ball_and_endings', 0)}, endings' last hit {tsx.get('cut_by_endings', 0)}, endings "
+                  f"'already over' {tsx.get('cut_by_endings_already_over', 0)}); {tsx.get('rallies_end_trimmed', 0)} "
+                  f"rally ends moved earlier, {tsx.get('seconds_trimmed', 0):.1f} s in all. Not cut: ball net/out "
+                  f"mid-rally flights disputed by endings {tsx.get('ball_net_out_mid_rally_disputed_by_endings', 0)}, "
+                  f"without endings {tsx.get('ball_net_out_mid_rally_no_endings', 0)}; endings team mismatch "
+                  f"{tsx.get('endings_cut_team_mismatch', 0)}"]
         lines += [f"- ball: {ball_stats.get('windows', 0)} windows ({ball_stats.get('seconds', 0)} s); "
                   f"bounces {ball_stats.get('bounce', 0)}, walls {ball_stats.get('wall', 0)}, net {ball_stats.get('net', 0)}; "
                   f"first-bounce in/out: in {ball_stats.get('bounce_in_True', 0)}, out {ball_stats.get('bounce_in_False', 0)}, "
