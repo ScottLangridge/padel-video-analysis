@@ -78,7 +78,7 @@ joined into one run (one trail) only when their end tangents meet within 4 px at
 contact point (`contact`). The marker then passes through that point. Otherwise the gap stays
 open, so the marker never jumps between unrelated ends. A run of at most 12 observations
 (about 0.25 s) is dropped when most of its floor projections lie more than 20 m from the centre
-line (`SIDE_RUN`, `ball.SIDE_X`). That is a ball on a neighbouring court, usually picked up
+line (`ball_image.SIDE_RUN`, `ball_image.SIDE_X`). That is a ball on a neighbouring court, usually picked up
 while our ball is lost against the background. Our lobs project as far out, but their runs are
 longer. Samples outside the image are dropped: a ball above the top edge has no marker.
 Still or slow blobs are not removed. On the labelled frames most of them were our ball
@@ -684,4 +684,6 @@ v2 numbers, for reference:
    the players) and add hard negatives from shoes; check by eye again.
 2. Use the rally's ending (endings.json, fusion) to constrain the terminal flight's outcome.
 3. Per-match calibration of the restitution and drag from the confident flights.
-4. Audio onsets to sharpen hit and bounce times (v1 had an A/V offset estimate: δ ≈ +0.05 s).
+
+Rejected: audio onsets to sharpen hit and bounce times. The source audio is 8 kHz and hall-wide
+(r≈0.04 with on-court motion), so it does not carry this court's hit times (AGENTS.md, meta/ASTRA.md).

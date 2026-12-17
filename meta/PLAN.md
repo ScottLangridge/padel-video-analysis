@@ -1,4 +1,4 @@
-# Plan: Padel Video Coach (proper version)
+# Plan: Padel Video Coach
 
 ## Vision
 Load a fixed-camera padel match recording and get:
@@ -8,48 +8,83 @@ Load a fixed-camera padel match recording and get:
 - **Stats** for all 4 players and a comparison table: hits, % in, out left/right/back/net, court-zone time (net / no-man's-land / back), distance run, serve stats, rally length, winners/errors, and more.
 - **Dedicated views**: serve overlay + bounce heatmap, position heatmaps, shot-placement maps, rally explorer, momentum graph.
 
-## Architecture (decisions)
+## Architecture (as built)
 
-Two halves joined by one canonical data model:
+Two halves joined by one canonical data model. Flow diagram: README "How it works"; stage details: docs/PIPELINE.md.
 
 ```
-assets/<video>.mp4
-   │  pipeline/ (Python 3.12, .venv, CPU-only)
+assets/<video>.mp4 (source, gitignored)
+   │  pipeline/run.py: stages in order, each cached on disk (missing / stale / fresh)
    ▼
-work/<match_id>/        ← cached, regenerable stage outputs (gitignored)
-   proxy/  activity.csv  calibration.json  players_raw.parquet  ball_raw.csv
-   astra/<chunk>.json   (raw Astra annotations, NEVER re-requested if present)
+work/<match>/      regenerable stage outputs (gitignored): proxies, players/ + players.json,
+                   rallies_local.json, ball/ + ball.json, shots/ + shots.json, astra/ (raw Astra answers,
+                   never re-requested), fuse_report.md
+data/<match>/      committed: match_config.json, calibration.json, astra/ (merged Astra results),
+                   labels/, match.json + tracks.json (fuse output), overrides.json (human corrections)
    ▼
-data/<match_id>/match.json   ← THE canonical model (schema: docs/SCHEMA.md)
-   ▼
-web/ (static app, served by src/server.js; vanilla JS ES modules, no build step)
-   analysis plugins compute stats from match.json in the browser
+src/server.js → web/ (vanilla ES modules, no build step; analyses run in a Web Worker)
 ```
 
-### Principles
-1. **Stages are idempotent and cached.** Each stage reads inputs, writes one output, and skips if the output is newer. `pipeline/run.py <stage>` runs a stage or everything.
-2. **Astra output is cached forever** in `work/<match>/astra/`. Every call is logged in `meta/ASTRA_USAGE.md`. A raw response is never thrown away.
-3. **Canonical model = events + tracks in court coordinates** (metres, origin at the court centre, x across the width (10 m), y along the length (20 m)) plus pixel coordinates for overlays. Analyses are pure functions over the model, so new stats are cheap to add.
-4. **Analysis plugins** (`web/js/analyses/*.js`): each exports `{id, title, compute(match) -> result, render(el, result)}`. Adding a stat means adding one file.
-5. **Flexible UI**: config in one place (`web/js/config.js`: colours, zone boundaries, team names, player names). Player names are editable in the UI and persisted to localStorage plus an optional `data/<match>/overrides.json`.
-6. **Human correction layer**: `overrides.json` can fix rally winners, player IDs, etc. It is applied on top of the pipeline output, so the user can fix mistakes without re-running anything.
+### Pipeline (Python 3.12, CPU only)
+- **Stages** (`run.py stages()`, in order): proxy, calibrate, activity, astra_overview, players, rallies_local,
+  astra_annotate, astra_merge, ball, shots, astra_endings, fuse. Kinds: `local` (free), `astra` (paid; runs only
+  when its output is missing, after a cost estimate and the user's yes), `needs_astra` (local but reads Astra
+  output; skipped by `--no-astra`). CLI: `run.py new | calibrate | all [--no-astra] | status`, or `--stage S`.
+- **Local CV**: calibration (homography + 3D camera with lens model), player detection/tracking/identity at
+  5 Hz with own court-space tracklets (`players.py` → `player_tracking/`, OpenVINO YOLO), ball candidates +
+  CNN verifier + 3D ballistic flights + an image-space track for the overlay (`ball.py` → `ball_*`), shot
+  types from ball and pose features (`shots.py`), an in-play score for rally windows without Astra
+  (`rallies_local.py`). Audio is not used for timing (hall-wide 8 kHz).
+- **Astra** (only through `astra.py`, every answer cached and logged): a 1 fps full-match pass in 180 s
+  chunks (`astra_annotate` + deterministic `astra_merge`), a 4 fps endings pass (`astra_endings`), targeted
+  adjudication (`astra_adjudicate`); shared run loop in `astra_job.py`.
+- **fuse** (`fuse.py` → `fusion/`): joins everything into match.json + tracks.json; picks the hitter within
+  the team, trims post-point and phantom hits, and infers winners, confidences and `score_before` with a
+  padel-scoring HMM (`score_model.py`). Deterministic; no Astra, no detector.
+- **Match-specific facts** come from `data/<m>/match_config.json` via `config.py`; the session structure
+  (`phases`) comes from the players and is never inferred.
+
+### Data model
+- `match.json` (`padel-match/3`) + `tracks.json` sidecar (`padel-tracks/1`): events and tracks in court
+  metres (origin at the court centre, x across the 10 m width, y along the 20 m length) plus pixels for the
+  overlays, with provenance and confidence per field. Spec: docs/SCHEMA.md. Writer/validator:
+  `pipeline/model.py` (facade over `schema.py`, `geometry.py`, `overrides.py`, `validation.py`); browser
+  loader: `web/js/model.js`, parity-tested.
+- `overrides.json` (`padel-overrides/1`): a JSON merge-patch of human corrections applied on top by both
+  loaders, so the user fixes data without re-running the pipeline.
+
+### Web app
+- `src/server.js`: dependency-free static + API server (range requests, overrides PUT/PATCH, `/api/status`).
+- `web/js/`: `viewer/` (video, condensed playback, overlay, timeline, minimap), `views/` (one module per tab,
+  `views/registry.js` = tab order; shared parts in `views/kit/`), `ui/` (shell), `analyses/` (pure plugins
+  `{id, title, description, needs?, compute(match, opts?, ctx?)}`, run in a Web Worker; 22 registered),
+  `insights/` (statistical rules engine, Benjamini–Hochberg), `score.js` (tally, parity with
+  `pipeline/score.py`), `config.js` (colours, zones, names: one place). docs/WEB.md, docs/ANALYSES.md.
 
 ### Division of labour
-- **Local CV (free, slow, CPU)**: player detection+tracking (YOLO + ByteTrack at 10 fps on 360p/720p), court homography, ball candidate detection, audio onsets (hits/bounces), activity → rally candidate windows.
-- **Claude subagents**: all code, all still-image inspection (court calibration from a frame, QA of overlays from screenshots).
-- **Astra (scarce)**: only what needs *video* understanding: per-rally semantic annotation (rally start/end, server, sequence of hits with hitter, bounce/outcome, out direction, point winner), plus spot validation of CV tracks. Batched, low-res, low-fps, structured JSON.
+- **Local CV (free, slow, CPU)**: everything that needs pixels and geometry (above).
+- **Claude subagents**: all code, all still-image inspection (calibration, QA of overlays from screenshots),
+  labelling with path context.
+- **Astra (scarce)**: only what needs *video* understanding: rally boundaries, server, hits with hitter, the
+  ending and the point winner, adjudication of doubtful rallies, and QA of browser recordings.
+
+### Regression gates
+`scripts/test.sh` (every suite), `scripts/golden.sh check` (recomputable pipeline outputs, every analysis,
+the ball bench: byte-identical to a baseline), `node scripts/ui-snapshots.mjs check` (DOM text, console,
+screenshots), `tests/pipeline/test_astra_cache.py --check` (Astra cache keys and calls, zero credits). When
+each must pass: AGENTS.md "Regression gates".
 
 ## Phases
-0. Setup: env, proxies, research, prototype review (prototype = reference only, never seed or assumption)  ← in progress
-1. Data model + schema doc + calibration + activity-based rally candidates
-2. Astra experiments (tiny): measure cost/accuracy on 1–2 rallies, settle the prompt + sampling recipe
-3. CV tracking: players (full match), ball (best effort)
-4. Astra batch annotation of all rallies (within budget, chunked, resumable)
-5. Fusion → match.json (events + tracks, court coords)
-6. Web app: viewer + timeline + overlays + minimap
-7. Analyses + dedicated views (serve view, heatmaps, comparison table, ...)
-8. QA loop: Astra watches recordings of the app (AGENTS.md skill) sparingly; Claude QA via screenshots
-9. Polish, docs, keep iterating on features until the goal is met
+0. Setup: env, proxies, research, prototype review (prototype = reference only): done
+1. Data model + schema doc + calibration + activity-based rally candidates: done (rally windows now come from Astra, or from `rallies_local` without it)
+2. Astra experiments: done (recipe: 180 s chunks, fps 1, res 240 + audio; meta/ASTRA.md)
+3. CV tracking, players (full match) and ball: done (ball overlay v4: 97.8 % on the blind TEST set)
+4. Astra batch annotation of all rallies: done (plus the endings pass and two adjudication rounds)
+5. Fusion → match.json: done (score-model HMM)
+6. Web app (viewer, timeline, overlays, minimap): done
+7. Analyses + dedicated views: done
+8. QA loop (Astra watches browser recordings sparingly; Claude QA via screenshots): done for this match; repeat after big UI changes
+9. Polish, docs, features: ongoing (open work in TASKS.md). 2026-12-17: behaviour-preserving tidy-up (meta/reviews/2026-12-17-tidy/)
 
 ## Quality process (user directive, 00:55)
 - Rewrites are encouraged when a better approach appears (e.g. a more accurate ball-tracking method), even if it means rewriting large parts of the code.

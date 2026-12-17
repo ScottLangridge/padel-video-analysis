@@ -60,3 +60,24 @@ them, or drop them, before merging.
 - Committed shots.json / rallies_local.json are stale versus the current code (pre-existing; refreshing
   them would be new progress).
 - UI: two 404s on the synthetic match (/api/status, overrides.json), pre-existing.
+
+## Update (usage limit reached; resume from here)
+Merged into tidy/sturdy-base since the entries above, all gates green after each merge (43 suites,
+golden 393/393 identical, Astra cache snapshot identical, UI 160 files matching): F5 web shell,
+F6 analyses/insights, F9 pipeline integration (shared media/player_tracks/jsonio/artefact paths,
+--match helper, run.py MOVED_CODE stage inputs), F8 docs/meta (AGENTS.md restructure, PLAN.md as built,
+TASKS.md cleanup with a "Tidy-up follow-ups (user decisions)" section). Fresh-eyes reviews:
+review-pipeline.md, review-web.md (in this folder).
+
+Still on worktree branches when the limit hit (each should have an Fn-status.md; check `git log` on it):
+- F7 tests/repo hygiene: branch worktree-agent-adfc80ca0bc51c0cb
+- F10 pipeline review fixes: branch worktree-agent-a07dc2dbd9514bb54. MUST land: logo masks applied to every
+  video again (a refactor regression, affects new matches only), staleness inputs (config.py for fuse,
+  mask module for ball), v1 cache fallback check.
+- F11 web review fixes: branch worktree-agent-af56e1af4b2ce32a7 (ballMarker wired into the bench,
+  resolvePlaylist in app.js, caches, grab-bag splits, stale comments)
+- F8 follow-up R-8 (5 match.json keys missing from SCHEMA.md): branch worktree-agent-ac96079ea7abe052d,
+  may or may not have a commit after b830dd7.
+Next: gate and merge each one (all four gates), then final full gates and the summary for the user.
+Cleanup left for the end: remove merged worktrees under .claude/worktrees (delete the .venv/assets/work
+symlinks inside each first; never rm -r through them).
