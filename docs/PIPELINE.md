@@ -511,7 +511,7 @@ inputs/baseline or the repo's own data/ and work/. `record` refuses a `GOLDEN_RE
 repo unless `GOLDEN_FORCE_RECORD=1`.
 
 Not covered: `ball.py track`, `players`, `activity`, `shots.py pose`, `proxy`, `calibrate` (hours
-of detector work or video decoding; `track` is also not reproducible across worker layouts) and
+of detector work or video decoding) and
 the Astra stages' paid calls. Stripped as volatile: `provenance.generated_at` and
 `stages[].ran_at` of match.json, `made` of endings.json. Outputs: `work/golden/baseline/` and
 `work/golden/current/` (canonical JSON; diff them directly for more detail).

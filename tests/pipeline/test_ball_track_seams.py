@@ -1,5 +1,6 @@
 """The pieces of `ball.py track` that golden does not cover, on small synthetic inputs:
-ball_rally.flight_specs, assign_seeds, start_bounds, end_bounds, restart_bounds, _chained_end, and
+ball_rally.flight_specs, assign_seeds, start_bounds, end_bounds, restart_bounds, _chained_end, the per-flight
+random generator (contact_grid, flight_seed), and
 ball_seeds.seed_segments on a ballistic flight projected through the committed court7 camera.
 
 The exact values pin the behaviour as it is (constants 0.02 / 0.4 / 0.8 / 0.25, clip order, `prev`
@@ -171,6 +172,32 @@ class SeedSegments(unittest.TestCase):
         # monocular depth is loose; the image path is not
         self.assertLess(np.abs(s.pos(tt) - truth).max(), 1.0)
         self.assertLess(np.abs(cam.project(s.pos(tt)) - cam.project(truth)).max(), 3.0)
+
+
+class TestFitRandomness(unittest.TestCase):
+    """B-2: the contact-time sub-sample is drawn from a generator the caller owns, seeded per flight."""
+
+    def grid(self, seed):
+        import ball_flight as bf
+        # three contacts with many candidate times: far more than max_combos combinations
+        cands = {k: list(np.linspace(0.1, 1.9, 12)) for k in (bf.FLOOR, bf.BACK_FAR, bf.FLOOR)}
+        return bf.contact_grid((bf.FLOOR, bf.BACK_FAR, bf.FLOOR), 0.0, 2.0, cands, np.random.default_rng(seed))
+
+    def test_contact_grid_reproducible(self):
+        a, b = self.grid(7), self.grid(7)
+        self.assertEqual(len(a), 30)
+        self.assertEqual(a, b)                    # same seed: same sub-sample, whatever ran before
+        self.assertNotEqual(a, self.grid(8))
+
+    def test_no_shared_default_generator(self):
+        import inspect
+        import ball_flight as bf
+        self.assertIs(inspect.signature(bf.contact_grid).parameters["rng"].default, inspect.Parameter.empty)
+
+    def test_flight_seed(self):
+        self.assertEqual(BR.flight_seed("r031", 2), BR.flight_seed("r031", 2))
+        self.assertNotEqual(BR.flight_seed("r031", 2), BR.flight_seed("r031", 3))
+        self.assertNotEqual(BR.flight_seed("r031", 2), BR.flight_seed("r032", 2))
 
 
 if __name__ == "__main__":

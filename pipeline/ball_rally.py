@@ -5,9 +5,8 @@
               resumable: a rally with a record in work/<match>/ball/rallies/ is skipped)
   hits_all    the hit-support test on existing records
 
-Statement order inside track_rally matters beyond its data flow: the flight fitter draws from a
-process-wide random generator (ball_flight.contact_grid), so the order of the fit_flight calls is
-part of the result.
+Every fit_flight call gets its own seeded random generator (flight_seed: rally id and flight
+index), so re-tracking one rally gives the same record as the full parallel run.
 """
 from __future__ import annotations
 
@@ -15,6 +14,7 @@ import json
 import os
 import sys
 import time
+import zlib
 
 import cv2
 import numpy as np
@@ -147,6 +147,12 @@ def restart_bounds(specs: list, k: int, T0: float, dtm: float):
     return float(np.clip(T0, *b0)), b0
 
 
+def flight_seed(rally_id: str, flight_i: int) -> int:
+    """The random seed of one flight's fits: fixed by the rally id and the flight's index (crc32,
+    stable across processes, unlike hash())."""
+    return zlib.crc32(f"{rally_id}/{flight_i}".encode())
+
+
 def track_rally(rally: dict, cam: Camera, players: PlayerTracks, match: str, pad=1.0, log=True,
                 cache: BallCache | None = None) -> dict | None:
     """Fit every flight of one Astra rally. Returns the rally record (see docs/BALL.md)."""
@@ -203,7 +209,8 @@ def track_rally(rally: dict, cam: Camera, players: PlayerTracks, match: str, pad
             return fitter.fit_flight(T0, T1, terminal, start_prior, end_prior,
                                      flight_hypotheses(terminal, opp), sp["seed"], b0, b1,
                                      t_start_anchor=ta, t_end_anchor=None if terminal else te,
-                                     contact_cands=cc, penalty_fn=penalty, seed_xyz=seed_points(sp["segs"]))
+                                     contact_cands=cc, penalty_fn=penalty, seed_xyz=seed_points(sp["segs"]),
+                                     seed=flight_seed(rally["id"], sp["i"]))
 
         best, allr = fit(T0, b0, (sp_mean, sp_sig))
         if prev is not None and (best is None or best.n_inl < max(5, 0.15 * best.n_frames)):

@@ -611,7 +611,7 @@ class Fitter:
     # -- a whole flight ----------------------------------------------------
     def fit_flight(self, t_start, t_end, terminal, start_prior, end_prior, hyps, seed_idx,
                    t0_bounds, t1_bounds, t_start_anchor=None, t_end_anchor=None, contact_cands=None,
-                   penalty_fn=None, seed_xyz=None):
+                   penalty_fn=None, seed_xyz=None, seed=0):
         """Model selection over contact sequences `hyps` for one flight.
         start_prior/end_prior: (mean xyz, sigma xyz) of the ball at the start/end hit (end_prior None
         for a terminal flight). seed_idx: candidate indices of the trusted pieces (v1 segments)
@@ -619,8 +619,12 @@ class Fitter:
         Stage 1 scores hypotheses on the seeds (a fixed set: comparable), refining all times; stage 2
         re-associates every candidate around the best few and refines the contact times.
         penalty_fn(FitResult) -> extra cost (rally-level knowledge, e.g. the point went on).
+        seed: seeds this call's own random generator (the contact-time sub-sample of contact_grid),
+        so the result does not depend on which flights were fitted before (track_rally passes one
+        per rally and flight).
         Returns (best FitResult, stage-2 results sorted by cost)."""
         prm = self.prm
+        rng = np.random.default_rng(seed)
         penalty = penalty_fn or (lambda r: 0.0)
         ts_a = t_start if t_start_anchor is None else t_start_anchor
         te_a = t_end if t_end_anchor is None else t_end_anchor
@@ -642,7 +646,7 @@ class Fitter:
         for kinds in hyps:
             full = (HIT,) + tuple(kinds) + ((END,) if terminal else (HIT,))
             best = None
-            for ct in contact_grid(kinds, t_start, t_end, cands):
+            for ct in contact_grid(kinds, t_start, t_end, cands, rng):
                 T = [t_start] + list(ct) + [t_end]
                 if not gaps_ok(full, T):
                     continue
@@ -692,14 +696,11 @@ class Fitter:
         return results[0], results
 
 
-def contact_grid(kinds, t_start, t_end, cands, max_combos=30, rng=np.random.default_rng(0)):
+def contact_grid(kinds, t_start, t_end, cands, rng: np.random.Generator, max_combos=30):
     """Initial contact times for a contact sequence: per contact, the times where a trusted piece
     of flight extrapolates into that contact's surface (`cands[kind]`), plus a coarse even grid;
-    all increasing combinations (sub-sampled to max_combos).
-
-    Known issue, kept on purpose (meta/reviews/2026-12-17-tidy, B-2): the default `rng` is created
-    once at import and shared by every call in the process, so a flight's sub-sample depends on
-    the flights fitted before it in that worker. Changing it changes every `track` output."""
+    all increasing combinations (sub-sampled to max_combos with `rng`, which the caller owns: no
+    shared generator, so a flight's sub-sample never depends on the flights fitted before it)."""
     K = len(kinds)
     if K == 0:
         return [[]]
