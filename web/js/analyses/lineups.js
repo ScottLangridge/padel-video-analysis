@@ -12,6 +12,8 @@
 import { buildIndex } from "../model.js";
 import { allRallies, isNum, TEAMS } from "./util.js";
 
+// Never invalidated (util.js matchCache explains why): a correction changes neither rally.teams nor
+// the set of rallies, so the line-ups and the slice objects stay right and their keys stable.
 const cache = new WeakMap();   // match -> { lineups, slices: Map(key -> slice) }
 const memo = (match) => {
   let c = cache.get(match);

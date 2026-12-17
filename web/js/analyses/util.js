@@ -152,21 +152,51 @@ export function hasTracks(match, group = "players") {
   return !!(g && Array.isArray(g.spans) && g.spans.length && isNum(g.rate_hz) && g.rate_hz > 0);
 }
 
+// Per-match caches of the analyses, with one way to forget them.
+//
+//   const cache = matchCache();   // module level
+//   cache.of(match)                // Map for this match object, created on first use
+//   forgetMatch(match)             // drop the entries of every matchCache for this match
+//
+// analyses/index.js invalidate(match) calls forgetMatch on the match and each of its line-up
+// slices after the match changed in place (a corrected result). Exempt on purpose: lineups.js
+// (the line-ups and slices of a match; a correction never changes rally.teams or the set of
+// rallies, and keeping the slice objects keeps every slice key stable) and its per-rally line-up
+// memo (checked against the rally's teams and the players on every read).
+const registry = [];
+
+/** A cache with one Map per match object (WeakMap: dropped with the match), cleared by forgetMatch. */
+export function matchCache() {
+  const byMatch = new WeakMap();
+  const c = {
+    of(match) {
+      let m = byMatch.get(match);
+      if (!m) byMatch.set(match, (m = new Map()));
+      return m;
+    },
+    peek: (match) => byMatch.get(match),
+    forget(match) { if (match && typeof match === "object") byMatch.delete(match); },
+  };
+  registry.push(c);
+  return c;
+}
+
+/** Drop the entries of every matchCache for this match object. */
+export function forgetMatch(match) {
+  for (const c of registry) c.forget(match);
+}
+
 /**
  * Valid court samples of one player during play, per window. Cached per match object, so
  * callers must not mutate the result.
  * Returns { rate, windows: [{ rally_id, samples: [{t, x, y}] }] } or null without tracks.
  */
-const sampleCache = new WeakMap();   // match -> Map(key -> result); zones, movement, partners, heatmap share it
-
-/** Forget cached samples after the match changed in place (a corrected result can make a rally a point). */
-export function invalidateSamples(match) { if (match && typeof match === "object") sampleCache.delete(match); }
+const sampleCache = matchCache();   // match -> Map(key -> result); zones, movement, partners, heatmap share it
 
 export function playerPlaySamples(match, pid, s) {
   if (!match || typeof match !== "object") return null;
   const key = `${pid}|${s?.tracks?.group ?? "players"}|${s?.tracks?.minConf ?? 0}`;
-  let cache = sampleCache.get(match);
-  if (!cache) sampleCache.set(match, (cache = new Map()));
+  const cache = sampleCache.of(match);
   if (!cache.has(key)) {
     // A line-up slice (lineups.js sliceMatch) reuses its parent's samples: the same windows,
     // only those of its rallies. Saves re-reading the tracks per slice.
