@@ -1,8 +1,9 @@
 # F6 (analyses + insights + score.js) resume note
 
 Branch: worktree-agent-a79e5b58be5994eaa (based on 761f098, tidy/sturdy-base).
-Last gate-passing commit: 6fa3188 (scripts/test.sh 35/35, golden web,model 127/127 identical).
-UI snapshot check last passed at 2dc9dbb (6fa3188 does not touch worker/client/jobs/prewarm).
+Last gate-passing commit: 9c09f27 (test.sh 35/35, golden web,model 127/127 identical).
+UI snapshot check last passed at 4da391e (after the last index.js/jobs.js change).
+Gates helpers: scratchpad F6/gate.sh, F6/uiwt.sh <commit> (UI check on a detached snapshot).
 
 ## Done
 - N-15 dead exports in F6 files: clientOf, BASIS_LABELS, addCounts, rallyPairId, LOW_CONFIDENCE,
@@ -10,21 +11,15 @@ UI snapshot check last passed at 2dc9dbb (6fa3188 does not touch worker/client/j
 - N-19 always-true `recompute` flag dropped (client.js no longer sends it; worker always
   recomputes on a "rally" message); stale `rallyChanged(match, r, change)` comment fixed.
 - N-3 servingBox / receivedPoints moved to analyses/common/serve.js (6fa3188); docs/ANALYSES.md reference updated.
+- N-4 partnerships plugin in analyses/partnerships.js (06b6393).
+- N-2 analyses/common/stats.js (insights/stats.js deleted; wilson/kn/pooled/rate moved) (5759890).
+- N-1 + N-6 comparison via generic needs; compute(match, opts, ctx={deps, depsOf}) (4da391e).
+- N-5 tunables in settings.js DEFAULTS (9c09f27).
 
 ## In progress
 Nothing uncommitted.
 
 ## Next steps (planned order, each its own commit, gates before each)
-2. N-4 move the partnerships plugin to analyses/partnerships.js; lineups.js keeps only utilities
-   (views import lineups.js: keep every utility export).
-3. N-2 one stats module (analyses/common/stats.js: wilson, fisher, binomialTest, rng, seedOf,
-   signFlipTest, permutationTest, benjaminiHochberg, pooled, kn, rate); insights import it;
-   keep each caller's n=0 behaviour.
-4. N-1 + N-6 comparison declares `needs`; run() passes deps separately (third compute arg with
-   deps + depsOf(slice)); keep the direct-compute fallback for tests calling a.compute(match);
-   for the whole match keep `deps[id] ?? a.compute(...)`, for slices filter errored deps
-   (current semantics). jobs.planKeys uses byId.comparison.needs.
-5. N-5 tunables into settings.js DEFAULTS (keep REACTION / INTENSITY exports).
 6. N-7 score.js predicates (winsGame / setOver / validSet / game-point) with a table test
    comparing old and new before swapping summary.js, pressure.js, highlights.js.
 7. N-9/N-10 rule candidate helper + named thresholds (0.5 winner note vs 0.6 engine ⚠, distinct
