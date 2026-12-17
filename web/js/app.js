@@ -117,6 +117,7 @@ async function main() {
   const panes = new Map([["viewer", viewerPane]]);
   let active = null;
   let tabs = null;
+  let mountToken = 0;
 
   function showView(vid) {
     const v = views.find((x) => x.id === (viewAliases[vid] ?? vid)) ?? views[0];
@@ -127,14 +128,26 @@ async function main() {
     }
     if (active?.builtin && !v.builtin) player.pause();
     for (const [pid, pane] of panes) pane.hidden = pid !== v.id;
+    const token = ++mountToken;
     if (!v.builtin) {
       let pane = panes.get(v.id);
       if (!pane) { pane = h("section.pane.view", { role: "tabpanel", id: `pane-${v.id}` }); panes.set(v.id, pane); main.append(pane); }
       pane.hidden = false;
-      try { v.mount(pane, ctx); } catch (err) {
-        console.error(err);
-        pane.replaceChildren(h("div.fatal", h("h1", `${v.title} failed to open`), h("p", String(err.message ?? err))));
-      }
+      // Show the tab and a "Computing…" note first, mount on the next frame: a view may compute
+      // its analyses on first open (cached afterwards), and the page must not look frozen.
+      pane.replaceChildren(h("div.view-loading", { role: "status" }, h("span.view-spinner", { "aria-hidden": "true" }), `Computing ${v.title}…`));
+      const mount = () => {
+        if (token !== mountToken) return;   // another tab was opened meanwhile
+        pane.replaceChildren();
+        const t0 = performance.now();
+        try { v.mount(pane, ctx); } catch (err) {
+          console.error(err);
+          pane.replaceChildren(h("div.fatal", h("h1", `${v.title} failed to open`), h("p", String(err.message ?? err))));
+        }
+        const ms = performance.now() - t0;
+        if (ms > 300) console.info(`view ${v.id}: mounted in ${ms.toFixed(0)} ms`);
+      };
+      requestAnimationFrame(() => setTimeout(mount, 0));
     }
     viewer.setHidden(!v.builtin);
     active = v;
@@ -150,6 +163,12 @@ async function main() {
   showView(params.get("view") ?? "viewer");
 
   bindKeys({ player, state, viewer, isViewerActive: () => active?.id === "viewer" });
+  // Compute the analyses in idle time while the video is paused, so opening a stats tab later
+  // is instant (results are memoised per match; a corrected result invalidates and restarts).
+  import("./analyses/prewarm.js").then(({ prewarm }) => {
+    let cancel = prewarm(match, { canRun: () => player.paused });
+    state.on("results", () => { cancel(); cancel = prewarm(match, { canRun: () => player.paused }); });
+  }).catch((err) => console.warn("prewarm:", err));
   await restoreMoment(match, player, parseUrlState(location.search));
 
   // Video last: the UI is usable before the (big) proxy starts loading.
