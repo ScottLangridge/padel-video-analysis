@@ -1,10 +1,11 @@
-# F10 status (stopped at the usage limit; no code changed yet)
+# F10 status (pipeline fix package)
 
-Branch `worktree-agent-a07dc2dbd9514bb54` is still at db7b264 plus this note. Baseline gates at db7b264: test.sh passed (43 suites) and the astra snapshot check passed. golden check was stopped before it finished.
+The branch is `worktree-agent-a07dc2dbd9514bb54`, merged with tidy/sturdy-base at ab6314b. Each commit below passed all three gates: test.sh, the astra snapshot and golden IDENTICAL.
 
-Findings so far:
-- C (v1 covering-cache fallback): keep it removed. I ran the 8ba2148 lookup over every window the code would load: 195 track windows (annotated rallies, pad 1.0) and 195 rally records (hits_all). All 390 matched an exact `cands/` cache. None would fall back to the 3 v1 top-level files. Also, track_all always runs detect_all first. The probe script is in the scratchpad: F10/fallback_probe.py.
-- A: at 8ba2148, every match got the same logo boxes (ball.py search_region, ball_labels.logo_mask) and the same `EVAL_RALLIES` holdout (ball_verify.py). The planned fix: a `ball_config.py` with these code defaults, plus a match_config override. Remove court7's `ball` key, because it is identical to the defaults.
-- B: config.py was never a stage input at 8ba2148. The code that moved there (set_break_changeovers, team_in) and astra_job.other (moved out of astra_merge.py) are missing from MOVED_CODE. The plan: add a test that checks each stage's transitive pipeline imports against its inputs plus an explicit list of modules that are not inputs.
-- Planned config split: artefacts.py (ROOT, paths, ARTEFACTS), config.py (match config access and writer), match_cli.py, lineup.py (changeovers, line-ups, team helpers, and the three "other team" helpers under distinct names). Callers import these modules directly; there is no facade.
-- model.__all__: the names read through `model.` are COURT END_REASONS ERROR_OUTCOMES Match SCHEMA SHOT_TYPES WALLS add_track_span apply_h apply_overrides court_from_px court_from_px_at_height default_players depth_zone distort_normalised distort_px homography_from_points is_scored lens_fold_radius load_match_dict make_track_group mat3_inv normalise px_from_court px_from_court3d rodrigues save_match track_sample undistort_normalised undistort_px validate.
+Done:
+- A: the logo masks and the verifier holdout are code defaults again, in `pipeline/ball_config.py`; match_config `ball` can override them. The court7 `ball` key is removed (it was identical to the defaults).
+- B: MOVED_CODE now has astra_merge (astra_job, jsonio) and fuse (lineup_rules). `tests/pipeline/test_stage_inputs.py` checks that every module a stage imports is either an input or a listed non-input.
+- C: the fallback stays removed. The 8ba2148 lookup over all 195 track windows and 195 hits windows found an exact cache every time. Probe: scratchpad F10/fallback_probe.py.
+- config.py is split into config / artefacts / match_cli / lineup_rules, with no facade.
+
+Next, in the brief's order: adopt team_in, plus the three "other team" helpers in lineup_rules. After that: trim model.__all__, the players.py re-exports, the court constants, ROOT, the tools/ball bootstrap, the PlayerTracks docs, the track-path unit tests, and the polish items.
