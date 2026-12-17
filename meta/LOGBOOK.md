@@ -53,3 +53,4 @@
   (125/189 >= 0.9); games fully accounted for 22/30 (v1 raw fit 7/30); suspected missing before
   R126, R132, R140; non-points R001, R121, R134, R141, R153, R176. validate 0/0, suites green.
 - Waiting on the endings re-do of 33 rallies (better windows) to re-run.
+- 05:45 Endings redo (Claude subagent, 5 codex calls, 277k input / 6k output): the 33 rallies whose first window began after the point ended were re-asked with the 5 s before that window (`astra_endings.py plan-redo`, prompt v3; the ball track's point-ending flights would move a window earlier, but never had to). First answers kept in `superseded`. 27/33 now have a winner (agree with annotations.json 13/27), 5 still look already over, 3 unfinished at the window end. endings.json totals: winners agree with annotations.json 144/188 (126/159 at conf ≥ 0.7), games fitting scoring 10/29 (annotations.json: 3/29). Whole pass: 25 calls, 1.51M input.

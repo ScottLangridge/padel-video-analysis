@@ -1,6 +1,6 @@
 {
  "match": "court7_2026-12-16",
- "made": "2026-12-17T05:14:42",
+ "made": "2026-12-17T05:29:32",
  "source": "pipeline/astra_endings.py, per batch: plan.json method; prompt version in batches[].version",
  "conventions": {
   "winner_team": "from the answer's winner_end (near/far) and the rally's line-up; team A = the pair with P1",
@@ -12,42 +12,7 @@
  },
  "summary": {
   "rallies_planned": 195,
-  "rallies_answered": 195,
-  "batches_missing": [],
-  "winner_vs_annotations": {
-   "compared": 175,
-   "agree": 139,
-   "agree_frac": 0.794,
-   "compared_conf_ge_0.7": 141,
-   "agree_conf_ge_0.7": 117
-  },
-  "last_hitter_vs_annotations": {
-   "compared": 155,
-   "agree": 107
-  },
-  "games_fitting_padel_scoring": {
-   "complete_games": 29,
-   "fit_old": 3,
-   "fit_new": 11
-  },
-  "end_type": {
-   "net": 60,
-   "unclear": 34,
-   "double_bounce_missed": 29,
-   "out_before_bounce_back": 24,
-   "winner_bounce_in_then_unreturned": 19,
-   "out_side_right": 11,
-   "forced_error": 9,
-   "out_side_left": 8,
-   "unforced_error": 1
-  },
-  "winner_team": {
-   "A": 88,
-   "B": 87,
-   "unknown": 20
-  },
-  "self_inconsistent": [],
-  "already_over_at_start": [
+  "redone": [
    "r019",
    "r030",
    "r036",
@@ -82,46 +47,68 @@
    "r188",
    "r198"
   ],
+  "rallies_answered": 195,
+  "batches_missing": [],
+  "winner_vs_annotations": {
+   "compared": 188,
+   "agree": 144,
+   "agree_frac": 0.766,
+   "compared_conf_ge_0.7": 159,
+   "agree_conf_ge_0.7": 126
+  },
+  "last_hitter_vs_annotations": {
+   "compared": 183,
+   "agree": 114
+  },
+  "games_fitting_padel_scoring": {
+   "complete_games": 29,
+   "fit_old": 3,
+   "fit_new": 10
+  },
+  "end_type": {
+   "net": 71,
+   "double_bounce_missed": 32,
+   "out_before_bounce_back": 25,
+   "winner_bounce_in_then_unreturned": 23,
+   "out_side_right": 13,
+   "forced_error": 11,
+   "out_side_left": 10,
+   "unclear": 9,
+   "unforced_error": 1
+  },
+  "winner_team": {
+   "A": 92,
+   "B": 96,
+   "unknown": 7
+  },
+  "self_inconsistent": [],
+  "already_over_at_start": [
+   "r057",
+   "r137",
+   "r140",
+   "r157",
+   "r186"
+  ],
   "not_ended_in_clip": [
+   "r036",
+   "r043",
+   "r089",
    "r174"
   ],
   "low_confidence_lt_0.5": [
-   "r019",
-   "r030",
    "r036",
-   "r042",
    "r043",
-   "r046",
    "r057",
-   "r069",
-   "r089",
-   "r125",
-   "r135",
    "r137",
-   "r138",
    "r140",
-   "r147",
-   "r149",
-   "r154",
    "r157",
-   "r158",
-   "r159",
-   "r161",
-   "r165",
-   "r169",
-   "r170",
-   "r173",
    "r174",
-   "r179",
-   "r181",
-   "r186",
-   "r188",
-   "r198"
+   "r186"
   ],
   "tokens": {
-   "input": 1234780,
-   "cached": 274301,
-   "output": 28080
+   "input": 1511444,
+   "cached": 347286,
+   "output": 33870
   }
  },
  "batches": {
@@ -364,6 +351,66 @@
     "tool_calls": 14
    },
    "notes": "All 13 pages were received. Times are approximate at 4 fps. R193's preceding near-side contact is outside the visible sequence, so the hitter identification is tentative. R198 shows ball collection only."
+  },
+  "e21": {
+   "key": "d33c42465c99f490",
+   "version": "v3",
+   "usage": {
+    "input_tokens": 57534,
+    "cached_input_tokens": 22390,
+    "output_tokens": 1196,
+    "reasoning_output_tokens": 97,
+    "tool_calls": 17
+   },
+   "notes": "All 16 pages were received. Contact and decision times are approximate at four frames per second. R036 and R043 have no clearly visible decisive bounce or error before the cut. R037 has a less certain landing."
+  },
+  "e22": {
+   "key": "c57b3d8e3680c4ce",
+   "version": "v3",
+   "usage": {
+    "input_tokens": 56987,
+    "cached_input_tokens": 12665,
+    "output_tokens": 1194,
+    "reasoning_output_tokens": 65,
+    "tool_calls": 17
+   },
+   "notes": "All 16 pages were received. Times are approximate at 4 fps. R057 appears to begin after the point, and R089 cuts off before a decisive outcome is visible. R046 and R069 rely partly on player reactions because the high ball is difficult to track."
+  },
+  "e23": {
+   "key": "89465c6b3314ae25",
+   "version": "v3",
+   "usage": {
+    "input_tokens": 57038,
+    "cached_input_tokens": 12663,
+    "output_tokens": 1195,
+    "reasoning_output_tokens": 72,
+    "tool_calls": 16
+   },
+   "notes": "All 15 pages were received. Contact and decision times are approximate at 4 fps. R137, R140 and R157 appear to begin during resets. The precise wall contacts in R147 and R149 are less certain."
+  },
+  "e24": {
+   "key": "15c533fbbd01a62c",
+   "version": "v3",
+   "usage": {
+    "input_tokens": 57053,
+    "cached_input_tokens": 12665,
+    "output_tokens": 1183,
+    "reasoning_output_tokens": 79,
+    "tool_calls": 17
+   },
+   "notes": "All seven endings were reviewed at 4 fps. Contact and decision times are approximate. The high trajectories in R158 and R159 leave the visible court, making their outcomes less certain."
+  },
+  "e25": {
+   "key": "bffdd9f832046ada",
+   "version": "v3",
+   "usage": {
+    "input_tokens": 48052,
+    "cached_input_tokens": 12602,
+    "output_tokens": 1022,
+    "reasoning_output_tokens": 91,
+    "tool_calls": 12
+   },
+   "notes": "All 11 pages received. Times are estimates from 4 fps sampling. R186 appears to show a feed after the point. R188 is less certain because the short ball and subsequent casual exchange make the second bounce difficult to distinguish."
   }
  },
  "rallies": {
@@ -372,6 +419,7 @@
    "raw_ref": "a19f632a596d9d4a",
    "status": "ok",
    "label": "R001",
+   "window_from": "astra_last_hit",
    "window_s": [
     560.63,
     564.88
@@ -403,6 +451,7 @@
    "raw_ref": "a19f632a596d9d4a",
    "status": "ok",
    "label": "R002",
+   "window_from": "astra_last_hit",
    "window_s": [
     598.68,
     604.43
@@ -434,6 +483,7 @@
    "raw_ref": "a19f632a596d9d4a",
    "status": "ok",
    "label": "R003",
+   "window_from": "astra_last_hit",
    "window_s": [
     615.68,
     619.68
@@ -465,6 +515,7 @@
    "raw_ref": "a19f632a596d9d4a",
    "status": "ok",
    "label": "R004",
+   "window_from": "astra_last_hit",
    "window_s": [
     641.68,
     646.43
@@ -496,6 +547,7 @@
    "raw_ref": "a19f632a596d9d4a",
    "status": "ok",
    "label": "R005",
+   "window_from": "astra_last_hit",
    "window_s": [
     654.55,
     659.3
@@ -527,6 +579,7 @@
    "raw_ref": "a19f632a596d9d4a",
    "status": "ok",
    "label": "R006",
+   "window_from": "astra_last_hit",
    "window_s": [
     667.84,
     672.09
@@ -558,6 +611,7 @@
    "raw_ref": "a19f632a596d9d4a",
    "status": "ok",
    "label": "R007",
+   "window_from": "astra_last_hit",
    "window_s": [
     678.63,
     682.63
@@ -589,6 +643,7 @@
    "raw_ref": "a19f632a596d9d4a",
    "status": "ok",
    "label": "R008",
+   "window_from": "astra_last_hit",
    "window_s": [
     696.15,
     700.15
@@ -620,6 +675,7 @@
    "raw_ref": "a19f632a596d9d4a",
    "status": "ok",
    "label": "R009",
+   "window_from": "astra_last_hit",
    "window_s": [
     718.18,
     722.43
@@ -651,6 +707,7 @@
    "raw_ref": "6db08b916179f5af",
    "status": "ok",
    "label": "R010",
+   "window_from": "astra_last_hit",
    "window_s": [
     736.12,
     739.62
@@ -682,6 +739,7 @@
    "raw_ref": "6db08b916179f5af",
    "status": "ok",
    "label": "R011",
+   "window_from": "astra_last_hit",
    "window_s": [
     755.78,
     760.53
@@ -713,6 +771,7 @@
    "raw_ref": "6db08b916179f5af",
    "status": "ok",
    "label": "R012",
+   "window_from": "astra_last_hit",
    "window_s": [
     780.29,
     783.79
@@ -744,6 +803,7 @@
    "raw_ref": "6db08b916179f5af",
    "status": "ok",
    "label": "R013",
+   "window_from": "astra_last_hit",
    "window_s": [
     808.87,
     812.37
@@ -775,6 +835,7 @@
    "raw_ref": "6db08b916179f5af",
    "status": "ok",
    "label": "R014",
+   "window_from": "astra_last_hit",
    "window_s": [
     829.18,
     833.18
@@ -806,6 +867,7 @@
    "raw_ref": "6db08b916179f5af",
    "status": "ok",
    "label": "R015",
+   "window_from": "astra_last_hit",
    "window_s": [
     854.26,
     858.51
@@ -837,6 +899,7 @@
    "raw_ref": "6db08b916179f5af",
    "status": "ok",
    "label": "R016",
+   "window_from": "astra_last_hit",
    "window_s": [
     868.9,
     872.4
@@ -868,6 +931,7 @@
    "raw_ref": "6db08b916179f5af",
    "status": "ok",
    "label": "R017",
+   "window_from": "astra_last_hit",
    "window_s": [
     886.1,
     889.85
@@ -899,6 +963,7 @@
    "raw_ref": "6db08b916179f5af",
    "status": "ok",
    "label": "R018",
+   "window_from": "astra_last_hit",
    "window_s": [
     912.4,
     916.4
@@ -926,41 +991,77 @@
    }
   },
   "r019": {
-   "batch": "e02",
-   "raw_ref": "6db08b916179f5af",
+   "batch": "e21",
+   "raw_ref": "d33c42465c99f490",
    "status": "ok",
    "label": "R019",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    939.2,
-    942.7
+    934.7,
+    939.7
    ],
-   "clip_t0": 37.0,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 0.0,
+   "last_hitter": "P2",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 935.2,
+   "t_end": 935.95,
+   "end_type": "net",
+   "error_kind": "forced",
+   "winner_end": "far",
+   "winner_team": "B",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "P2 is already walking forward as P1 casually feeds a ball toward the stationary far pair.",
-   "confidence": 0.35,
+   "already_over_at_start": false,
+   "evidence": "P2 lunges into the near-left corner and his low return drops against the net.",
+   "confidence": 0.96,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P1",
     "end_confidence": 0.57
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e02",
+     "raw_ref": "6db08b916179f5af",
+     "status": "ok",
+     "label": "R019",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      939.2,
+      942.7
+     ],
+     "clip_t0": 37.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P2 is already walking forward as P1 casually feeds a ball toward the stationary far pair.",
+     "confidence": 0.35,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P1",
+      "end_confidence": 0.57
+     }
+    }
+   ]
   },
   "r020": {
    "batch": "e03",
    "raw_ref": "6b15c189c4e31894",
    "status": "ok",
    "label": "R020",
+   "window_from": "astra_last_hit",
    "window_s": [
     966.6,
     970.1
@@ -992,6 +1093,7 @@
    "raw_ref": "6b15c189c4e31894",
    "status": "ok",
    "label": "R021",
+   "window_from": "astra_last_hit",
    "window_s": [
     997.2,
     1002.7
@@ -1023,6 +1125,7 @@
    "raw_ref": "6b15c189c4e31894",
    "status": "ok",
    "label": "R022",
+   "window_from": "astra_last_hit",
    "window_s": [
     1012.1,
     1016.1
@@ -1054,6 +1157,7 @@
    "raw_ref": "6b15c189c4e31894",
    "status": "ok",
    "label": "R023",
+   "window_from": "astra_last_hit",
    "window_s": [
     1045.45,
     1048.95
@@ -1085,6 +1189,7 @@
    "raw_ref": "6b15c189c4e31894",
    "status": "ok",
    "label": "R024",
+   "window_from": "astra_last_hit",
    "window_s": [
     1081.15,
     1084.65
@@ -1116,6 +1221,7 @@
    "raw_ref": "6b15c189c4e31894",
    "status": "ok",
    "label": "R025",
+   "window_from": "astra_last_hit",
    "window_s": [
     1094.85,
     1098.35
@@ -1147,6 +1253,7 @@
    "raw_ref": "6b15c189c4e31894",
    "status": "ok",
    "label": "R026",
+   "window_from": "astra_last_hit",
    "window_s": [
     1120.15,
     1124.4
@@ -1178,6 +1285,7 @@
    "raw_ref": "6b15c189c4e31894",
    "status": "ok",
    "label": "R027",
+   "window_from": "astra_last_hit",
    "window_s": [
     1144.05,
     1149.55
@@ -1209,6 +1317,7 @@
    "raw_ref": "6b15c189c4e31894",
    "status": "ok",
    "label": "R028",
+   "window_from": "astra_last_hit",
    "window_s": [
     1175.4,
     1180.4
@@ -1240,6 +1349,7 @@
    "raw_ref": "6b15c189c4e31894",
    "status": "ok",
    "label": "R029",
+   "window_from": "astra_last_hit",
    "window_s": [
     1216.94,
     1220.44
@@ -1267,41 +1377,77 @@
    }
   },
   "r030": {
-   "batch": "e04",
-   "raw_ref": "d85e49d70e1915c0",
+   "batch": "e21",
+   "raw_ref": "d33c42465c99f490",
    "status": "ok",
    "label": "R030",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    1240.83,
-    1244.33
+    1236.33,
+    1241.33
    ],
-   "clip_t0": 0.0,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "near",
-   "winner_team": "A",
-   "consistent": null,
+   "clip_t0": 5.25,
+   "last_hitter": "P2",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 1239.83,
+   "t_end": 1240.83,
+   "end_type": "net",
+   "error_kind": "forced",
+   "winner_end": "far",
+   "winner_team": "B",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "P4 collects a ball at the net while the others walk away.",
-   "confidence": 0.45,
+   "already_over_at_start": false,
+   "evidence": "P2 stretches low against the right glass and his return dies at the right side of the net.",
+   "confidence": 0.81,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P2",
     "end_confidence": 0.74
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e04",
+     "raw_ref": "d85e49d70e1915c0",
+     "status": "ok",
+     "label": "R030",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      1240.83,
+      1244.33
+     ],
+     "clip_t0": 0.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "near",
+     "winner_team": "A",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P4 collects a ball at the net while the others walk away.",
+     "confidence": 0.45,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P2",
+      "end_confidence": 0.74
+     }
+    }
+   ]
   },
   "r031": {
    "batch": "e04",
    "raw_ref": "d85e49d70e1915c0",
    "status": "ok",
    "label": "R031",
+   "window_from": "astra_last_hit",
    "window_s": [
     1274.03,
     1278.03
@@ -1333,6 +1479,7 @@
    "raw_ref": "d85e49d70e1915c0",
    "status": "ok",
    "label": "R032",
+   "window_from": "astra_last_hit",
    "window_s": [
     1295.44,
     1299.44
@@ -1364,6 +1511,7 @@
    "raw_ref": "d85e49d70e1915c0",
    "status": "ok",
    "label": "R033",
+   "window_from": "astra_last_hit",
    "window_s": [
     1313.98,
     1318.98
@@ -1395,6 +1543,7 @@
    "raw_ref": "d85e49d70e1915c0",
    "status": "ok",
    "label": "R034",
+   "window_from": "astra_last_hit",
    "window_s": [
     1337.8,
     1341.3
@@ -1426,6 +1575,7 @@
    "raw_ref": "d85e49d70e1915c0",
    "status": "ok",
    "label": "R035",
+   "window_from": "astra_last_hit",
    "window_s": [
     1357.9,
     1361.4
@@ -1453,103 +1603,209 @@
    }
   },
   "r036": {
-   "batch": "e04",
-   "raw_ref": "d85e49d70e1915c0",
+   "batch": "e21",
+   "raw_ref": "d33c42465c99f490",
    "status": "ok",
    "label": "R036",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    1392.1,
-    1395.6
+    1387.6,
+    1392.6
    ],
-   "clip_t0": 25.0,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
+   "clip_t0": 10.5,
+   "last_hitter": "P3",
+   "last_hitter_end": "far",
+   "last_hitter_team": "B",
+   "t_last_hit": 1391.35,
    "t_end": null,
    "end_type": "unclear",
    "error_kind": "unclear",
    "winner_end": "unclear",
    "winner_team": "unknown",
    "consistent": null,
-   "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "P2 walks toward the near left wall while the far pair stand relaxed, with no clear live shot.",
-   "confidence": 0.35,
+   "ended_in_clip": false,
+   "already_over_at_start": false,
+   "evidence": "P1 serves across court, P3 returns and P2 moves into position as the sequence cuts.",
+   "confidence": 0.3,
    "old": {
     "winner_team": "A",
     "end_reason": "out_right",
     "last_hitter": "P3",
     "end_confidence": 0.68
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e04",
+     "raw_ref": "d85e49d70e1915c0",
+     "status": "ok",
+     "label": "R036",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      1392.1,
+      1395.6
+     ],
+     "clip_t0": 25.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P2 walks toward the near left wall while the far pair stand relaxed, with no clear live shot.",
+     "confidence": 0.35,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "out_right",
+      "last_hitter": "P3",
+      "end_confidence": 0.68
+     }
+    }
+   ]
   },
   "r037": {
-   "batch": "e04",
-   "raw_ref": "d85e49d70e1915c0",
+   "batch": "e21",
+   "raw_ref": "d33c42465c99f490",
    "status": "ok",
    "label": "R037",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    1417.4,
-    1420.9
+    1412.9,
+    1417.9
    ],
-   "clip_t0": 28.75,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
+   "clip_t0": 15.75,
+   "last_hitter": "P2",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 1416.65,
+   "t_end": 1417.4,
+   "end_type": "winner_bounce_in_then_unreturned",
+   "error_kind": "not_an_error",
    "winner_end": "near",
    "winner_team": "A",
-   "consistent": null,
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "The far players turn toward the back glass, P4 collects the ball and the near pair tap rackets.",
-   "confidence": 0.5,
+   "already_over_at_start": false,
+   "evidence": "P2 hits overhead from near the net and the ball passes between the far players toward the back glass.",
+   "confidence": 0.55,
    "old": {
     "winner_team": "A",
     "end_reason": "winner",
     "last_hitter": "P1",
     "end_confidence": 0.65
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e04",
+     "raw_ref": "d85e49d70e1915c0",
+     "status": "ok",
+     "label": "R037",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      1417.4,
+      1420.9
+     ],
+     "clip_t0": 28.75,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "near",
+     "winner_team": "A",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "The far players turn toward the back glass, P4 collects the ball and the near pair tap rackets.",
+     "confidence": 0.5,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "winner",
+      "last_hitter": "P1",
+      "end_confidence": 0.65
+     }
+    }
+   ]
   },
   "r038": {
-   "batch": "e04",
-   "raw_ref": "d85e49d70e1915c0",
+   "batch": "e21",
+   "raw_ref": "d33c42465c99f490",
    "status": "ok",
    "label": "R038",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    1461.4,
-    1464.9
+    1456.9,
+    1461.9
    ],
-   "clip_t0": 32.5,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
+   "clip_t0": 21.0,
+   "last_hitter": "P3",
+   "last_hitter_end": "far",
+   "last_hitter_team": "B",
+   "t_last_hit": 1458.9,
+   "t_end": 1459.65,
+   "end_type": "net",
+   "error_kind": "unforced",
    "winner_end": "near",
    "winner_team": "A",
-   "consistent": null,
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "P1 and P2 walk together and tap rackets while the far pair reset.",
-   "confidence": 0.5,
+   "already_over_at_start": false,
+   "evidence": "P3 plays a forehand from the far service line and the ball drops into the net just right of centre.",
+   "confidence": 0.97,
    "old": {
     "winner_team": "B",
     "end_reason": "unforced_error",
     "last_hitter": "P1",
     "end_confidence": 0.54
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e04",
+     "raw_ref": "d85e49d70e1915c0",
+     "status": "ok",
+     "label": "R038",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      1461.4,
+      1464.9
+     ],
+     "clip_t0": 32.5,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "near",
+     "winner_team": "A",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P1 and P2 walk together and tap rackets while the far pair reset.",
+     "confidence": 0.5,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "unforced_error",
+      "last_hitter": "P1",
+      "end_confidence": 0.54
+     }
+    }
+   ]
   },
   "r039": {
    "batch": "e04",
    "raw_ref": "d85e49d70e1915c0",
    "status": "ok",
    "label": "R039",
+   "window_from": "astra_last_hit",
    "window_s": [
     1474.1,
     1478.1
@@ -1581,6 +1837,7 @@
    "raw_ref": "dcdd1df0b5932e0a",
    "status": "ok",
    "label": "R041",
+   "window_from": "astra_last_hit",
    "window_s": [
     1497.55,
     1502.05
@@ -1608,72 +1865,143 @@
    }
   },
   "r042": {
-   "batch": "e05",
-   "raw_ref": "dcdd1df0b5932e0a",
+   "batch": "e21",
+   "raw_ref": "d33c42465c99f490",
    "status": "ok",
    "label": "R042",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    1537.16,
-    1540.66
+    1532.66,
+    1537.66
    ],
-   "clip_t0": 4.75,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
+   "clip_t0": 26.25,
+   "last_hitter": "P2",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 1534.91,
+   "t_end": 1535.66,
+   "end_type": "net",
+   "error_kind": "forced",
    "winner_end": "far",
    "winner_team": "B",
-   "consistent": null,
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Both far players are walking as P1 drops and casually hits a spare ball.",
-   "confidence": 0.35,
+   "already_over_at_start": false,
+   "evidence": "P2 races into the near-right corner and his stretched return falls against the centre of the net.",
+   "confidence": 0.98,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P1",
     "end_confidence": 0.55
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e05",
+     "raw_ref": "dcdd1df0b5932e0a",
+     "status": "ok",
+     "label": "R042",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      1537.16,
+      1540.66
+     ],
+     "clip_t0": 4.75,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "far",
+     "winner_team": "B",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Both far players are walking as P1 drops and casually hits a spare ball.",
+     "confidence": 0.35,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P1",
+      "end_confidence": 0.55
+     }
+    }
+   ]
   },
   "r043": {
-   "batch": "e05",
-   "raw_ref": "dcdd1df0b5932e0a",
+   "batch": "e21",
+   "raw_ref": "d33c42465c99f490",
    "status": "ok",
    "label": "R043",
+   "window_from": "the 5 s before the first window (ball track agrees: r043.9 out_back)",
    "window_s": [
-    1562.31,
-    1566.06
+    1557.81,
+    1562.81
    ],
-   "clip_t0": 8.5,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
+   "clip_t0": 31.5,
+   "last_hitter": "P2",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 1561.56,
    "t_end": null,
    "end_type": "unclear",
    "error_kind": "unclear",
-   "winner_end": "near",
-   "winner_team": "A",
+   "winner_end": "unclear",
+   "winner_team": "unknown",
    "consistent": null,
-   "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Near players walk away while P4 follows a loose ball and P3 bends to collect it.",
-   "confidence": 0.4,
+   "ended_in_clip": false,
+   "already_over_at_start": false,
+   "evidence": "P2 runs forward and lifts a high ball while both far players look up and turn to track it.",
+   "confidence": 0.35,
    "old": {
     "winner_team": "A",
     "end_reason": "net",
     "last_hitter": "P4",
     "end_confidence": 0.63
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e05",
+     "raw_ref": "dcdd1df0b5932e0a",
+     "status": "ok",
+     "label": "R043",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      1562.31,
+      1566.06
+     ],
+     "clip_t0": 8.5,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "near",
+     "winner_team": "A",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Near players walk away while P4 follows a loose ball and P3 bends to collect it.",
+     "confidence": 0.4,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "net",
+      "last_hitter": "P4",
+      "end_confidence": 0.63
+     }
+    }
+   ]
   },
   "r044": {
    "batch": "e05",
    "raw_ref": "dcdd1df0b5932e0a",
    "status": "ok",
    "label": "R044",
+   "window_from": "astra_last_hit",
    "window_s": [
     1577.66,
     1581.41
@@ -1705,6 +2033,7 @@
    "raw_ref": "dcdd1df0b5932e0a",
    "status": "ok",
    "label": "R045",
+   "window_from": "astra_last_hit",
    "window_s": [
     1596.48,
     1599.98
@@ -1732,41 +2061,77 @@
    }
   },
   "r046": {
-   "batch": "e05",
-   "raw_ref": "dcdd1df0b5932e0a",
+   "batch": "e22",
+   "raw_ref": "c57b3d8e3680c4ce",
    "status": "ok",
    "label": "R046",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    1617.88,
-    1621.63
+    1613.38,
+    1618.38
    ],
-   "clip_t0": 20.25,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "far",
-   "winner_team": "B",
-   "consistent": null,
+   "clip_t0": 0.0,
+   "last_hitter": "P1",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 1614.18,
+   "t_end": 1617.38,
+   "end_type": "winner_bounce_in_then_unreturned",
+   "error_kind": "not_an_error",
+   "winner_end": "near",
+   "winner_team": "A",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Far pair already walking, P1 approaches and gathers a loose bouncing ball on the near left.",
-   "confidence": 0.45,
+   "already_over_at_start": false,
+   "evidence": "P1 lifts a deep lob, P4 runs across the far back court and stops without a clear return.",
+   "confidence": 0.65,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P1",
     "end_confidence": 0.57
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e05",
+     "raw_ref": "dcdd1df0b5932e0a",
+     "status": "ok",
+     "label": "R046",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      1617.88,
+      1621.63
+     ],
+     "clip_t0": 20.25,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "far",
+     "winner_team": "B",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Far pair already walking, P1 approaches and gathers a loose bouncing ball on the near left.",
+     "confidence": 0.45,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P1",
+      "end_confidence": 0.57
+     }
+    }
+   ]
   },
   "r047": {
    "batch": "e05",
    "raw_ref": "dcdd1df0b5932e0a",
    "status": "ok",
    "label": "R047",
+   "window_from": "astra_last_hit",
    "window_s": [
     1659.2,
     1663.2
@@ -1798,6 +2163,7 @@
    "raw_ref": "dcdd1df0b5932e0a",
    "status": "ok",
    "label": "R048",
+   "window_from": "astra_last_hit",
    "window_s": [
     1687.5,
     1691.5
@@ -1829,6 +2195,7 @@
    "raw_ref": "dcdd1df0b5932e0a",
    "status": "ok",
    "label": "R049",
+   "window_from": "astra_last_hit",
    "window_s": [
     1701.5,
     1705.5
@@ -1860,6 +2227,7 @@
    "raw_ref": "dcdd1df0b5932e0a",
    "status": "ok",
    "label": "R050",
+   "window_from": "astra_last_hit",
    "window_s": [
     1736.1,
     1739.6
@@ -1891,6 +2259,7 @@
    "raw_ref": "715a0ae0b1b232fd",
    "status": "ok",
    "label": "R051",
+   "window_from": "astra_last_hit",
    "window_s": [
     1780.4,
     1783.9
@@ -1922,6 +2291,7 @@
    "raw_ref": "715a0ae0b1b232fd",
    "status": "ok",
    "label": "R052",
+   "window_from": "astra_last_hit",
    "window_s": [
     1807.1,
     1812.6
@@ -1953,6 +2323,7 @@
    "raw_ref": "715a0ae0b1b232fd",
    "status": "ok",
    "label": "R053",
+   "window_from": "astra_last_hit",
    "window_s": [
     1884.1,
     1887.6
@@ -1984,6 +2355,7 @@
    "raw_ref": "715a0ae0b1b232fd",
    "status": "ok",
    "label": "R054",
+   "window_from": "astra_last_hit",
    "window_s": [
     1905.8,
     1910.8
@@ -2015,6 +2387,7 @@
    "raw_ref": "715a0ae0b1b232fd",
    "status": "ok",
    "label": "R055",
+   "window_from": "astra_last_hit",
    "window_s": [
     1926.2,
     1931.7
@@ -2046,6 +2419,7 @@
    "raw_ref": "715a0ae0b1b232fd",
    "status": "ok",
    "label": "R056",
+   "window_from": "astra_last_hit",
    "window_s": [
     1945.4,
     1950.15
@@ -2073,15 +2447,16 @@
    }
   },
   "r057": {
-   "batch": "e06",
-   "raw_ref": "715a0ae0b1b232fd",
+   "batch": "e22",
+   "raw_ref": "c57b3d8e3680c4ce",
    "status": "ok",
    "label": "R057",
+   "window_from": "the 5 s before the first window (ball track agrees: r057.3 net)",
    "window_s": [
-    1971.1,
-    1974.6
+    1966.6,
+    1971.6
    ],
-   "clip_t0": 29.25,
+   "clip_t0": 5.25,
    "last_hitter": "unclear",
    "last_hitter_end": "unclear",
    "last_hitter_team": "unknown",
@@ -2089,25 +2464,60 @@
    "t_end": null,
    "end_type": "unclear",
    "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
+   "winner_end": "far",
+   "winner_team": "A",
    "consistent": null,
    "ended_in_clip": true,
    "already_over_at_start": true,
-   "evidence": "Players are already walking and casually exchanging loose balls.",
+   "evidence": "P4 walks away from the left fence and toward a stationary ball by the net while the others reset.",
    "confidence": 0.35,
    "old": {
     "winner_team": "A",
     "end_reason": "forced_error",
     "last_hitter": "P4",
     "end_confidence": 0.55
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e06",
+     "raw_ref": "715a0ae0b1b232fd",
+     "status": "ok",
+     "label": "R057",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      1971.1,
+      1974.6
+     ],
+     "clip_t0": 29.25,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Players are already walking and casually exchanging loose balls.",
+     "confidence": 0.35,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "forced_error",
+      "last_hitter": "P4",
+      "end_confidence": 0.55
+     }
+    }
+   ]
   },
   "r058": {
    "batch": "e06",
    "raw_ref": "715a0ae0b1b232fd",
    "status": "ok",
    "label": "R058",
+   "window_from": "astra_last_hit",
    "window_s": [
     1993.2,
     1997.95
@@ -2139,6 +2549,7 @@
    "raw_ref": "715a0ae0b1b232fd",
    "status": "ok",
    "label": "R059",
+   "window_from": "astra_last_hit",
    "window_s": [
     2018.5,
     2022.5
@@ -2170,6 +2581,7 @@
    "raw_ref": "7186188bd559afea",
    "status": "ok",
    "label": "R060",
+   "window_from": "astra_last_hit",
    "window_s": [
     2039.4,
     2042.9
@@ -2201,6 +2613,7 @@
    "raw_ref": "7186188bd559afea",
    "status": "ok",
    "label": "R061",
+   "window_from": "astra_last_hit",
    "window_s": [
     2071.1,
     2074.85
@@ -2232,6 +2645,7 @@
    "raw_ref": "7186188bd559afea",
    "status": "ok",
    "label": "R062",
+   "window_from": "astra_last_hit",
    "window_s": [
     2088.5,
     2092.25
@@ -2263,6 +2677,7 @@
    "raw_ref": "7186188bd559afea",
    "status": "ok",
    "label": "R063",
+   "window_from": "astra_last_hit",
    "window_s": [
     2106.4,
     2109.9
@@ -2294,6 +2709,7 @@
    "raw_ref": "7186188bd559afea",
    "status": "ok",
    "label": "R064",
+   "window_from": "astra_last_hit",
    "window_s": [
     2135.1,
     2138.85
@@ -2325,6 +2741,7 @@
    "raw_ref": "7186188bd559afea",
    "status": "ok",
    "label": "R065",
+   "window_from": "astra_last_hit",
    "window_s": [
     2158.8,
     2163.3
@@ -2356,6 +2773,7 @@
    "raw_ref": "7186188bd559afea",
    "status": "ok",
    "label": "R068",
+   "window_from": "astra_last_hit",
    "window_s": [
     2179.25,
     2184.0
@@ -2383,41 +2801,77 @@
    }
   },
   "r069": {
-   "batch": "e07",
-   "raw_ref": "7186188bd559afea",
+   "batch": "e22",
+   "raw_ref": "c57b3d8e3680c4ce",
    "status": "ok",
    "label": "R069",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    2198.92,
-    2202.42
+    2194.42,
+    2199.42
    ],
-   "clip_t0": 29.25,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
+   "clip_t0": 10.5,
+   "last_hitter": "P1",
+   "last_hitter_end": "far",
+   "last_hitter_team": "A",
+   "t_last_hit": 2197.67,
+   "t_end": 2198.67,
+   "end_type": "out_side_left",
+   "error_kind": "forced",
    "winner_end": "near",
    "winner_team": "B",
-   "consistent": null,
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Players are already walking, a ball is stationary by the net and the near partners converge with P3 raising his hand.",
-   "confidence": 0.46,
+   "already_over_at_start": false,
+   "evidence": "P1 and P2 converge on the central volley, then P4 tracks their return toward the near left wall and lets it go.",
+   "confidence": 0.62,
    "old": {
     "winner_team": "A",
     "end_reason": "forced_error",
     "last_hitter": "P4",
     "end_confidence": 0.59
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e07",
+     "raw_ref": "7186188bd559afea",
+     "status": "ok",
+     "label": "R069",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      2198.92,
+      2202.42
+     ],
+     "clip_t0": 29.25,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "near",
+     "winner_team": "B",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Players are already walking, a ball is stationary by the net and the near partners converge with P3 raising his hand.",
+     "confidence": 0.46,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "forced_error",
+      "last_hitter": "P4",
+      "end_confidence": 0.59
+     }
+    }
+   ]
   },
   "r070": {
    "batch": "e07",
    "raw_ref": "7186188bd559afea",
    "status": "ok",
    "label": "R070",
+   "window_from": "astra_last_hit",
    "window_s": [
     2215.58,
     2219.08
@@ -2449,6 +2903,7 @@
    "raw_ref": "7186188bd559afea",
    "status": "ok",
    "label": "R071",
+   "window_from": "astra_last_hit",
    "window_s": [
     2238.45,
     2242.2
@@ -2480,6 +2935,7 @@
    "raw_ref": "9a140593f1b78a82",
    "status": "ok",
    "label": "R072",
+   "window_from": "astra_last_hit",
    "window_s": [
     2327.05,
     2330.55
@@ -2511,6 +2967,7 @@
    "raw_ref": "9a140593f1b78a82",
    "status": "ok",
    "label": "R073",
+   "window_from": "astra_last_hit",
    "window_s": [
     2379.65,
     2383.15
@@ -2542,6 +2999,7 @@
    "raw_ref": "9a140593f1b78a82",
    "status": "ok",
    "label": "R074",
+   "window_from": "astra_last_hit",
    "window_s": [
     2390.95,
     2395.45
@@ -2573,6 +3031,7 @@
    "raw_ref": "9a140593f1b78a82",
    "status": "ok",
    "label": "R075",
+   "window_from": "astra_last_hit",
    "window_s": [
     2419.95,
     2423.45
@@ -2604,6 +3063,7 @@
    "raw_ref": "9a140593f1b78a82",
    "status": "ok",
    "label": "R076",
+   "window_from": "astra_last_hit",
    "window_s": [
     2443.05,
     2446.8
@@ -2635,6 +3095,7 @@
    "raw_ref": "9a140593f1b78a82",
    "status": "ok",
    "label": "R077",
+   "window_from": "astra_last_hit",
    "window_s": [
     2467.65,
     2472.15
@@ -2666,6 +3127,7 @@
    "raw_ref": "9a140593f1b78a82",
    "status": "ok",
    "label": "R078",
+   "window_from": "astra_last_hit",
    "window_s": [
     2508.4,
     2513.4
@@ -2697,6 +3159,7 @@
    "raw_ref": "9a140593f1b78a82",
    "status": "ok",
    "label": "R079",
+   "window_from": "astra_last_hit",
    "window_s": [
     2544.1,
     2547.6
@@ -2728,6 +3191,7 @@
    "raw_ref": "9a140593f1b78a82",
    "status": "ok",
    "label": "R080",
+   "window_from": "astra_last_hit",
    "window_s": [
     2573.4,
     2578.15
@@ -2759,6 +3223,7 @@
    "raw_ref": "9a140593f1b78a82",
    "status": "ok",
    "label": "R081",
+   "window_from": "astra_last_hit",
    "window_s": [
     2598.5,
     2602.25
@@ -2790,6 +3255,7 @@
    "raw_ref": "2cfa0e915fdead2d",
    "status": "ok",
    "label": "R082",
+   "window_from": "astra_last_hit",
    "window_s": [
     2632.2,
     2636.2
@@ -2821,6 +3287,7 @@
    "raw_ref": "2cfa0e915fdead2d",
    "status": "ok",
    "label": "R083",
+   "window_from": "astra_last_hit",
    "window_s": [
     2651.12,
     2654.87
@@ -2852,6 +3319,7 @@
    "raw_ref": "2cfa0e915fdead2d",
    "status": "ok",
    "label": "R084",
+   "window_from": "astra_last_hit",
    "window_s": [
     2678.39,
     2681.89
@@ -2883,6 +3351,7 @@
    "raw_ref": "2cfa0e915fdead2d",
    "status": "ok",
    "label": "R085",
+   "window_from": "astra_last_hit",
    "window_s": [
     2692.17,
     2696.67
@@ -2914,6 +3383,7 @@
    "raw_ref": "2cfa0e915fdead2d",
    "status": "ok",
    "label": "R086",
+   "window_from": "astra_last_hit",
    "window_s": [
     2713.38,
     2717.38
@@ -2945,6 +3415,7 @@
    "raw_ref": "2cfa0e915fdead2d",
    "status": "ok",
    "label": "R087",
+   "window_from": "astra_last_hit",
    "window_s": [
     2761.97,
     2766.47
@@ -2976,6 +3447,7 @@
    "raw_ref": "2cfa0e915fdead2d",
    "status": "ok",
    "label": "R088",
+   "window_from": "astra_last_hit",
    "window_s": [
     2776.92,
     2781.67
@@ -3003,41 +3475,77 @@
    }
   },
   "r089": {
-   "batch": "e09",
-   "raw_ref": "2cfa0e915fdead2d",
+   "batch": "e22",
+   "raw_ref": "c57b3d8e3680c4ce",
    "status": "ok",
    "label": "R089",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    2793.38,
-    2796.88
+    2788.88,
+    2793.88
    ],
-   "clip_t0": 30.75,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
+   "clip_t0": 15.75,
+   "last_hitter": "P4",
+   "last_hitter_end": "near",
+   "last_hitter_team": "B",
+   "t_last_hit": 2791.88,
    "t_end": null,
    "end_type": "unclear",
    "error_kind": "unclear",
-   "winner_end": "near",
-   "winner_team": "B",
+   "winner_end": "unclear",
+   "winner_team": "unknown",
    "consistent": null,
-   "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "P1 stands with a hand on his head while P2 walks to collect the ball in the far-right corner.",
-   "confidence": 0.42,
+   "ended_in_clip": false,
+   "already_over_at_start": false,
+   "evidence": "P4 lifts a return and advances while P2 retreats looking upward under the lob.",
+   "confidence": 0.52,
    "old": {
     "winner_team": "B",
     "end_reason": "winner",
     "last_hitter": "P4",
     "end_confidence": 0.63
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e09",
+     "raw_ref": "2cfa0e915fdead2d",
+     "status": "ok",
+     "label": "R089",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      2793.38,
+      2796.88
+     ],
+     "clip_t0": 30.75,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "near",
+     "winner_team": "B",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P1 stands with a hand on his head while P2 walks to collect the ball in the far-right corner.",
+     "confidence": 0.42,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "winner",
+      "last_hitter": "P4",
+      "end_confidence": 0.63
+     }
+    }
+   ]
   },
   "r090": {
    "batch": "e09",
    "raw_ref": "2cfa0e915fdead2d",
    "status": "ok",
    "label": "R090",
+   "window_from": "astra_last_hit",
    "window_s": [
     2838.43,
     2842.93
@@ -3069,6 +3577,7 @@
    "raw_ref": "2cfa0e915fdead2d",
    "status": "ok",
    "label": "R091",
+   "window_from": "astra_last_hit",
    "window_s": [
     2868.14,
     2872.14
@@ -3100,6 +3609,7 @@
    "raw_ref": "4e2a9c679de29d4b",
    "status": "ok",
    "label": "R092",
+   "window_from": "astra_last_hit",
    "window_s": [
     2879.24,
     2882.99
@@ -3131,6 +3641,7 @@
    "raw_ref": "4e2a9c679de29d4b",
    "status": "ok",
    "label": "R093",
+   "window_from": "astra_last_hit",
    "window_s": [
     2908.44,
     2912.69
@@ -3162,6 +3673,7 @@
    "raw_ref": "4e2a9c679de29d4b",
    "status": "ok",
    "label": "R094",
+   "window_from": "astra_last_hit",
    "window_s": [
     2935.04,
     2939.04
@@ -3193,6 +3705,7 @@
    "raw_ref": "4e2a9c679de29d4b",
    "status": "ok",
    "label": "R095",
+   "window_from": "astra_last_hit",
    "window_s": [
     2971.91,
     2975.91
@@ -3224,6 +3737,7 @@
    "raw_ref": "4e2a9c679de29d4b",
    "status": "ok",
    "label": "R096",
+   "window_from": "astra_last_hit",
    "window_s": [
     3001.04,
     3006.29
@@ -3255,6 +3769,7 @@
    "raw_ref": "4e2a9c679de29d4b",
    "status": "ok",
    "label": "R097",
+   "window_from": "astra_last_hit",
    "window_s": [
     3018.02,
     3021.77
@@ -3286,6 +3801,7 @@
    "raw_ref": "4e2a9c679de29d4b",
    "status": "ok",
    "label": "R098",
+   "window_from": "astra_last_hit",
    "window_s": [
     3031.84,
     3035.34
@@ -3317,6 +3833,7 @@
    "raw_ref": "4e2a9c679de29d4b",
    "status": "ok",
    "label": "R099",
+   "window_from": "astra_last_hit",
    "window_s": [
     3051.96,
     3056.21
@@ -3348,6 +3865,7 @@
    "raw_ref": "4e2a9c679de29d4b",
    "status": "ok",
    "label": "R100",
+   "window_from": "astra_last_hit",
    "window_s": [
     3065.15,
     3069.15
@@ -3379,6 +3897,7 @@
    "raw_ref": "4e2a9c679de29d4b",
    "status": "ok",
    "label": "R101",
+   "window_from": "astra_last_hit",
    "window_s": [
     3099.89,
     3103.39
@@ -3410,6 +3929,7 @@
    "raw_ref": "c523964c7c644887",
    "status": "ok",
    "label": "R102",
+   "window_from": "astra_last_hit",
    "window_s": [
     3135.7,
     3139.2
@@ -3441,6 +3961,7 @@
    "raw_ref": "c523964c7c644887",
    "status": "ok",
    "label": "R103",
+   "window_from": "astra_last_hit",
    "window_s": [
     3150.5,
     3154.5
@@ -3468,41 +3989,77 @@
    }
   },
   "r104": {
-   "batch": "e11",
-   "raw_ref": "c523964c7c644887",
+   "batch": "e22",
+   "raw_ref": "c57b3d8e3680c4ce",
    "status": "ok",
    "label": "R104",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    3169.6,
-    3173.1
+    3165.1,
+    3170.1
    ],
-   "clip_t0": 8.0,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
+   "clip_t0": 21.0,
+   "last_hitter": "P3",
+   "last_hitter_end": "near",
+   "last_hitter_team": "B",
+   "t_last_hit": 3168.45,
+   "t_end": 3168.6,
+   "end_type": "net",
+   "error_kind": "unforced",
    "winner_end": "far",
    "winner_team": "A",
-   "consistent": null,
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Players are already walking and P1 and P2 approach each other for a racket tap.",
-   "confidence": 0.5,
+   "already_over_at_start": false,
+   "evidence": "P3 hits an overhead into the middle of the net, then turns away as the far pair approach each other.",
+   "confidence": 0.94,
    "old": {
     "winner_team": "B",
     "end_reason": "forced_error",
     "last_hitter": "P2",
     "end_confidence": 0.59
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e11",
+     "raw_ref": "c523964c7c644887",
+     "status": "ok",
+     "label": "R104",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      3169.6,
+      3173.1
+     ],
+     "clip_t0": 8.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "far",
+     "winner_team": "A",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Players are already walking and P1 and P2 approach each other for a racket tap.",
+     "confidence": 0.5,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "forced_error",
+      "last_hitter": "P2",
+      "end_confidence": 0.59
+     }
+    }
+   ]
   },
   "r105": {
    "batch": "e11",
    "raw_ref": "c523964c7c644887",
    "status": "ok",
    "label": "R105",
+   "window_from": "astra_last_hit",
    "window_s": [
     3184.3,
     3189.3
@@ -3534,6 +4091,7 @@
    "raw_ref": "c523964c7c644887",
    "status": "ok",
    "label": "R106",
+   "window_from": "astra_last_hit",
    "window_s": [
     3208.0,
     3211.5
@@ -3565,6 +4123,7 @@
    "raw_ref": "c523964c7c644887",
    "status": "ok",
    "label": "R107",
+   "window_from": "astra_last_hit",
    "window_s": [
     3240.6,
     3244.1
@@ -3596,6 +4155,7 @@
    "raw_ref": "c523964c7c644887",
    "status": "ok",
    "label": "R108",
+   "window_from": "astra_last_hit",
    "window_s": [
     3288.65,
     3292.15
@@ -3627,6 +4187,7 @@
    "raw_ref": "c523964c7c644887",
    "status": "ok",
    "label": "R109",
+   "window_from": "astra_last_hit",
    "window_s": [
     3318.15,
     3322.4
@@ -3658,6 +4219,7 @@
    "raw_ref": "c523964c7c644887",
    "status": "ok",
    "label": "R110",
+   "window_from": "astra_last_hit",
    "window_s": [
     3350.35,
     3354.35
@@ -3689,6 +4251,7 @@
    "raw_ref": "c523964c7c644887",
    "status": "ok",
    "label": "R111",
+   "window_from": "astra_last_hit",
    "window_s": [
     3369.85,
     3374.85
@@ -3720,6 +4283,7 @@
    "raw_ref": "3c69941426373009",
    "status": "ok",
    "label": "R112",
+   "window_from": "astra_last_hit",
    "window_s": [
     3380.2,
     3384.2
@@ -3751,6 +4315,7 @@
    "raw_ref": "3c69941426373009",
    "status": "ok",
    "label": "R113",
+   "window_from": "astra_last_hit",
    "window_s": [
     3421.15,
     3424.9
@@ -3782,6 +4347,7 @@
    "raw_ref": "3c69941426373009",
    "status": "ok",
    "label": "R114",
+   "window_from": "astra_last_hit",
    "window_s": [
     3450.73,
     3454.23
@@ -3813,6 +4379,7 @@
    "raw_ref": "3c69941426373009",
    "status": "ok",
    "label": "R115",
+   "window_from": "astra_last_hit",
    "window_s": [
     3489.94,
     3493.44
@@ -3844,6 +4411,7 @@
    "raw_ref": "3c69941426373009",
    "status": "ok",
    "label": "R116",
+   "window_from": "astra_last_hit",
    "window_s": [
     3519.04,
     3523.54
@@ -3875,6 +4443,7 @@
    "raw_ref": "3c69941426373009",
    "status": "ok",
    "label": "R117",
+   "window_from": "astra_last_hit",
    "window_s": [
     3532.15,
     3536.4
@@ -3906,6 +4475,7 @@
    "raw_ref": "3c69941426373009",
    "status": "ok",
    "label": "R118",
+   "window_from": "astra_last_hit",
    "window_s": [
     3559.33,
     3562.83
@@ -3937,6 +4507,7 @@
    "raw_ref": "3c69941426373009",
    "status": "ok",
    "label": "R119",
+   "window_from": "astra_last_hit",
    "window_s": [
     3570.72,
     3575.22
@@ -3968,6 +4539,7 @@
    "raw_ref": "3c69941426373009",
    "status": "ok",
    "label": "R120",
+   "window_from": "astra_last_hit",
    "window_s": [
     3587.11,
     3591.11
@@ -3999,6 +4571,7 @@
    "raw_ref": "3c69941426373009",
    "status": "ok",
    "label": "R121",
+   "window_from": "astra_last_hit",
    "window_s": [
     3630.36,
     3634.36
@@ -4030,6 +4603,7 @@
    "raw_ref": "51b07506408fe4a8",
    "status": "ok",
    "label": "R122",
+   "window_from": "astra_last_hit",
    "window_s": [
     3639.75,
     3643.5
@@ -4061,6 +4635,7 @@
    "raw_ref": "51b07506408fe4a8",
    "status": "ok",
    "label": "R123",
+   "window_from": "astra_last_hit",
    "window_s": [
     3679.31,
     3683.31
@@ -4092,6 +4667,7 @@
    "raw_ref": "51b07506408fe4a8",
    "status": "ok",
    "label": "R124",
+   "window_from": "astra_last_hit",
    "window_s": [
     3701.16,
     3705.41
@@ -4119,41 +4695,77 @@
    }
   },
   "r125": {
-   "batch": "e13",
-   "raw_ref": "51b07506408fe4a8",
+   "batch": "e22",
+   "raw_ref": "c57b3d8e3680c4ce",
    "status": "ok",
    "label": "R125",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    3724.76,
-    3728.51
+    3720.26,
+    3725.26
    ],
-   "clip_t0": 12.75,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "far",
-   "winner_team": "A",
-   "consistent": null,
+   "clip_t0": 26.25,
+   "last_hitter": "P2",
+   "last_hitter_end": "far",
+   "last_hitter_team": "A",
+   "t_last_hit": 3724.11,
+   "t_end": 3724.76,
+   "end_type": "net",
+   "error_kind": "unforced",
+   "winner_end": "near",
+   "winner_team": "B",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Ball already settling beside the net on the near right, players walking into new positions.",
-   "confidence": 0.42,
+   "already_over_at_start": false,
+   "evidence": "P2 swings from the far right and the ball drops into the net mesh on the right.",
+   "confidence": 0.94,
    "old": {
     "winner_team": "A",
     "end_reason": "net",
     "last_hitter": "P4",
     "end_confidence": 0.61
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e13",
+     "raw_ref": "51b07506408fe4a8",
+     "status": "ok",
+     "label": "R125",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      3724.76,
+      3728.51
+     ],
+     "clip_t0": 12.75,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "far",
+     "winner_team": "A",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Ball already settling beside the net on the near right, players walking into new positions.",
+     "confidence": 0.42,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "net",
+      "last_hitter": "P4",
+      "end_confidence": 0.61
+     }
+    }
+   ]
   },
   "r126": {
    "batch": "e13",
    "raw_ref": "51b07506408fe4a8",
    "status": "ok",
    "label": "R126",
+   "window_from": "astra_last_hit",
    "window_s": [
     3750.86,
     3755.36
@@ -4185,6 +4797,7 @@
    "raw_ref": "51b07506408fe4a8",
    "status": "ok",
    "label": "R127",
+   "window_from": "astra_last_hit",
    "window_s": [
     3815.17,
     3818.67
@@ -4216,6 +4829,7 @@
    "raw_ref": "51b07506408fe4a8",
    "status": "ok",
    "label": "R128",
+   "window_from": "astra_last_hit",
    "window_s": [
     3834.94,
     3838.44
@@ -4247,6 +4861,7 @@
    "raw_ref": "51b07506408fe4a8",
    "status": "ok",
    "label": "R129",
+   "window_from": "astra_last_hit",
    "window_s": [
     3963.8,
     3967.55
@@ -4278,6 +4893,7 @@
    "raw_ref": "51b07506408fe4a8",
    "status": "ok",
    "label": "R130",
+   "window_from": "astra_last_hit",
    "window_s": [
     3990.2,
     3993.95
@@ -4309,6 +4925,7 @@
    "raw_ref": "51b07506408fe4a8",
    "status": "ok",
    "label": "R131",
+   "window_from": "astra_last_hit",
    "window_s": [
     4013.6,
     4017.1
@@ -4340,6 +4957,7 @@
    "raw_ref": "6b55e0f9e794b285",
    "status": "ok",
    "label": "R132",
+   "window_from": "astra_last_hit",
    "window_s": [
     4028.0,
     4032.0
@@ -4371,6 +4989,7 @@
    "raw_ref": "6b55e0f9e794b285",
    "status": "ok",
    "label": "R133",
+   "window_from": "astra_last_hit",
    "window_s": [
     4038.9,
     4043.65
@@ -4402,6 +5021,7 @@
    "raw_ref": "6b55e0f9e794b285",
    "status": "ok",
    "label": "R134",
+   "window_from": "astra_last_hit",
    "window_s": [
     4076.0,
     4079.5
@@ -4429,41 +5049,77 @@
    }
   },
   "r135": {
-   "batch": "e14",
-   "raw_ref": "6b55e0f9e794b285",
+   "batch": "e22",
+   "raw_ref": "c57b3d8e3680c4ce",
    "status": "ok",
    "label": "R135",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4100.95,
-    4105.45
+    4096.45,
+    4101.45
    ],
-   "clip_t0": 13.0,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 31.5,
+   "last_hitter": "P4",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 4097.05,
+   "t_end": 4098.95,
+   "end_type": "double_bounce_missed",
+   "error_kind": "not_an_error",
+   "winner_end": "near",
+   "winner_team": "A",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Players are already walking and exchanging balls, with P3 collecting a loose ball at the far baseline.",
-   "confidence": 0.25,
+   "already_over_at_start": false,
+   "evidence": "P4's low serve drops short beyond the net, P2 bends and reaches too late as the others relax.",
+   "confidence": 0.79,
    "old": {
     "winner_team": "B",
     "end_reason": "winner",
     "last_hitter": "P2",
     "end_confidence": 0.55
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e14",
+     "raw_ref": "6b55e0f9e794b285",
+     "status": "ok",
+     "label": "R135",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4100.95,
+      4105.45
+     ],
+     "clip_t0": 13.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Players are already walking and exchanging balls, with P3 collecting a loose ball at the far baseline.",
+     "confidence": 0.25,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "winner",
+      "last_hitter": "P2",
+      "end_confidence": 0.55
+     }
+    }
+   ]
   },
   "r136": {
    "batch": "e14",
    "raw_ref": "6b55e0f9e794b285",
    "status": "ok",
    "label": "R136",
+   "window_from": "astra_last_hit",
    "window_s": [
     4112.55,
     4116.55
@@ -4491,15 +5147,16 @@
    }
   },
   "r137": {
-   "batch": "e14",
-   "raw_ref": "6b55e0f9e794b285",
+   "batch": "e23",
+   "raw_ref": "89465c6b3314ae25",
    "status": "ok",
    "label": "R137",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4122.45,
-    4126.7
+    4117.95,
+    4122.95
    ],
-   "clip_t0": 22.0,
+   "clip_t0": 0.0,
    "last_hitter": "unclear",
    "last_hitter_end": "unclear",
    "last_hitter_team": "unknown",
@@ -4512,51 +5169,121 @@
    "consistent": null,
    "ended_in_clip": true,
    "already_over_at_start": true,
-   "evidence": "Both near players stand relaxed while P3 walks over to collect the ball at the far back glass.",
+   "evidence": "P4 casually gathers the incoming ball and prepares another underarm feed while the others walk.",
    "confidence": 0.3,
    "old": {
     "winner_team": "A",
     "end_reason": "winner",
     "last_hitter": "P4",
     "end_confidence": 0.42
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e14",
+     "raw_ref": "6b55e0f9e794b285",
+     "status": "ok",
+     "label": "R137",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4122.45,
+      4126.7
+     ],
+     "clip_t0": 22.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Both near players stand relaxed while P3 walks over to collect the ball at the far back glass.",
+     "confidence": 0.3,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "winner",
+      "last_hitter": "P4",
+      "end_confidence": 0.42
+     }
+    }
+   ]
   },
   "r138": {
-   "batch": "e14",
-   "raw_ref": "6b55e0f9e794b285",
+   "batch": "e23",
+   "raw_ref": "89465c6b3314ae25",
    "status": "ok",
    "label": "R138",
+   "window_from": "the 5 s before the first window (ball track agrees: r138.6 net)",
    "window_s": [
-    4146.35,
-    4150.35
+    4141.85,
+    4146.85
    ],
-   "clip_t0": 26.5,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 5.25,
+   "last_hitter": "P4",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 4144.45,
+   "t_end": 4146.35,
+   "end_type": "net",
+   "error_kind": "unforced",
+   "winner_end": "far",
+   "winner_team": "B",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Loose ball bounces on the near left while P2 and P4 move to collect separate balls.",
-   "confidence": 0.35,
+   "already_over_at_start": false,
+   "evidence": "P4 lifts a high backhand that drops short at the net and stays on the near side.",
+   "confidence": 0.8,
    "old": {
     "winner_team": "B",
     "end_reason": "winner",
     "last_hitter": "P2",
     "end_confidence": 0.64
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e14",
+     "raw_ref": "6b55e0f9e794b285",
+     "status": "ok",
+     "label": "R138",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4146.35,
+      4150.35
+     ],
+     "clip_t0": 26.5,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Loose ball bounces on the near left while P2 and P4 move to collect separate balls.",
+     "confidence": 0.35,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "winner",
+      "last_hitter": "P2",
+      "end_confidence": 0.64
+     }
+    }
+   ]
   },
   "r139": {
    "batch": "e14",
    "raw_ref": "6b55e0f9e794b285",
    "status": "ok",
    "label": "R139",
+   "window_from": "astra_last_hit",
    "window_s": [
     4171.3,
     4176.3
@@ -4584,15 +5311,16 @@
    }
   },
   "r140": {
-   "batch": "e14",
-   "raw_ref": "6b55e0f9e794b285",
+   "batch": "e23",
+   "raw_ref": "89465c6b3314ae25",
    "status": "ok",
    "label": "R140",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4184.35,
-    4187.85
+    4179.85,
+    4184.85
    ],
-   "clip_t0": 36.0,
+   "clip_t0": 10.5,
    "last_hitter": "unclear",
    "last_hitter_end": "unclear",
    "last_hitter_team": "unknown",
@@ -4605,20 +5333,55 @@
    "consistent": null,
    "ended_in_clip": true,
    "already_over_at_start": true,
-   "evidence": "P3 is already collecting a ball beside the far back glass while the other players wait.",
+   "evidence": "Players are already walking as P4 prepares a casual feed to P3, who collects it.",
    "confidence": 0.3,
    "old": {
     "winner_team": "A",
     "end_reason": "forced_error",
     "last_hitter": "P3",
     "end_confidence": 0.42
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e14",
+     "raw_ref": "6b55e0f9e794b285",
+     "status": "ok",
+     "label": "R140",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4184.35,
+      4187.85
+     ],
+     "clip_t0": 36.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P3 is already collecting a ball beside the far back glass while the other players wait.",
+     "confidence": 0.3,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "forced_error",
+      "last_hitter": "P3",
+      "end_confidence": 0.42
+     }
+    }
+   ]
   },
   "r141": {
    "batch": "e14",
    "raw_ref": "6b55e0f9e794b285",
    "status": "ok",
    "label": "R141",
+   "window_from": "astra_last_hit",
    "window_s": [
     4218.95,
     4223.2
@@ -4650,6 +5413,7 @@
    "raw_ref": "12f726ab761c9e75",
    "status": "ok",
    "label": "R142",
+   "window_from": "astra_last_hit",
    "window_s": [
     4233.05,
     4237.05
@@ -4681,6 +5445,7 @@
    "raw_ref": "12f726ab761c9e75",
    "status": "ok",
    "label": "R143",
+   "window_from": "astra_last_hit",
    "window_s": [
     4264.0,
     4268.5
@@ -4712,6 +5477,7 @@
    "raw_ref": "12f726ab761c9e75",
    "status": "ok",
    "label": "R144",
+   "window_from": "astra_last_hit",
    "window_s": [
     4272.1,
     4277.1
@@ -4743,6 +5509,7 @@
    "raw_ref": "12f726ab761c9e75",
    "status": "ok",
    "label": "R145",
+   "window_from": "astra_last_hit",
    "window_s": [
     4288.15,
     4292.4
@@ -4774,6 +5541,7 @@
    "raw_ref": "12f726ab761c9e75",
    "status": "ok",
    "label": "R146",
+   "window_from": "astra_last_hit",
    "window_s": [
     4298.85,
     4304.35
@@ -4801,41 +5569,77 @@
    }
   },
   "r147": {
-   "batch": "e15",
-   "raw_ref": "12f726ab761c9e75",
+   "batch": "e23",
+   "raw_ref": "89465c6b3314ae25",
    "status": "ok",
    "label": "R147",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4327.25,
-    4331.0
+    4322.75,
+    4327.75
    ],
-   "clip_t0": 24.5,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 15.75,
+   "last_hitter": "P4",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 4325.3,
+   "t_end": 4325.75,
+   "end_type": "out_side_left",
+   "error_kind": "forced",
+   "winner_end": "far",
+   "winner_team": "B",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Players are already walking with rackets lowered and balls stationary beside the net.",
-   "confidence": 0.35,
+   "already_over_at_start": false,
+   "evidence": "P4 stretches deep left to return P3's serve, and the ball travels into the left enclosure as P2 stops.",
+   "confidence": 0.73,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P4",
     "end_confidence": 0.46
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e15",
+     "raw_ref": "12f726ab761c9e75",
+     "status": "ok",
+     "label": "R147",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4327.25,
+      4331.0
+     ],
+     "clip_t0": 24.5,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Players are already walking with rackets lowered and balls stationary beside the net.",
+     "confidence": 0.35,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P4",
+      "end_confidence": 0.46
+     }
+    }
+   ]
   },
   "r148": {
    "batch": "e15",
    "raw_ref": "12f726ab761c9e75",
    "status": "ok",
    "label": "R148",
+   "window_from": "astra_last_hit",
    "window_s": [
     4369.25,
     4373.5
@@ -4863,41 +5667,77 @@
    }
   },
   "r149": {
-   "batch": "e15",
-   "raw_ref": "12f726ab761c9e75",
+   "batch": "e23",
+   "raw_ref": "89465c6b3314ae25",
    "status": "ok",
    "label": "R149",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4400.08,
-    4404.08
+    4395.58,
+    4400.58
    ],
-   "clip_t0": 33.0,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 21.0,
+   "last_hitter": "P4",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 4395.93,
+   "t_end": 4396.33,
+   "end_type": "out_side_right",
+   "error_kind": "forced",
+   "winner_end": "far",
+   "winner_team": "B",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "All four are repositioning as P4 casually sends a loose ball across for P2 to collect.",
-   "confidence": 0.4,
+   "already_over_at_start": false,
+   "evidence": "P4 lunges wide right and sends the ball toward the far right glass, then P3 moves over to collect it.",
+   "confidence": 0.7,
    "old": {
     "winner_team": "A",
     "end_reason": "winner",
     "last_hitter": "P1",
     "end_confidence": 0.43
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e15",
+     "raw_ref": "12f726ab761c9e75",
+     "status": "ok",
+     "label": "R149",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4400.08,
+      4404.08
+     ],
+     "clip_t0": 33.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "All four are repositioning as P4 casually sends a loose ball across for P2 to collect.",
+     "confidence": 0.4,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "winner",
+      "last_hitter": "P1",
+      "end_confidence": 0.43
+     }
+    }
+   ]
   },
   "r151": {
    "batch": "e15",
    "raw_ref": "12f726ab761c9e75",
    "status": "ok",
    "label": "R151",
+   "window_from": "astra_last_hit",
    "window_s": [
     4411.13,
     4415.13
@@ -4929,6 +5769,7 @@
    "raw_ref": "60ac1e514df4b8e2",
    "status": "ok",
    "label": "R152",
+   "window_from": "astra_last_hit",
    "window_s": [
     4421.08,
     4426.08
@@ -4960,6 +5801,7 @@
    "raw_ref": "60ac1e514df4b8e2",
    "status": "ok",
    "label": "R153",
+   "window_from": "astra_last_hit",
    "window_s": [
     4432.26,
     4436.01
@@ -4987,41 +5829,77 @@
    }
   },
   "r154": {
-   "batch": "e16",
-   "raw_ref": "60ac1e514df4b8e2",
+   "batch": "e23",
+   "raw_ref": "89465c6b3314ae25",
    "status": "ok",
    "label": "R154",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4458.9,
-    4462.4
+    4454.4,
+    4459.4
    ],
-   "clip_t0": 9.25,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 26.25,
+   "last_hitter": "P2",
+   "last_hitter_end": "far",
+   "last_hitter_team": "B",
+   "t_last_hit": 4456.5,
+   "t_end": 4457.65,
+   "end_type": "winner_bounce_in_then_unreturned",
+   "error_kind": "not_an_error",
+   "winner_end": "far",
+   "winner_team": "B",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "All four are walking with rackets lowered, P1 gestures toward P4.",
-   "confidence": 0.3,
+   "already_over_at_start": false,
+   "evidence": "P2 smashes down the near right side past P4, who turns toward the rebound without returning it.",
+   "confidence": 0.94,
    "old": {
     "winner_team": "A",
     "end_reason": "forced_error",
     "last_hitter": "P3",
     "end_confidence": 0.62
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e16",
+     "raw_ref": "60ac1e514df4b8e2",
+     "status": "ok",
+     "label": "R154",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4458.9,
+      4462.4
+     ],
+     "clip_t0": 9.25,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "All four are walking with rackets lowered, P1 gestures toward P4.",
+     "confidence": 0.3,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "forced_error",
+      "last_hitter": "P3",
+      "end_confidence": 0.62
+     }
+    }
+   ]
   },
   "r155": {
    "batch": "e16",
    "raw_ref": "60ac1e514df4b8e2",
    "status": "ok",
    "label": "R155",
+   "window_from": "astra_last_hit",
    "window_s": [
     4479.37,
     4483.87
@@ -5053,6 +5931,7 @@
    "raw_ref": "60ac1e514df4b8e2",
    "status": "ok",
    "label": "R156",
+   "window_from": "astra_last_hit",
    "window_s": [
     4498.27,
     4503.27
@@ -5080,15 +5959,16 @@
    }
   },
   "r157": {
-   "batch": "e16",
-   "raw_ref": "60ac1e514df4b8e2",
+   "batch": "e23",
+   "raw_ref": "89465c6b3314ae25",
    "status": "ok",
    "label": "R157",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4507.35,
-    4511.1
+    4502.85,
+    4507.85
    ],
-   "clip_t0": 23.0,
+   "clip_t0": 31.5,
    "last_hitter": "unclear",
    "last_hitter_end": "unclear",
    "last_hitter_team": "unknown",
@@ -5096,87 +5976,192 @@
    "t_end": null,
    "end_type": "unclear",
    "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
+   "winner_end": "far",
+   "winner_team": "B",
    "consistent": null,
    "ended_in_clip": true,
    "already_over_at_start": true,
-   "evidence": "P3 already has a hand raised, P4 walks away and P1 sends a loose ball to P2.",
-   "confidence": 0.35,
+   "evidence": "A ball settles at the near side of the net while P4 walks across and P1 retrieves another ball at the back.",
+   "confidence": 0.45,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P1",
     "end_confidence": 0.47
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e16",
+     "raw_ref": "60ac1e514df4b8e2",
+     "status": "ok",
+     "label": "R157",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4507.35,
+      4511.1
+     ],
+     "clip_t0": 23.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P3 already has a hand raised, P4 walks away and P1 sends a loose ball to P2.",
+     "confidence": 0.35,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P1",
+      "end_confidence": 0.47
+     }
+    }
+   ]
   },
   "r158": {
-   "batch": "e16",
-   "raw_ref": "60ac1e514df4b8e2",
+   "batch": "e24",
+   "raw_ref": "15c533fbbd01a62c",
    "status": "ok",
    "label": "R158",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4529.23,
-    4533.23
+    4524.73,
+    4529.73
    ],
-   "clip_t0": 27.0,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 0.0,
+   "last_hitter": "P2",
+   "last_hitter_end": "far",
+   "last_hitter_team": "B",
+   "t_last_hit": 4524.98,
+   "t_end": 4527.48,
+   "end_type": "out_before_bounce_back",
+   "error_kind": "unforced",
+   "winner_end": "near",
+   "winner_team": "A",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Far players already walking together, P1 tosses and feeds a ball as P4 retreats.",
-   "confidence": 0.3,
+   "already_over_at_start": false,
+   "evidence": "P2 lifts a very deep lob, P1 watches it pass at the near back wall and everyone relaxes.",
+   "confidence": 0.63,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P1",
     "end_confidence": 0.68
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e16",
+     "raw_ref": "60ac1e514df4b8e2",
+     "status": "ok",
+     "label": "R158",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4529.23,
+      4533.23
+     ],
+     "clip_t0": 27.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Far players already walking together, P1 tosses and feeds a ball as P4 retreats.",
+     "confidence": 0.3,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P1",
+      "end_confidence": 0.68
+     }
+    }
+   ]
   },
   "r159": {
-   "batch": "e16",
-   "raw_ref": "60ac1e514df4b8e2",
+   "batch": "e24",
+   "raw_ref": "15c533fbbd01a62c",
    "status": "ok",
    "label": "R159",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4546.91,
-    4550.41
+    4542.41,
+    4547.41
    ],
-   "clip_t0": 31.25,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 5.25,
+   "last_hitter": "P4",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 4545.51,
+   "t_end": 4546.66,
+   "end_type": "forced_error",
+   "error_kind": "forced",
+   "winner_end": "far",
+   "winner_team": "B",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "P2 strolls along the net while a loose ball bounces toward the right fence, nobody attempts a return.",
-   "confidence": 0.35,
+   "already_over_at_start": false,
+   "evidence": "P4 stretches left and lifts the ball very high, all four look up and stop pursuing it.",
+   "confidence": 0.58,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P1",
     "end_confidence": 0.67
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e16",
+     "raw_ref": "60ac1e514df4b8e2",
+     "status": "ok",
+     "label": "R159",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4546.91,
+      4550.41
+     ],
+     "clip_t0": 31.25,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P2 strolls along the net while a loose ball bounces toward the right fence, nobody attempts a return.",
+     "confidence": 0.35,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P1",
+      "end_confidence": 0.67
+     }
+    }
+   ]
   },
   "r160": {
    "batch": "e16",
    "raw_ref": "60ac1e514df4b8e2",
    "status": "ok",
    "label": "R160",
+   "window_from": "astra_last_hit",
    "window_s": [
     4573.88,
     4578.63
@@ -5204,41 +6189,77 @@
    }
   },
   "r161": {
-   "batch": "e16",
-   "raw_ref": "60ac1e514df4b8e2",
+   "batch": "e24",
+   "raw_ref": "15c533fbbd01a62c",
    "status": "ok",
    "label": "R161",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4591.88,
-    4595.38
+    4587.38,
+    4592.38
    ],
-   "clip_t0": 40.0,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
+   "clip_t0": 10.5,
+   "last_hitter": "P3",
+   "last_hitter_end": "far",
+   "last_hitter_team": "B",
+   "t_last_hit": 4591.13,
+   "t_end": 4592.13,
+   "end_type": "forced_error",
+   "error_kind": "forced",
    "winner_end": "near",
    "winner_team": "A",
-   "consistent": null,
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Ball already moving along far left glass, P3 walks back to retrieve it as P1 steps away from the net.",
-   "confidence": 0.45,
+   "already_over_at_start": false,
+   "evidence": "P1 races forward for the short ball, P3 reaches across and the ball escapes toward the far left glass.",
+   "confidence": 0.74,
    "old": {
     "winner_team": "A",
     "end_reason": "winner",
     "last_hitter": "P1",
     "end_confidence": 0.56
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e16",
+     "raw_ref": "60ac1e514df4b8e2",
+     "status": "ok",
+     "label": "R161",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4591.88,
+      4595.38
+     ],
+     "clip_t0": 40.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "near",
+     "winner_team": "A",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Ball already moving along far left glass, P3 walks back to retrieve it as P1 steps away from the net.",
+     "confidence": 0.45,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "winner",
+      "last_hitter": "P1",
+      "end_confidence": 0.56
+     }
+    }
+   ]
   },
   "r162": {
    "batch": "e17",
    "raw_ref": "a71d6db43aea4f55",
    "status": "ok",
    "label": "R162",
+   "window_from": "astra_last_hit",
    "window_s": [
     4628.44,
     4633.44
@@ -5270,6 +6291,7 @@
    "raw_ref": "a71d6db43aea4f55",
    "status": "ok",
    "label": "R163",
+   "window_from": "astra_last_hit",
    "window_s": [
     4648.91,
     4652.91
@@ -5301,6 +6323,7 @@
    "raw_ref": "a71d6db43aea4f55",
    "status": "ok",
    "label": "R164",
+   "window_from": "astra_last_hit",
    "window_s": [
     4665.28,
     4669.53
@@ -5328,41 +6351,77 @@
    }
   },
   "r165": {
-   "batch": "e17",
-   "raw_ref": "a71d6db43aea4f55",
+   "batch": "e24",
+   "raw_ref": "15c533fbbd01a62c",
    "status": "ok",
    "label": "R165",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4708.04,
-    4711.54
+    4703.54,
+    4708.54
    ],
-   "clip_t0": 14.0,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 15.75,
+   "last_hitter": "P3",
+   "last_hitter_end": "far",
+   "last_hitter_team": "B",
+   "t_last_hit": 4705.79,
+   "t_end": 4706.54,
+   "end_type": "net",
+   "error_kind": "forced",
+   "winner_end": "near",
+   "winner_team": "A",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "P2 is already collecting balls at the net while the near players exchange loose balls.",
-   "confidence": 0.15,
+   "already_over_at_start": false,
+   "evidence": "P3 retrieves low near the far back glass and his return drops against the net.",
+   "confidence": 0.87,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P4",
     "end_confidence": 0.54
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e17",
+     "raw_ref": "a71d6db43aea4f55",
+     "status": "ok",
+     "label": "R165",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4708.04,
+      4711.54
+     ],
+     "clip_t0": 14.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P2 is already collecting balls at the net while the near players exchange loose balls.",
+     "confidence": 0.15,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P4",
+      "end_confidence": 0.54
+     }
+    }
+   ]
   },
   "r166": {
    "batch": "e17",
    "raw_ref": "a71d6db43aea4f55",
    "status": "ok",
    "label": "R166",
+   "window_from": "astra_last_hit",
    "window_s": [
     4728.36,
     4731.86
@@ -5394,6 +6453,7 @@
    "raw_ref": "a71d6db43aea4f55",
    "status": "ok",
    "label": "R167",
+   "window_from": "astra_last_hit",
    "window_s": [
     4753.86,
     4757.36
@@ -5425,6 +6485,7 @@
    "raw_ref": "a71d6db43aea4f55",
    "status": "ok",
    "label": "R168",
+   "window_from": "astra_last_hit",
    "window_s": [
     4773.23,
     4778.23
@@ -5452,72 +6513,143 @@
    }
   },
   "r169": {
-   "batch": "e17",
-   "raw_ref": "a71d6db43aea4f55",
+   "batch": "e24",
+   "raw_ref": "15c533fbbd01a62c",
    "status": "ok",
    "label": "R169",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4791.83,
-    4795.33
+    4787.33,
+    4792.33
    ],
-   "clip_t0": 30.5,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "far",
-   "winner_team": "B",
-   "consistent": null,
+   "clip_t0": 21.0,
+   "last_hitter": "P3",
+   "last_hitter_end": "far",
+   "last_hitter_team": "B",
+   "t_last_hit": 4791.48,
+   "t_end": 4791.83,
+   "end_type": "net",
+   "error_kind": "unforced",
+   "winner_end": "near",
+   "winner_team": "A",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Ball already dropping beside the net on the near side, P1 gets up and walks over to collect balls.",
-   "confidence": 0.46,
+   "already_over_at_start": false,
+   "evidence": "P3 swings from the far left and the ball drops at the net in front of P1.",
+   "confidence": 0.91,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P4",
     "end_confidence": 0.64
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e17",
+     "raw_ref": "a71d6db43aea4f55",
+     "status": "ok",
+     "label": "R169",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4791.83,
+      4795.33
+     ],
+     "clip_t0": 30.5,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "far",
+     "winner_team": "B",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Ball already dropping beside the net on the near side, P1 gets up and walks over to collect balls.",
+     "confidence": 0.46,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P4",
+      "end_confidence": 0.64
+     }
+    }
+   ]
   },
   "r170": {
-   "batch": "e17",
-   "raw_ref": "a71d6db43aea4f55",
+   "batch": "e24",
+   "raw_ref": "15c533fbbd01a62c",
    "status": "ok",
    "label": "R170",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4823.18,
-    4826.68
+    4818.68,
+    4823.68
    ],
-   "clip_t0": 34.25,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "near",
-   "winner_team": "A",
-   "consistent": null,
+   "clip_t0": 26.25,
+   "last_hitter": "P4",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 4818.88,
+   "t_end": 4819.93,
+   "end_type": "out_side_right",
+   "error_kind": "unforced",
+   "winner_end": "far",
+   "winner_team": "B",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "P3 walks to collect a ball at the far back glass while P1 and P4 pass a loose ball between them.",
-   "confidence": 0.35,
+   "already_over_at_start": false,
+   "evidence": "P4 sends a high diagonal shot into the far right wall, P2 lets it rebound and collects it.",
+   "confidence": 0.89,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P4",
     "end_confidence": 0.58
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e17",
+     "raw_ref": "a71d6db43aea4f55",
+     "status": "ok",
+     "label": "R170",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4823.18,
+      4826.68
+     ],
+     "clip_t0": 34.25,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "near",
+     "winner_team": "A",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P3 walks to collect a ball at the far back glass while P1 and P4 pass a loose ball between them.",
+     "confidence": 0.35,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P4",
+      "end_confidence": 0.58
+     }
+    }
+   ]
   },
   "r171": {
    "batch": "e17",
    "raw_ref": "a71d6db43aea4f55",
    "status": "ok",
    "label": "R171",
+   "window_from": "astra_last_hit",
    "window_s": [
     4837.11,
     4842.36
@@ -5549,6 +6681,7 @@
    "raw_ref": "cc2afa4d68a382a2",
    "status": "ok",
    "label": "R172",
+   "window_from": "astra_last_hit",
    "window_s": [
     4852.35,
     4856.1
@@ -5576,41 +6709,77 @@
    }
   },
   "r173": {
-   "batch": "e18",
-   "raw_ref": "cc2afa4d68a382a2",
+   "batch": "e24",
+   "raw_ref": "15c533fbbd01a62c",
    "status": "ok",
    "label": "R173",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4866.44,
-    4870.44
+    4861.94,
+    4866.94
    ],
-   "clip_t0": 4.0,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
+   "clip_t0": 31.5,
+   "last_hitter": "P1",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 4862.69,
+   "t_end": 4864.44,
+   "end_type": "winner_bounce_in_then_unreturned",
+   "error_kind": "not_an_error",
    "winner_end": "near",
    "winner_team": "A",
-   "consistent": null,
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "P3 is already bending to collect the ball as everyone walks back into position.",
-   "confidence": 0.45,
+   "already_over_at_start": false,
+   "evidence": "P1 drives between the far players, neither returns it and they walk back to collect the ball.",
+   "confidence": 0.68,
    "old": {
     "winner_team": "B",
     "end_reason": "winner",
     "last_hitter": "P3",
     "end_confidence": 0.42
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e18",
+     "raw_ref": "cc2afa4d68a382a2",
+     "status": "ok",
+     "label": "R173",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4866.44,
+      4870.44
+     ],
+     "clip_t0": 4.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "near",
+     "winner_team": "A",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P3 is already bending to collect the ball as everyone walks back into position.",
+     "confidence": 0.45,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "winner",
+      "last_hitter": "P3",
+      "end_confidence": 0.42
+     }
+    }
+   ]
   },
   "r174": {
    "batch": "e18",
    "raw_ref": "cc2afa4d68a382a2",
    "status": "ok",
    "label": "R174",
+   "window_from": "astra_last_hit",
    "window_s": [
     4884.78,
     4888.28
@@ -5642,6 +6811,7 @@
    "raw_ref": "cc2afa4d68a382a2",
    "status": "ok",
    "label": "R175",
+   "window_from": "astra_last_hit",
    "window_s": [
     4889.65,
     4894.65
@@ -5673,6 +6843,7 @@
    "raw_ref": "cc2afa4d68a382a2",
    "status": "ok",
    "label": "R176",
+   "window_from": "astra_last_hit",
    "window_s": [
     4902.02,
     4906.02
@@ -5704,6 +6875,7 @@
    "raw_ref": "cc2afa4d68a382a2",
    "status": "ok",
    "label": "R177",
+   "window_from": "astra_last_hit",
    "window_s": [
     4923.43,
     4927.68
@@ -5735,6 +6907,7 @@
    "raw_ref": "cc2afa4d68a382a2",
    "status": "ok",
    "label": "R178",
+   "window_from": "astra_last_hit",
    "window_s": [
     4942.98,
     4948.23
@@ -5762,41 +6935,77 @@
    }
   },
   "r179": {
-   "batch": "e18",
-   "raw_ref": "cc2afa4d68a382a2",
+   "batch": "e25",
+   "raw_ref": "bffdd9f832046ada",
    "status": "ok",
    "label": "R179",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4961.12,
-    4964.87
+    4956.62,
+    4961.62
    ],
-   "clip_t0": 31.5,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 0.0,
+   "last_hitter": "P1",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 4957.17,
+   "t_end": 4957.77,
+   "end_type": "net",
+   "error_kind": "forced",
+   "winner_end": "far",
+   "winner_team": "B",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "P2 is already walking across court while P1 taps a loose ball back for P3 to collect.",
-   "confidence": 0.4,
+   "already_over_at_start": false,
+   "evidence": "P1 returns from deep near right into the net, where the ball drops and stays.",
+   "confidence": 0.98,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P1",
     "end_confidence": 0.55
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e18",
+     "raw_ref": "cc2afa4d68a382a2",
+     "status": "ok",
+     "label": "R179",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4961.12,
+      4964.87
+     ],
+     "clip_t0": 31.5,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "P2 is already walking across court while P1 taps a loose ball back for P3 to collect.",
+     "confidence": 0.4,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P1",
+      "end_confidence": 0.55
+     }
+    }
+   ]
   },
   "r180": {
    "batch": "e18",
    "raw_ref": "cc2afa4d68a382a2",
    "status": "ok",
    "label": "R180",
+   "window_from": "astra_last_hit",
    "window_s": [
     4971.08,
     4974.58
@@ -5824,41 +7033,77 @@
    }
   },
   "r181": {
-   "batch": "e18",
-   "raw_ref": "cc2afa4d68a382a2",
+   "batch": "e25",
+   "raw_ref": "bffdd9f832046ada",
    "status": "ok",
    "label": "R181",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    4990.91,
-    4994.41
+    4986.41,
+    4991.41
    ],
-   "clip_t0": 39.25,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 5.25,
+   "last_hitter": "P3",
+   "last_hitter_end": "far",
+   "last_hitter_team": "B",
+   "t_last_hit": 4988.06,
+   "t_end": 4988.56,
+   "end_type": "net",
+   "error_kind": "forced",
+   "winner_end": "near",
+   "winner_team": "A",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Players are walking and P2 bends to collect a stationary ball at the net while P4 handles another.",
-   "confidence": 0.4,
+   "already_over_at_start": false,
+   "evidence": "P3 chases P1's lob toward the far back wall and his low return drops into the net.",
+   "confidence": 0.83,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P1",
     "end_confidence": 0.52
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e18",
+     "raw_ref": "cc2afa4d68a382a2",
+     "status": "ok",
+     "label": "R181",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      4990.91,
+      4994.41
+     ],
+     "clip_t0": 39.25,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Players are walking and P2 bends to collect a stationary ball at the net while P4 handles another.",
+     "confidence": 0.4,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P1",
+      "end_confidence": 0.52
+     }
+    }
+   ]
   },
   "r182": {
    "batch": "e19",
    "raw_ref": "99bd7ab2b1923158",
    "status": "ok",
    "label": "R182",
+   "window_from": "astra_last_hit",
    "window_s": [
     5004.87,
     5010.37
@@ -5890,6 +7135,7 @@
    "raw_ref": "99bd7ab2b1923158",
    "status": "ok",
    "label": "R183",
+   "window_from": "astra_last_hit",
    "window_s": [
     5019.63,
     5023.13
@@ -5921,6 +7167,7 @@
    "raw_ref": "99bd7ab2b1923158",
    "status": "ok",
    "label": "R184",
+   "window_from": "astra_last_hit",
    "window_s": [
     5027.6,
     5031.85
@@ -5952,6 +7199,7 @@
    "raw_ref": "99bd7ab2b1923158",
    "status": "ok",
    "label": "R185",
+   "window_from": "astra_last_hit",
    "window_s": [
     5040.92,
     5045.42
@@ -5979,15 +7227,16 @@
    }
   },
   "r186": {
-   "batch": "e19",
-   "raw_ref": "99bd7ab2b1923158",
+   "batch": "e25",
+   "raw_ref": "bffdd9f832046ada",
    "status": "ok",
    "label": "R186",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    5051.77,
-    5055.27
+    5047.27,
+    5052.27
    ],
-   "clip_t0": 18.75,
+   "clip_t0": 10.5,
    "last_hitter": "unclear",
    "last_hitter_end": "unclear",
    "last_hitter_team": "unknown",
@@ -6000,20 +7249,55 @@
    "consistent": null,
    "ended_in_clip": true,
    "already_over_at_start": true,
-   "evidence": "Players are already walking and P3 collects a ball at the far left.",
-   "confidence": 0.35,
+   "evidence": "P4 is already walking and the far players stand relaxed as P1 feeds a ball toward P3.",
+   "confidence": 0.3,
    "old": {
     "winner_team": "A",
     "end_reason": "net",
     "last_hitter": "P3",
     "end_confidence": 0.52
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e19",
+     "raw_ref": "99bd7ab2b1923158",
+     "status": "ok",
+     "label": "R186",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      5051.77,
+      5055.27
+     ],
+     "clip_t0": 18.75,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Players are already walking and P3 collects a ball at the far left.",
+     "confidence": 0.35,
+     "old": {
+      "winner_team": "A",
+      "end_reason": "net",
+      "last_hitter": "P3",
+      "end_confidence": 0.52
+     }
+    }
+   ]
   },
   "r187": {
    "batch": "e19",
    "raw_ref": "99bd7ab2b1923158",
    "status": "ok",
    "label": "R187",
+   "window_from": "astra_last_hit",
    "window_s": [
     5069.29,
     5073.54
@@ -6041,41 +7325,77 @@
    }
   },
   "r188": {
-   "batch": "e19",
-   "raw_ref": "99bd7ab2b1923158",
+   "batch": "e25",
+   "raw_ref": "bffdd9f832046ada",
    "status": "ok",
    "label": "R188",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    5091.76,
-    5096.26
+    5087.26,
+    5092.26
    ],
-   "clip_t0": 27.0,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 15.75,
+   "last_hitter": "P1",
+   "last_hitter_end": "near",
+   "last_hitter_team": "A",
+   "t_last_hit": 5087.21,
+   "t_end": 5088.26,
+   "end_type": "double_bounce_missed",
+   "error_kind": "not_an_error",
+   "winner_end": "near",
+   "winner_team": "A",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Players relax and reposition while P2 bends and a ball comes back toward P1.",
-   "confidence": 0.35,
+   "already_over_at_start": false,
+   "evidence": "P1's low shot drops short across the net and bounces again before P3 casually lifts it back.",
+   "confidence": 0.55,
    "old": {
     "winner_team": "B",
     "end_reason": "winner",
     "last_hitter": "P2",
     "end_confidence": 0.61
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e19",
+     "raw_ref": "99bd7ab2b1923158",
+     "status": "ok",
+     "label": "R188",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      5091.76,
+      5096.26
+     ],
+     "clip_t0": 27.0,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Players relax and reposition while P2 bends and a ball comes back toward P1.",
+     "confidence": 0.35,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "winner",
+      "last_hitter": "P2",
+      "end_confidence": 0.61
+     }
+    }
+   ]
   },
   "r189": {
    "batch": "e19",
    "raw_ref": "99bd7ab2b1923158",
    "status": "ok",
    "label": "R189",
+   "window_from": "astra_last_hit",
    "window_s": [
     5115.91,
     5120.41
@@ -6107,6 +7427,7 @@
    "raw_ref": "99bd7ab2b1923158",
    "status": "ok",
    "label": "R190",
+   "window_from": "astra_last_hit",
    "window_s": [
     5143.19,
     5146.69
@@ -6138,6 +7459,7 @@
    "raw_ref": "99bd7ab2b1923158",
    "status": "ok",
    "label": "R191",
+   "window_from": "astra_last_hit",
    "window_s": [
     5175.93,
     5179.43
@@ -6169,6 +7491,7 @@
    "raw_ref": "bfd4f306c3aa606a",
    "status": "ok",
    "label": "R193",
+   "window_from": "astra_last_hit",
    "window_s": [
     5195.22,
     5198.72
@@ -6200,6 +7523,7 @@
    "raw_ref": "bfd4f306c3aa606a",
    "status": "ok",
    "label": "R194",
+   "window_from": "astra_last_hit",
    "window_s": [
     5216.12,
     5219.62
@@ -6231,6 +7555,7 @@
    "raw_ref": "bfd4f306c3aa606a",
    "status": "ok",
    "label": "R195",
+   "window_from": "astra_last_hit",
    "window_s": [
     5230.66,
     5234.16
@@ -6262,6 +7587,7 @@
    "raw_ref": "bfd4f306c3aa606a",
    "status": "ok",
    "label": "R196",
+   "window_from": "astra_last_hit",
    "window_s": [
     5247.02,
     5251.02
@@ -6293,6 +7619,7 @@
    "raw_ref": "bfd4f306c3aa606a",
    "status": "ok",
    "label": "R197",
+   "window_from": "astra_last_hit",
    "window_s": [
     5262.09,
     5265.59
@@ -6320,41 +7647,77 @@
    }
   },
   "r198": {
-   "batch": "e20",
-   "raw_ref": "bfd4f306c3aa606a",
+   "batch": "e25",
+   "raw_ref": "bffdd9f832046ada",
    "status": "ok",
    "label": "R198",
+   "window_from": "the 5 s before the first window",
    "window_s": [
-    5277.47,
-    5281.22
+    5272.97,
+    5277.97
    ],
-   "clip_t0": 19.25,
-   "last_hitter": "unclear",
-   "last_hitter_end": "unclear",
-   "last_hitter_team": "unknown",
-   "t_last_hit": null,
-   "t_end": null,
-   "end_type": "unclear",
-   "error_kind": "unclear",
-   "winner_end": "unclear",
-   "winner_team": "unknown",
-   "consistent": null,
+   "clip_t0": 21.0,
+   "last_hitter": "P2",
+   "last_hitter_end": "far",
+   "last_hitter_team": "B",
+   "t_last_hit": 5273.02,
+   "t_end": 5274.72,
+   "end_type": "double_bounce_missed",
+   "error_kind": "not_an_error",
+   "winner_end": "far",
+   "winner_team": "B",
+   "consistent": true,
    "ended_in_clip": true,
-   "already_over_at_start": true,
-   "evidence": "Players are already walking and P2 collects multiple balls along the net.",
-   "confidence": 0.4,
+   "already_over_at_start": false,
+   "evidence": "P2 drives crosscourt into the near left corner, where P1 stretches and misses as the ball rebounds away.",
+   "confidence": 0.97,
    "old": {
     "winner_team": "B",
     "end_reason": "net",
     "last_hitter": "P4",
     "end_confidence": 0.53
-   }
+   },
+   "superseded": [
+    {
+     "batch": "e20",
+     "raw_ref": "bfd4f306c3aa606a",
+     "status": "ok",
+     "label": "R198",
+     "window_from": "astra_last_hit",
+     "window_s": [
+      5277.47,
+      5281.22
+     ],
+     "clip_t0": 19.25,
+     "last_hitter": "unclear",
+     "last_hitter_end": "unclear",
+     "last_hitter_team": "unknown",
+     "t_last_hit": null,
+     "t_end": null,
+     "end_type": "unclear",
+     "error_kind": "unclear",
+     "winner_end": "unclear",
+     "winner_team": "unknown",
+     "consistent": null,
+     "ended_in_clip": true,
+     "already_over_at_start": true,
+     "evidence": "Players are already walking and P2 collects multiple balls along the net.",
+     "confidence": 0.4,
+     "old": {
+      "winner_team": "B",
+      "end_reason": "net",
+      "last_hitter": "P4",
+      "end_confidence": 0.53
+     }
+    }
+   ]
   },
   "r199": {
    "batch": "e20",
    "raw_ref": "bfd4f306c3aa606a",
    "status": "ok",
    "label": "R199",
+   "window_from": "astra_last_hit",
    "window_s": [
     5300.78,
     5304.28
@@ -6386,6 +7749,7 @@
    "raw_ref": "bfd4f306c3aa606a",
    "status": "ok",
    "label": "R200",
+   "window_from": "astra_last_hit",
    "window_s": [
     5330.61,
     5335.36

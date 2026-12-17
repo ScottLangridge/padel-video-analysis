@@ -277,3 +277,10 @@ Code: `pipeline/astra_endings.py` (plan, build, run, merge, stills; resumable). 
 ### Next time
 - Start each window from the second-to-last Astra hit (or earlier when the gap is > 2 s), or detect the real end locally (ball tracker / player motion stops) before cutting.
 - Try 3:1 wider zoom or drop the near half to 360x200 to fit more endings under the 64 MiB cap.
+
+### Redo of the 33 "already over" windows (e21–e25)
+- `plan-redo`: each new window is the **5 s just before the first window (ending 0.5 s into it)**, because the first answer showed the end lies before that point. It moves earlier only when `work/<m>/ball.json` shows a well-observed point-ending flight (net/out, quality ≥ 0.8, ≥ 30 inlier frames, no well-observed flight after it) that starts too early. That never triggered here. The "last well-observed flight" is not used, because balls fed between points are tracked well too and are often the phantom "hits". Prompt v3 says the end is most likely inside the clip, and asks for the shot that ended the point, not a feeding shot.
+- **5 calls, 276,664 input / 5,790 output** (7 endings per call, ~57k each).
+- Result: 27/33 now have a winner (before: 12 with confidence ≤ 0.5). These agree with annotations.json on only 13/27, and with the first endings answer on 7/12. **5 still look already over** (r057, r137, r140, r157, r186). **3 are not finished at the window end** (r036, r043, r089): 0.5 s into a window the first answer called already over, so one of the two answers is wrong. Spot checks: r104 is plausible (near P3's overhead, ball at the net, he turns away). r038 is doubtful: the near pair still look in play after the claimed net ball.
+- Totals after the redo: winners agree with annotations.json on 144/188 (126/159 at confidence ≥ 0.7). Games fitting padel scoring: 10/29 (11/29 before the redo, 3/29 for annotations.json). end_type: net 71, double_bounce_missed 32, out_before_bounce_back 25, winner_bounce_in_then_unreturned 23, out_side_right 13, forced_error 11, out_side_left 10, unclear 9, unforced_error 1.
+- Whole endings pass: 25 calls, 1,511,444 input (347k cached) / 33,870 output.

@@ -24,13 +24,17 @@ only the END of every rally, from the SOURCE video, at 4 fps:
 Results (court7, 2026-12-17): 20 calls, 1.235M input / 28k output; 195/195 answered; winners
 agree with annotations.json on 139/175 (117/141 at confidence >= 0.7); complete games fitting padel
 scoring 3/29 -> 11/29. 33 windows began after the point was over (phantom late hits in the
-full-match pass): `already_over_at_start`, low confidence; re-plan those with earlier windows.
+full-match pass); `plan-redo` re-asked them (e21-e25, prompt v3, 5 calls, 277k input) with the
+5 s before the first window (earlier where the ball track shows a point-ending flight); the
+first answers are kept in `superseded`. Afterwards 5 still look already over.
 
 Usage:
   .venv/bin/python pipeline/astra_endings.py plan|build|estimate|status|merge [--match M]
   .venv/bin/python pipeline/astra_endings.py run --only e01          # validation batch
   .venv/bin/python pipeline/astra_endings.py run                     # every batch not yet answered
   .venv/bin/python pipeline/astra_endings.py stills --rallies r003,r007
+  .venv/bin/python pipeline/astra_endings.py plan-redo [--rallies r019,...]   # then `run` again:
+         re-ask the rallies whose current answer says already_over_at_start (or the given ones)
 
 Prompt versions are (template, schema) in PROMPTS; never edit a sent prompt, add a version.
 """
@@ -85,8 +89,10 @@ FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 # v1: e01 only (validation). v2: adds already_over_at_start (e01 showed a window that began after
 # the point had ended, behind phantom late hits in annotations.json, and v1 invented an ending).
 PROMPTS = {"v1": ("endings_template_v1.txt", "endings_schema_v1.json"),
-           "v2": ("endings_template_v2.txt", "endings_schema_v2.json")}
+           "v2": ("endings_template_v2.txt", "endings_schema_v2.json"),
+           "v3": ("endings_template_v3.txt", "endings_schema_v2.json")}
 CURRENT = "v2"
+REDO_VERSION = "v3"    # redo windows: the timing sentence of v2 describes them wrongly
 
 # What each end_type means for the point: does the last hitter's pair win it?
 HITTER_WINS = {"winner_bounce_in_then_unreturned": True, "double_bounce_missed": True,
@@ -181,6 +187,70 @@ def plan(m: Match) -> dict:
     doc = {"match": m.id, "made": dt.datetime.now().isoformat(timespec="seconds"),
            "method": method(), "source": str(m.source.relative_to(ROOT)), "batches": out}
     m.work.mkdir(parents=True, exist_ok=True)
+    (m.work / "plan.json").write_text(json.dumps(doc, indent=1))
+    return doc
+
+
+REDO_PRE_S = 2.0       # redo window: s before a suspected last real hit from the ball track
+REDO_WIN_S = 5.0       # redo window length (33 rallies x 5 s at 4 fps = 4 calls under the exec cap)
+REDO_OVERLAP_S = 0.5   # the redo window ends this far into the first window (which began after the end)
+END_OUTCOMES = {"net", "out_back", "out_left", "out_right"}
+
+
+def redo_window(m: Match, rid: str, old_t0: float, ball: dict) -> tuple[float, float, str]:
+    """Window for a rally whose first window began after the point was over (phantom late hits
+    in annotations.json): by default the REDO_WIN_S just before the first window (+ a small
+    overlap), since the end lies before old_t0. The ball track (work/<m>/ball.json,
+    docs/BALL.md) moves it earlier when it shows a well-observed point-ending flight (outcome
+    net/out_*, quality >= 0.8, >= 30 inlier frames, no well-observed flight after it) that starts
+    too early for the default window: then [that hit - REDO_PRE_S, + REDO_WIN_S].
+    Not used: the last well-observed flight, because balls fed between points are tracked well too."""
+    t1 = old_t0 + REDO_OVERLAP_S
+    n = int(REDO_WIN_S * FPS)
+    fl = sorted((f for f in ball.get(rid, []) if f["shot_type"] != "serve" and f["t0"] < old_t0),
+                key=lambda f: f["t0"])
+    strong = [f for f in fl if f["quality"] >= 0.8 and f["n_inliers"] >= 30]
+    end = strong[-1] if strong and strong[-1]["outcome"] in END_OUTCOMES else None
+    if end and end["t0"] - REDO_PRE_S < t1 - REDO_WIN_S:
+        t0 = round(end["t0"] - REDO_PRE_S, 3)
+        return t0, round(t0 + n / FPS, 3), f"ball track: point-ending flight {end['id']} ({end['outcome']})"
+    t0 = round(t1 - n / FPS, 3)
+    why = "the 5 s before the first window" + (f" (ball track agrees: {end['id']} {end['outcome']})" if end else "")
+    return t0, round(t1, 3), why
+
+
+def plan_redo(m: Match, rids: list[str]) -> dict:
+    """Append batches that re-ask `rids` with redo windows; merge uses the newest answer and
+    keeps the earlier ones in `superseded`."""
+    doc = load_plan(m)
+    ball = {}
+    for f in json.loads((C.work_dir(m.id) / "ball.json").read_text())["flights"]:
+        ball.setdefault(f["rally_id"], []).append(f)
+    last = {}
+    for b in doc["batches"]:
+        for e in b["endings"]:
+            last[e["rally"]] = e
+    pending = {e["rally"] for b in doc["batches"] if b.get("redo") and not best_result(m, b)[0]
+               for e in b["endings"]}
+    endings = []
+    for rid in rids:
+        if rid in pending:
+            continue
+        r = next(x for x in m.ann["rallies"] if x["id"] == rid)
+        t0, t1, why = redo_window(m, rid, last[rid]["t0"], ball)
+        endings.append({"rally": rid, "label": label(rid), "t0": t0, "t1": t1,
+                        "frames": int(round((t1 - t0) * FPS)), "window_from": why, **m.ends(r)})
+    first = 1 + max(int(b["id"][1:]) for b in doc["batches"])
+    for i, b in enumerate(pack([e["frames"] for e in endings], endings) if endings else []):
+        t = 0.0
+        for j, e in enumerate(b):
+            t += GAP_FRAMES / FPS if j else 0.0
+            e["clip_t0"] = round(t, 3)
+            t += e["frames"] / FPS
+        doc["batches"].append({"id": f"e{first + i:02d}", "dur_s": round(t, 3), "frames": int(round(t * FPS)),
+                               "endings": b, "redo": True, "version": REDO_VERSION,
+                               "method": (f"redo: {REDO_WIN_S:g} s ending {REDO_OVERLAP_S:g} s into the first window, or "
+                                          f"from {REDO_PRE_S:g} s before a ball-track point-ending flight (redo_window)")})
     (m.work / "plan.json").write_text(json.dumps(doc, indent=1))
     return doc
 
@@ -396,6 +466,15 @@ def merge(m: Match) -> dict:
     doc = load_plan(m)
     old = {r["id"]: r for r in m.ann["rallies"]}
     rallies, missing, batches = {}, [], {}
+
+    def put(rid: str, rec: dict) -> None:
+        """A rally answered again by a later (redo) batch: the newest answer is used, the earlier
+        ones are kept, oldest first, in `superseded`."""
+        prev = rallies.get(rid)
+        if prev is not None:
+            rec["superseded"] = prev.pop("superseded", []) + [prev]
+        rallies[rid] = rec
+
     for b in doc["batches"]:
         v, r = best_result(m, b)
         if r is None:
@@ -407,7 +486,7 @@ def merge(m: Match) -> dict:
         for e in b["endings"]:
             a = got.get(e["label"])
             if a is None:
-                rallies[e["rally"]] = {"batch": b["id"], "raw_ref": r["key"], "status": "not_answered"}
+                put(e["rally"], {"batch": b["id"], "raw_ref": r["key"], "status": "not_answered"})
                 continue
             team = {"near": e["near_team"], "far": e["far_team"]}
             winner = team.get(a["winner_end"], "unknown")
@@ -417,8 +496,9 @@ def merge(m: Match) -> dict:
             implied = None if hw is None or hitter_team == "unknown" else (
                 hitter_team if hw else ("B" if hitter_team == "A" else "A"))
             to_match = lambda t: round(e["t0"] + t - e["clip_t0"], 2) if t is not None and t >= 0 else None  # noqa: E731
-            rallies[e["rally"]] = {
+            put(e["rally"], {
                 "batch": b["id"], "raw_ref": r["key"], "status": "ok", "label": e["label"],
+                "window_from": e.get("window_from", "astra_last_hit"),
                 "window_s": [e["t0"], e["t1"]], "clip_t0": e["clip_t0"],
                 "last_hitter": a["last_hitter"], "last_hitter_end": a["last_hitter_end"],
                 "last_hitter_team": hitter_team,
@@ -433,7 +513,7 @@ def merge(m: Match) -> dict:
                 "old": {"winner_team": old[e["rally"]].get("winner_team"),
                         "end_reason": old[e["rally"]].get("end_reason"),
                         "last_hitter": old[e["rally"]].get("last_hitter"),
-                        "end_confidence": old[e["rally"]].get("end_confidence")}}
+                        "end_confidence": old[e["rally"]].get("end_confidence")}})
     ok = [x for x in rallies.values() if x["status"] == "ok"]
     games = game_fit_counts(m, rallies)
     both = [x for x in ok if x["winner_team"] in ("A", "B") and x["old"]["winner_team"] in ("A", "B")]
@@ -442,7 +522,8 @@ def merge(m: Match) -> dict:
     hit_both = [x for x in ok if x["last_hitter"] != "unclear" and x["old"]["last_hitter"]]
     from collections import Counter
     summary = {
-        "rallies_planned": sum(len(b["endings"]) for b in doc["batches"]),
+        "rallies_planned": len({e["rally"] for b in doc["batches"] for e in b["endings"]}),
+        "redone": sorted(k for k, x in rallies.items() if x.get("superseded")),
         "rallies_answered": len(ok), "batches_missing": missing,
         "winner_vs_annotations": {"compared": len(both), "agree": agree,
                                   "agree_frac": round(agree / len(both), 3) if both else None,
@@ -525,7 +606,7 @@ def stills(m: Match, rids: list[str]) -> list[Path]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("cmd", choices=["plan", "build", "estimate", "run", "status", "merge", "stills"])
+    ap.add_argument("cmd", choices=["plan", "plan-redo", "build", "estimate", "run", "status", "merge", "stills"])
     ap.add_argument("--match")
     ap.add_argument("--only", help="comma-separated batch ids")
     ap.add_argument("--version", default=CURRENT, choices=list(PROMPTS))
@@ -536,6 +617,19 @@ def main() -> int:
     if a.cmd == "plan":
         doc = plan(m)
         print(json.dumps(estimate(m, doc)))
+        return 0
+    if a.cmd == "plan-redo":
+        if a.rallies:
+            rids = a.rallies.split(",")
+        else:   # every rally whose current answer says the point was over before its window
+            cur = json.loads((m.data / "endings.json").read_text())["rallies"]
+            rids = [k for k, x in cur.items() if x.get("already_over_at_start") and not x.get("superseded")]
+        doc = plan_redo(m, rids)
+        new = [b for b in doc["batches"] if b.get("redo") and not best_result(m, b)[0]]
+        print(json.dumps({**estimate(m, {"batches": new}), "ids": [b["id"] for b in new]}))
+        for b in new:
+            for e in b["endings"]:
+                print(b["id"], e["rally"], e["t0"], e["t1"], e["window_from"])
         return 0
     doc = load_plan(m)
     bs = [b for b in doc["batches"] if not a.only or b["id"] in a.only.split(",")]
@@ -567,7 +661,7 @@ def main() -> int:
         if best_result(m, b)[0]:
             continue
         try:
-            r = run_batch(m, b, a.version, dry_run=a.dry_run)
+            r = run_batch(m, b, b.get("version", a.version), dry_run=a.dry_run)
         except astra.AstraQuotaError as e:
             status_line(m, f"STOPPED at {b['id']}: credits/rate limit ({str(e)[-200:]!r}). "
                            f"Resume with `pipeline/astra_endings.py run` after the refresh.")
