@@ -36,6 +36,7 @@ import config as C  # noqa: E402
 import media  # noqa: E402
 import model  # noqa: E402
 from ball_flight import Chain  # noqa: E402
+from player_tracks import PlayerTracks  # noqa: E402
 
 ROOT = C.ROOT
 SCHEMA = "padel-shots/1"
@@ -81,7 +82,6 @@ CFG = {
                                  # less sure calls still beat Astra's. Non-hits are not detected: confidence is
                                  # about the type of a real hit, see the "unclear" labels in eval)
 }
-OVERHEAD = ("smash", "bandeja")
 
 
 def sig(x):
@@ -97,43 +97,9 @@ def r(x, n=3):
 
 
 # ============================================================================ inputs
-class Players:
-    def __init__(self, doc):
-        self.rate, self.t0, self.n = doc["rate_hz"], doc.get("t0", 0.0), doc["n"]
-        self.p = doc["players"]
-
-    def at(self, pid, t, tol):
-        """Linearly interpolated {x, y, bx, by, bw, bh} of player pid at t, or None. Box values are
-        None when players.json has no boxes."""
-        pl = self.p.get(pid)
-        if pl is None:
-            return None
-        keys = [kk for kk in ("x", "y", "bx", "by", "bw", "bh") if kk in pl]
-        f = (t - self.t0) * self.rate
-        i0 = int(math.floor(f))
-        k = int(math.ceil(tol * self.rate))
-
-        def ok(i):
-            return 0 <= i < self.n and all(pl[kk][i] is not None for kk in keys)
-
-        a = next((i for i in range(i0, i0 - k - 1, -1) if ok(i)), None)
-        b = next((i for i in range(i0 + 1, i0 + k + 2) if ok(i)), None)
-        if a is None and b is None:
-            return None
-        out = dict.fromkeys(("x", "y", "bx", "by", "bw", "bh"))
-        if a is None or b is None:
-            i = a if a is not None else b
-            out.update({kk: pl[kk][i] for kk in keys})
-            return out
-        w = (f - a) / (b - a)
-        out.update({kk: (1 - w) * pl[kk][a] + w * pl[kk][b] for kk in keys})
-        return out
-
-
 def team_of_hitter(lus, t, hitter):
-    """The hitter and partner from the line-up at t ([hitter] alone without line-ups)."""
-    if not lus:
-        return [hitter]
+    """The hitter and partner from the line-up at t (lus: config.lineups, never empty); [hitter]
+    alone when the hitter is in neither team."""
     return list(next((ps for ps in C.lineup_at(lus, t)["teams"].values() if hitter in ps), [hitter]))
 
 
@@ -151,7 +117,7 @@ def side_sign(side):
     return 1.0 if side == "near" else -1.0
 
 
-def flight_features(f, prev, before_hit_bounces, P: Players, cal, lineup_side_players):
+def flight_features(f, prev, before_hit_bounces, P: PlayerTracks, cal, lineup_side_players):
     """Features of the hit that starts flight f. prev: the flight that ends at this hit (or None)."""
     t = float(f["t0"])
     s = side_sign(f["side"])
@@ -235,7 +201,7 @@ def flight_features(f, prev, before_hit_bounces, P: Players, cal, lineup_side_pl
     # --- the hitter: of the two players on the hitter's half, the one nearest the contact
     cands = []
     for pid in lineup_side_players:
-        st = P.at(pid, t, CFG["player_tol_s"])
+        st = P.interpolated(pid, t, CFG["player_tol_s"])
         if st is None or st["y"] * s > 0.5:            # the wrong half
             continue
         dxy = math.hypot(st["x"] - p_c[0], st["y"] - p_c[1])
@@ -251,7 +217,7 @@ def flight_features(f, prev, before_hit_bounces, P: Players, cal, lineup_side_pl
         hitter, st = cands[0][1], cands[0][2]
     else:
         hitter = f.get("hitter")
-        st = next((c[2] for c in cands if c[1] == hitter), None) or P.at(hitter, t, CFG["player_tol_s"])
+        st = next((c[2] for c in cands if c[1] == hitter), None) or P.interpolated(hitter, t, CFG["player_tol_s"])
     feat["hitter_astra"] = f.get("hitter")
     feat["hitter"] = hitter
     if len(cands) >= 2:
@@ -408,8 +374,8 @@ def handedness(rows):
 # ============================================================================ run
 def build(match):
     ball, pdoc, cal = load(match)
-    P = Players(pdoc)
-    lus = C.lineups(match) or pdoc.get("lineups") or []
+    P = PlayerTracks(pdoc)
+    lus = C.lineups(match)
     by_rally = defaultdict(list)
     for f in ball["flights"]:
         by_rally[f["rally_id"]].append(f)
@@ -422,9 +388,9 @@ def build(match):
         fl.sort(key=lambda f: f["index"])
         for j, f in enumerate(fl):
             prev = fl[j - 1] if j > 0 and fl[j - 1]["index"] == f["index"] - 1 and not fl[j - 1].get("terminal") else None
-            lu = C.lineup_at(lus, f["t0"]) if lus else None
+            lu = C.lineup_at(lus, f["t0"])
             pids = list(P.p)
-            if lu and f.get("hitter"):
+            if f.get("hitter"):
                 team = next((tm for tm, ps in lu["teams"].items() if f["hitter"] in ps), None)
                 pids = lu["teams"][team] if team else pids
             feat = flight_features(f, prev, early, P, cal, pids)
@@ -566,7 +532,7 @@ def cmd_sheet(a):
     doc = json.loads((C.work_dir(a.match) / "shots.json").read_text())
     by_id = {s["id"]: s for s in doc["shots"]}
     _, pdoc, _ = load(a.match)
-    P = Players(pdoc)
+    P = PlayerTracks(pdoc)
     lus = C.lineups(a.match)
     video = str(C.video(a.match))
     outd = C.work_dir(a.match) / "shots_check"
@@ -584,7 +550,7 @@ def cmd_sheet(a):
         team = team_of_hitter(lus, t, f.get("hitter"))
         rows = []
         for pid in team:                       # one row per teammate, the chosen hitter first
-            st = P.at(pid, t, 0.6)
+            st = P.interpolated(pid, t, 0.6)
             if not st or not st["bw"]:
                 continue
             cx, cy = st["bx"] + st["bw"] / 2, st["by"] + st["bh"] / 2
@@ -634,7 +600,7 @@ def _pose_rally(args):
     out_p = pose_dir(match) / f"{rid}.json"
     model = YOLO(str(POSE_OV), task="pose")
     _, pdoc, _ = load(match)
-    P = Players(pdoc)
+    P = PlayerTracks(pdoc)
     video = str(C.video(match))
     W, H, FPS = video_geometry(match)
     res = {}
@@ -650,7 +616,7 @@ def _pose_rally(args):
         for pid in team:
             seq = []
             for o in POSE_OFFS:
-                st = P.at(pid, t + o, 0.4)
+                st = P.interpolated(pid, t + o, 0.4)
                 if not st or not st["bw"]:
                     continue
                 k = min(max(int(round((t + o - t0) * FPS)), 0), len(frames) - 1)
@@ -730,7 +696,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     a.match = a.match or C.default_match()
     {"run": cmd_run, "eval": cmd_eval, "sheet": cmd_sheet, "pose": cmd_pose}[a.cmd](a)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

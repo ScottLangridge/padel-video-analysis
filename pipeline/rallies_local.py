@@ -39,6 +39,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import config as C  # noqa: E402
+from player_tracks import PlayerTracks  # noqa: E402
 
 SCHEMA = "padel-rallies-local/1"
 MODEL_FILE = ROOT / "pipeline" / "rallies_local_model.json"
@@ -54,11 +55,11 @@ ACTIVITY_COLS = ("motion", "motion_near", "motion_far", "onsets", "onset_peak", 
 def player_features(pj: dict, n_sec: int) -> pd.DataFrame:
     rate, n = pj["rate_hz"], pj["n"]
     t0 = float(pj.get("t0") or 0.0)
+    tracks = PlayerTracks(pj)
     X, Y = [], []
-    for p in sorted(pj["players"]):
-        d = pj["players"][p]
-        X.append(pd.Series([np.nan if v is None else v for v in d["x"]], dtype=float).interpolate(limit=INTERP_MAX).to_numpy())
-        Y.append(pd.Series([np.nan if v is None else v for v in d["y"]], dtype=float).interpolate(limit=INTERP_MAX).to_numpy())
+    for p in tracks.ids():
+        X.append(pd.Series(tracks.column(p, "x"), dtype=float).interpolate(limit=INTERP_MAX).to_numpy())
+        Y.append(pd.Series(tracks.column(p, "y"), dtype=float).interpolate(limit=INTERP_MAX).to_numpy())
     X, Y = np.array(X), np.array(Y)
     out = {}
     with np.errstate(all="ignore"), _quiet():
@@ -212,7 +213,8 @@ def train(match: str, c_reg: float = 0.3) -> dict:
     return model
 
 
-def run(match: str) -> dict:
+def compute(match: str) -> dict:
+    """The rallies_local document (padel-rallies-local/1) for a match, without writing it."""
     model = json.loads(MODEL_FILE.read_text())
     p = score(match, model)
     t_min = C.warmup_end_s(match) or 0.0      # config warmup_end_s, else the Astra overview's
@@ -223,19 +225,31 @@ def run(match: str) -> dict:
     rallies = [{"id": f"L{i:03d}", "start_s": float(a), "end_s": float(b),
                 "p_mean": round(float(p[a:b].mean()), 3), "p_max": round(float(p[a:b].max()), 3)}
                for i, (a, b) in enumerate(wins, start=1)]
-    doc = {"schema": SCHEMA, "match": match,
-           "source": "pipeline/rallies_local.py: logistic in-play score per second (players.json + activity.csv), hysteresis",
-           "model": {"file": str(MODEL_FILE.relative_to(ROOT)), "trained_on": model["trained_on"]["match"],
-                     "cv_5_time_blocks": model.get("cv_5_time_blocks")},
-           "params": {"p_hi": P_HI, "p_lo": P_LO, "min_s": MIN_S, "merge_gap_s": MERGE_GAP_S,
-                      "warmup_end_s": t_min or None},
-           "time_basis": "source seconds; windows on the 1 s grid",
-           "rallies": rallies, "p": [round(float(x), 2) for x in p]}
+    return {"schema": SCHEMA, "match": match,
+            "source": "pipeline/rallies_local.py: logistic in-play score per second (players.json + activity.csv), hysteresis",
+            "model": {"file": str(MODEL_FILE.relative_to(ROOT)), "trained_on": model["trained_on"]["match"],
+                      "cv_5_time_blocks": model.get("cv_5_time_blocks")},
+            "params": {"p_hi": P_HI, "p_lo": P_LO, "min_s": MIN_S, "merge_gap_s": MERGE_GAP_S,
+                       "warmup_end_s": t_min or None},
+            "time_basis": "source seconds; windows on the 1 s grid",
+            "rallies": rallies, "p": [round(float(x), 2) for x in p]}
+
+
+def write(match: str, doc: dict) -> Path:
+    """work/<m>/rallies_local.json (the stage output)."""
     out = C.work_dir(match) / "rallies_local.json"
     out.parent.mkdir(parents=True, exist_ok=True)
     out.write_text(json.dumps(doc, separators=(",", ":")) + "\n")
+    rallies = doc["rallies"]
     print(f"rallies_local: {len(rallies)} windows, {sum(r['end_s'] - r['start_s'] for r in rallies):.0f} s in play "
           f"-> {out.relative_to(ROOT)}")
+    return out
+
+
+def run(match: str) -> dict:
+    """compute + write (the stage)."""
+    doc = compute(match)
+    write(match, doc)
     return doc
 
 
@@ -248,7 +262,7 @@ def main(argv=None) -> int:
     if a.cmd == "train":
         train(m)
     elif a.cmd == "eval":
-        doc = run(m)
+        doc = run(m)      # NB: also rewrites work/<m>/rallies_local.json (kept as before)
         n = len(doc["p"])
         lo, hi = play_range(m, n)
         pred = [(r["start_s"], r["end_s"]) for r in doc["rallies"] if lo <= r["start_s"] < hi]
