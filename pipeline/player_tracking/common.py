@@ -43,18 +43,18 @@ PLAYER_HEIGHT = 1.75          # metres; used to place feet of boxes truncated by
 class Ctx:
     def __init__(self, match: str):
         self.match = match
-        self.work = ROOT / "work" / match
+        self.work = C.work_dir(match)
         self.dir = self.work / "players"
         self.det_dir = self.dir / "det"
         self.app_dir = self.dir / "app"
         self.check_dir = self.dir / "check"
         for d in (self.dir, self.det_dir, self.app_dir, self.check_dir):
             d.mkdir(parents=True, exist_ok=True)
-        self.cal_path = ROOT / "data" / match / "calibration.json"
+        self.cal_path = C.artefact(match, "calibration")
         self.cal = json.loads(self.cal_path.read_text())
         self.video = C.video(match) or ROOT / self.cal["ext"]["provenance"]["video"]
         self.size = tuple(self.cal["image_size"])
-        self.out = self.work / "players.json"
+        self.out = C.artefact(match, "players")
         det_cfg = C.load(match).get("detect") or {}
         derived = derive_tiles(self.cal)
         self.tiles = [tuple(t) for t in det_cfg["tiles"]] if det_cfg.get("tiles") else derived["tiles"]

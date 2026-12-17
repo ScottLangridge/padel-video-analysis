@@ -38,6 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import calibrate as CAL  # noqa: E402
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 
 BG_FRAMES = 15
 N_STILLS = 4
@@ -119,7 +120,7 @@ def make_stills(match: str) -> dict:
     doc = {"image_size": [int(bg.shape[1]), int(bg.shape[0])], "background": rel(out / "background.jpg"),
            "background_frames": len(frames), "stills": stills, "video": rel(video),
            "made": dt.datetime.now().isoformat(timespec="seconds")}
-    (out / "stills.json").write_text(json.dumps(doc, indent=1) + "\n")
+    jsonio.write_json(out / "stills.json", doc, newline=True)
     print(f"stills: {doc['background']} + {len(stills)} stills ({doc['image_size'][0]}x{doc['image_size'][1]})")
     return doc
 
@@ -135,14 +136,14 @@ def background(match: str) -> np.ndarray:
 def candidates(match: str) -> list[str]:
     out = []
     for d in (ROOT / "data").iterdir():
-        if d.name != match and (d / "calibration_guides.json").exists() and (d / "calibration.json").exists():
-            out.append(((d / "calibration.json").stat().st_mtime, d.name))
+        if d.name != match and C.artefact(d.name, "calibration_guides").exists() and C.artefact(d.name, "calibration").exists():
+            out.append((C.artefact(d.name, "calibration").stat().st_mtime, d.name))
     return [m for _, m in sorted(out, reverse=True)]
 
 
 def try_reuse(match: str, other: str, bg: np.ndarray) -> dict:
-    guides = json.loads((ROOT / "data" / other / "calibration_guides.json").read_text())
-    cal = json.loads((ROOT / "data" / other / "calibration.json").read_text())
+    guides = json.loads(C.artefact(other, "calibration_guides").read_text())
+    cal = json.loads(C.artefact(other, "calibration").read_text())
     res = {"from": other, "ok": False}
     if list(guides["image_size"]) != [bg.shape[1], bg.shape[0]]:
         res["why"] = f"image size {guides['image_size']} != {[bg.shape[1], bg.shape[0]]}"
@@ -185,7 +186,7 @@ def reuse(match: str, only: str | None = None) -> dict:
         tried.append(r)
         print(f"reuse {other}: {'OK' if r['ok'] else 'no'} ({r['why']})")
         if r["ok"]:
-            g = json.loads((ROOT / "data" / other / "calibration_guides.json").read_text())
+            g = json.loads(C.artefact(other, "calibration_guides").read_text())
             g["video"] = rel(video_of(match))
             g["check_times"] = check_times(float(C.load(match)["video"]["source"]["duration"]))
             g["_doc"] = (f"Guides reused from {other} by pipeline/calib_setup.py reuse "
@@ -196,16 +197,16 @@ def reuse(match: str, only: str | None = None) -> dict:
     report = {"match": match, "ok": any(r["ok"] for r in tried), "tried": tried,
               "made": dt.datetime.now().isoformat(timespec="seconds")}
     calib_dir(match).mkdir(parents=True, exist_ok=True)
-    (calib_dir(match) / "reuse.json").write_text(json.dumps(report, indent=1) + "\n")
+    jsonio.write_json(calib_dir(match) / "reuse.json", report, newline=True)
     if not tried:
         print("reuse: no earlier match with a calibration")
     return report
 
 
 def write_guides(match: str, g: dict) -> Path:
-    p = C.data_dir(match) / "calibration_guides.json"
+    p = C.artefact(match, "calibration_guides")
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(g, indent=2) + "\n")
+    jsonio.write_json(p, g, indent=2, newline=True)
     print(f"wrote {rel(p)} ({len(g['lines'])} lines, {len(g['landmarks'])} landmarks)")
     return p
 
@@ -219,7 +220,7 @@ def general_position(court: np.ndarray) -> bool:
 
 
 def guides_from_points(match: str) -> dict:
-    pp = C.data_dir(match) / "calibration_points.json"
+    pp = C.artefact(match, "calibration_points")
     if not pp.exists():
         raise SystemExit(f"no {rel(pp)}: click the landmarks in web/calibrate.html?match={match} first")
     doc = json.loads(pp.read_text())
@@ -283,10 +284,10 @@ def guides_from_points(match: str) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["stills", "reuse", "guides"])
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     ap.add_argument("--from", dest="src", help="reuse: only try this match")
     a = ap.parse_args(argv)
-    m = a.match or C.default_match()
+    m = C.match_arg(a)
     if a.cmd == "stills":
         make_stills(m)
     elif a.cmd == "reuse":

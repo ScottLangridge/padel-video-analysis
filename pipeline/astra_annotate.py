@@ -207,7 +207,7 @@ def plan(m: Match) -> list[dict]:
            "prompt_version": CURRENT,
            "prompts": {v: dict(zip(("template", "schema", "players"), f)) for v, f in PROMPTS.items()},
            "total_s": round(sum(c["dur_s"] for c in chunks), 1), "chunks": chunks}
-    jsonio.write_json(m.data / "chunks.json", doc)
+    jsonio.write_json(C.artefact(m.id, "chunks"), doc)
     return chunks
 
 
@@ -366,14 +366,14 @@ class ChunkJob(J.AstraJob):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["overview", "plan", "run", "status", "todo"])
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     ap.add_argument("--only", help="comma-separated chunk ids")
     ap.add_argument("--version", default=CURRENT, choices=list(PROMPTS))
     ap.add_argument("--dry-run", action="store_true", help="overview: print the calls, spend nothing")
     ap.add_argument("--upgrade", action="store_true",
                     help="also re-ask chunks whose only usable answer is an older prompt version")
     a = ap.parse_args()
-    m = Match(a.match or C.default_match())
+    m = Match(C.match_arg(a))
     if a.cmd == "overview":
         m.answers.mkdir(parents=True, exist_ok=True)
         return run_overview(m, a.dry_run)
@@ -383,7 +383,7 @@ def main() -> int:
         for c in cs:
             print(c, best_version(m, c) or "todo")
         return 0
-    doc = json.loads((m.data / "chunks.json").read_text())
+    doc = json.loads(C.artefact(m.id, "chunks").read_text())
     chunks = [c for c in doc["chunks"] if not a.only or c["id"] in a.only.split(",")]
     if a.cmd == "status":
         for c in chunks:

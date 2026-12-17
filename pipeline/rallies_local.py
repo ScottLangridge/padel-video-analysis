@@ -39,6 +39,7 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 from player_tracks import PlayerTracks  # noqa: E402
 
 SCHEMA = "padel-rallies-local/1"
@@ -154,7 +155,7 @@ def segment(p: np.ndarray, t_min: float = 0.0) -> list[tuple[int, int]]:
 
 
 def known_rallies(match: str) -> list[tuple[float, float]]:
-    m = json.loads((C.data_dir(match) / "match.json").read_text())
+    m = json.loads(C.artefact(match, "match").read_text())
     return [(r["start_t"], r["end_t"]) for r in m["rallies"]]
 
 
@@ -208,7 +209,7 @@ def train(match: str, c_reg: float = 0.3) -> dict:
              "trained_on": {"match": match, "seconds": [a, b], "labels": "data/<m>/match.json rallies (fused)",
                             "regularisation_C": c_reg},
              "cv_5_time_blocks": cv}
-    MODEL_FILE.write_text(json.dumps(model, indent=1) + "\n")
+    jsonio.write_json(MODEL_FILE, model, newline=True)
     print(json.dumps(cv))
     return model
 
@@ -237,9 +238,9 @@ def compute(match: str) -> dict:
 
 def write(match: str, doc: dict) -> Path:
     """work/<m>/rallies_local.json (the stage output)."""
-    out = C.work_dir(match) / "rallies_local.json"
+    out = C.artefact(match, "rallies_local")
     out.parent.mkdir(parents=True, exist_ok=True)
-    out.write_text(json.dumps(doc, separators=(",", ":")) + "\n")
+    jsonio.write_json(out, doc, indent=None, separators=(",", ":"), newline=True)
     rallies = doc["rallies"]
     print(f"rallies_local: {len(rallies)} windows, {sum(r['end_s'] - r['start_s'] for r in rallies):.0f} s in play "
           f"-> {out.relative_to(ROOT)}")
@@ -256,9 +257,9 @@ def run(match: str) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", nargs="?", default="run", choices=["run", "train", "eval"])
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     a = ap.parse_args(argv)
-    m = a.match or C.default_match()
+    m = C.match_arg(a)
     if a.cmd == "train":
         train(m)
     elif a.cmd == "eval":

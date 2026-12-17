@@ -12,6 +12,7 @@ import os
 import numpy as np
 
 import ball_image
+import jsonio
 import ball_sync
 from ball_cache import BallCache, load_calibration
 from ball_camera import Camera
@@ -342,6 +343,5 @@ def export(match: str, rate_hz: float = 25.0) -> str:
     doc = {"schema": "padel-ball/2", "match_id": match, "version": VERSION, "group": group, "events": events,
            "flights": flights, "rallies": sorted(rallies, key=lambda r: r.get("t0", 0)),
            "windows": [{"t0": r["t0"], "t1": r["t1"]} for r in good]}
-    with open(cache.out, "w") as fh:
-        json.dump(doc, fh, separators=(",", ":"))
+    jsonio.write_json(cache.out, doc, indent=None, separators=(",", ":"))
     return cache.out
