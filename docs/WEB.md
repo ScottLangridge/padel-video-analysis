@@ -6,7 +6,10 @@ with overlays, a court minimap, a rally ribbon and analysis views.
 
 ```
 node src/server.js            # http://localhost:3000   (PORT, HOST env vars optional)
+HOST=0.0.0.0 node src/server.js   # opt in to the LAN: anyone on the network can read data/ and work/
 ```
+
+The server binds to `127.0.0.1` by default.
 
 URL parameters: `?match=<id>` (default: first entry of `/api/matches`, real matches before
 synthetic), `?view=<id>` (open a tab), `?video=<url>` (play a different file; a dev aid).
@@ -19,10 +22,21 @@ synthetic), `?view=<id>` (open a tab), `?video=<url>` (play a different file; a 
 | `GET /data/**` | `data/` (match.json, tracks.json, overrides.json) |
 | `GET /work/**` | `work/` (proxy videos), read-only |
 | `GET /api/matches` | `[{id, title, recorded_at, rallies, synthetic}]` for each `data/<id>/match.json` |
-| `PUT /data/<id>/overrides.json` | save user corrections; loopback clients only, JSON object, 4 MB max |
+| `PUT /data/<id>/overrides.json` | replace user corrections; optional `If-Match: <ETag>` (412 if the file changed) |
+| `PATCH /data/<id>/overrides.json` | merge a patch into them on the server (RFC 7386, nulls kept as delete instructions) |
 
-All static routes support `HEAD` and `Range` (206/416), which `<video>` needs to seek. Paths are
-resolved inside their mount and symlinks escaping the repo are refused.
+All static routes support `HEAD`, `Range` (206/416; a multi-range request gets the whole file
+with 200) and `If-Modified-Since` (304), which `<video>` needs to seek. `overrides.json` also gets
+a content `ETag`. Paths are resolved inside their mount and symlinks escaping the repo are refused.
+`/api/matches` lists only folders that contain a readable `match.json`: real matches first
+(newest first), synthetic last.
+
+Security: a request whose `Host` header is not `localhost`, `127.0.0.1` or `[::1]` (any port)
+gets 403 unless `HOST` opts in to the LAN. This blocks DNS-rebinding pages. Writes (PUT/PATCH)
+also need a loopback client address, a loopback `Host`, an `Origin` (if sent) equal to that host,
+`Content-Type: application/json`, and a JSON object of at most 4 MB. Writes to one match are
+serialised under an in-process lock and use a unique temp file, so PATCHes never lose updates.
+Tests: `node tests/server/run.mjs`.
 
 ## Architecture
 

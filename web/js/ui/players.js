@@ -2,10 +2,10 @@
 //
 // A rename updates the loaded match in place, emits state "players" (labels everywhere
 // redraw), saves to the localStorage override layer, and also tries to write
-// data/<id>/overrides.json through the server (PUT, localhost only).
+// data/<id>/overrides.json through the server (PATCH merge, localhost only).
 
 import { h } from "./dom.js";
-import { saveLocalOverride, mergePatch } from "../model.js";
+import { saveLocalOverride } from "../model.js";
 import { DATA_BASE as DATA_BASE_URL } from "../config.js";
 import { toast } from "./toast.js";
 
@@ -51,10 +51,9 @@ export async function rename(match, state, p, name) {
   saveLocalOverride(match.id, patch);
   state.emit("players");
   try {
+    // PATCH merges on the server under a lock, so concurrent edits (or a hand edit) are not lost.
     const url = `${DATA_BASE_URL}/${match.id}/overrides.json`;
-    const cur = await fetch(url).then((r) => (r.ok ? r.json() : {})).catch(() => ({}));
-    const next = mergePatch(cur, patch, { keepNulls: true });
-    const res = await fetch(url, { method: "PUT", headers: { "Content-Type": "application/json" }, body: JSON.stringify(next) });
+    const res = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(patch) });
     if (!res.ok) throw new Error(`HTTP ${res.status}`);
     toast(`Renamed to ${name}`);
   } catch {
