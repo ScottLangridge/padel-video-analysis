@@ -7,7 +7,7 @@
 //
 // Camera: drag to orbit, shift-drag (or right-drag) to pan, wheel to zoom, double-click to reset
 // to the preset. Keys while this tab is open: Space/K play-pause, N/P next/previous rally,
-// ←/→ ±2 s, , / . ±1 frame, 1-4 camera presets, ↑/↓ speed.
+// ←/→ ±2 s, , / . ±1 frame, 1-4 camera presets, ↑/↓ speed, S slow motion (0.25×).
 
 import { h, clear, empty, chips, listen, fmtTime, playerName } from "./common.js";
 import { makeCamera, viewFromCalibration, clampPitch } from "./camera3d.js";
@@ -16,7 +16,7 @@ import { CONFIDENT, isConfident } from "../ballpath.js";
 import { rodrigues } from "../geometry.js";
 import { isTyping } from "../ui/dom.js";
 import { helpOpen } from "../ui/help.js";
-import { SPEEDS } from "../viewer/controls.js";
+import { SPEEDS, stepSpeed, toggleSlowMo } from "../viewer/controls.js";
 
 const DEG = Math.PI / 180;
 /** Camera presets. "camera" (the video's own viewpoint) needs a calibrated 3D camera. */
@@ -296,16 +296,12 @@ export default function replayView() {
       const p = ctx.player;
       const t = p?.currentTime?.() ?? 0;
       const preset = PRESETS.find((x) => x.key === e.key && (x.id !== "camera" || camView));
-      const speed = (dir) => {
-        const i = SPEEDS.indexOf(ctx.state?.get?.("rate"));
-        ctx.state?.set?.("rate", SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (i < 0 ? 2 : i) + dir))]);
-      };
       const actions = {
         " ": () => p?.toggle?.(), k: () => p?.toggle?.(),
         n: () => step(1), p: () => step(-1),
         ArrowLeft: () => seek(t - 2), ArrowRight: () => seek(t + 2),
         ",": () => { p?.pause?.(); seek(t - 0.04); }, ".": () => { p?.pause?.(); seek(t + 0.04); },
-        ArrowUp: () => speed(1), ArrowDown: () => speed(-1),
+        ...(ctx.state ? { ArrowUp: () => stepSpeed(ctx.state, 1), ArrowDown: () => stepSpeed(ctx.state, -1), s: () => toggleSlowMo(ctx.state) } : {}),
       };
       const fn = actions[k] ?? (preset ? () => { setPreset(preset.id); rebuildPresetChips(); } : null);
       if (!fn) return;

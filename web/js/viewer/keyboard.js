@@ -1,7 +1,7 @@
 // Global keyboard shortcuts (the list shown by "?" lives in ui/help.js).
 import { isTyping } from "../ui/dom.js";
 import { toggleHelp, helpOpen } from "../ui/help.js";
-import { SPEEDS, toggleFullscreen } from "./controls.js";
+import { stepSpeed, toggleSlowMo, toggleFullscreen } from "./controls.js";
 import { LAYERS } from "./overlay.js";
 import { setResult } from "../ui/results.js";
 
@@ -14,16 +14,13 @@ export function bindKeys({ player, state, viewer, isViewerActive }) {
     if (!isViewerActive()) return;
 
     const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
-    const speed = (dir) => {
-      const i = SPEEDS.indexOf(state.get("rate"));
-      state.set("rate", SPEEDS[Math.max(0, Math.min(SPEEDS.length - 1, (i < 0 ? 2 : i) + dir))]);
-    };
     const actions = {
       " ": () => player.toggle(), k: () => player.toggle(),
       ArrowLeft: () => player.seek(player.t - 5), ArrowRight: () => player.seek(player.t + 5),
       j: () => player.seek(player.t - 10), l: () => player.seek(player.t + 10),
       ",": () => player.clock.step(-1), ".": () => player.clock.step(1),
-      ArrowUp: () => speed(1), ArrowDown: () => speed(-1),
+      ArrowUp: () => stepSpeed(state, 1), ArrowDown: () => stepSpeed(state, -1),
+      s: () => toggleSlowMo(state),
       n: () => player.nextRally(), p: () => player.prevRally(),
       c: () => state.set("condensed", !state.get("condensed")),
       m: () => state.set("muted", !state.get("muted")),

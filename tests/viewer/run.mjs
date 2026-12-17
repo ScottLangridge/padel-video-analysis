@@ -215,5 +215,17 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
   check(new Set(three).size === 3 && Math.min(...three) === 50 - 40, `stackLabels stacks three overlapping labels (${three})`);
 }
 
+// Speed steps and slow motion (S): 0.25× and back to the rate it replaced.
+{
+  const { stepSpeed, toggleSlowMo, SLOW_MO } = await import("../../web/js/viewer/controls.js");
+  const d = { rate: 1.5 }, st = { get: (k) => d[k], set: (k, v) => { d[k] = v; } };
+  toggleSlowMo(st); const slow = d.rate; toggleSlowMo(st);
+  check(slow === SLOW_MO && SLOW_MO === 0.25 && d.rate === 1.5, `slow motion toggles 1.5 -> ${slow} -> ${d.rate}`);
+  d.rate = 0.5; stepSpeed(st, -1); const low = d.rate; stepSpeed(st, -1);
+  check(low === 0.25 && d.rate === 0.25, "↓ reaches 0.25× and stops there");
+  d.rate = 3; stepSpeed(st, 1);
+  check(d.rate === 1.25, `an unlisted rate steps from 1× (${d.rate})`);
+}
+
 console.log(`${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

@@ -208,7 +208,7 @@ drawn on a canvas with a hand-rolled perspective camera (`camera3d.js`; no 3D li
   baseline, the default), Side and Top-down, with a short tween between them. Drag to orbit,
   shift-drag or right-drag to pan, wheel to zoom, double-click to go back to the preset.
 * **Keys** (only while the tab is open; the Viewer's shortcuts are off then): Space / K play-pause,
-  N / P next / previous rally, ← / → ±2 s, , / . ±1 frame (pauses), ↑ / ↓ speed, 1–4 presets.
+  N / P next / previous rally, ← / → ±2 s, , / . ±1 frame (pauses), ↑ / ↓ speed, S slow motion, 1–4 presets.
 
 **Shot Explorer** (`?view=explorer`) filters the shots and draws every matching ball flight on a
 top-down court.
@@ -283,7 +283,8 @@ layer gets a checkbox in the Overlay panel automatically, and `key` (if any) tog
 | ← / → | back / forward 5 s |
 | J / L | back / forward 10 s |
 | , / . | previous / next frame (pauses) |
-| ↑ / ↓ | faster / slower (0.5×, 0.75×, 1×, 1.25×, 1.5×, 2×) |
+| ↑ / ↓ | faster / slower (0.25×, 0.5×, 0.75×, 1×, 1.25×, 1.5×, 2×) |
+| S | slow motion on / off (0.25×, then back to the previous speed; also in Rally replay) |
 | N / P | next / previous rally (in the current playlist) |
 | A / B | set (or confirm) the winner of the rally on screen: the pair called A / B in that rally |
 | C | condensed / full video |
