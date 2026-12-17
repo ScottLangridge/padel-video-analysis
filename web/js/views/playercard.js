@@ -4,6 +4,7 @@
 // errors were hit from (error map). Printable: the print stylesheet keeps only the card.
 import { run } from "../analyses/index.js";
 import { report as insightReport } from "../insights/engine.js";
+import { describePlayer } from "../insights/descriptive.js";
 import { ZONES } from "../config.js";
 import {
   h, s, clear, court, P, chips, empty, tip, play, playable, playerName, playerColour, playerIds,
@@ -80,6 +81,23 @@ export default function playerCardView() {
         b.addEventListener("click", () => play(ctx, f.clips, f.headline.slice(0, 80)));
         return h("li", b, h("span", f.headline, f.lowConfidence || f.dataNote ? h("span.pv-ins-warn", { title: f.dataNote ?? "Low-confidence data" }, " ⚠") : null));
       })) : h("p.pv-note", "Nothing stands out clearly enough in this match."));
+  }
+
+  /** Descriptive profile (insights/descriptive.js): rates against the match average, with N. Not tested. */
+  function descriptiveList(ctx, pid, cmp) {
+    const { match } = ctx;
+    const items = describePlayer(cmp, pid);
+    if (!items.length) return null;
+    return h("div.pv-pc-list.descr", h("div.pv-pc-list-title", "Descriptive: furthest from the match average"),
+      h("ul", items.map((d) => {
+        const n = d.clips.length;
+        const b = h("button.pv-ins-play", { type: "button", disabled: !n || null, title: n ? `Play ${n} clip${n === 1 ? "" : "s"}` : "No clips" }, "▶");
+        b.addEventListener("click", () => play(ctx, d.clips, `${playerName(match, pid)}: ${d.label}`));
+        const side = d.diff > 0 ? "above" : d.diff < 0 ? "below" : "at";
+        return h("li", b, h("span", `${d.label}: ${fmtNum(d.v, "pct")} (${d.num}/${d.den}), ${side} the match average of ${fmtNum(d.avg, "pct")}`,
+          h("span.pv-muted", ` · ${d.better === "high" ? "higher" : "lower"} is better`)));
+      })),
+      h("p.pv-note", "Descriptive, not tested: these differences did not pass the Insights tests and may be chance. Shown so the card still says where this player's rates sit (at least 15 in the sample)."));
   }
 
   function heatThumb(ctx, pid) {
@@ -195,7 +213,9 @@ export default function playerCardView() {
         h("section.pv-pc-block",
           h("h3.pv-h3", "Strengths and things to work on"),
           report ? [findingList(ctx, "Strengths", "good", mine.strengths), findingList(ctx, "Work on", "bad", mine.weaknesses),
-            mine.partner?.length ? findingList(ctx, "With your partner", "pair", mine.partner) : null]
+            mine.partner?.length ? findingList(ctx, "With your partner", "pair", mine.partner) : null,
+            // Nothing personal passed the tests: show where their rates sit, labelled descriptive.
+            !mine.strengths.length && !mine.weaknesses.length && !cmp.error ? descriptiveList(ctx, pid, cmp) : null]
             : empty("Insights unavailable."),
           h("p.pv-note", "From the Insights tab: only findings that pass its tests and false-discovery control. ⚠ = rests on low-confidence data."))),
       h("div.pv-pc-thumbs",

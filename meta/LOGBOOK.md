@@ -271,3 +271,9 @@
   54 % → 47 %. v3 kept. The R029 QA items: the out-of-court lob is fixed, the post-bounce climb is
   flagged, and the vertical fill has 0 inliers (conf 0).
 - `find_video` reads match_config.json (config.py) and fails when the video is missing.
+- Review-queue fields in the analyses: `rally.error_type` replaces the forced / unforced estimate
+  where given (outcomes `errorsChecked`, error-map `errorType`); a hand-set `last_hitter` moves
+  the error / winner to that player (`util.js pointEnder`, also chains), with a rally clip when
+  their shot is not in the data. Verified rallies have confidence 1 (confidence.js). Player card:
+  when no personal finding survives (P1, P3 on court7), a labelled descriptive list of the rates
+  furthest from the match average (n >= 15). Tests in tests/analyses/points.mjs.

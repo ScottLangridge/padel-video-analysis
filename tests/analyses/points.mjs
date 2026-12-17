@@ -12,6 +12,8 @@ import { endingShot, rallies, shots } from "../../web/js/analyses/util.js";
 import { teamColumns } from "../../web/js/analyses/lineups.js";
 import { generate } from "../../web/js/insights/engine.js";
 import { matchSummary } from "../../web/js/insights/summary.js";
+import { describePlayer } from "../../web/js/insights/descriptive.js";
+import { winnerConfidence as confWinner } from "../../web/js/confidence.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const load = (id) => {
@@ -92,6 +94,61 @@ console.log("synthetic: one rally adjudicated not a point, one lone serve fault"
   const O = run(M, "outcomes"), S = run(M, "serves");
   check(!Object.values(O.players).some((p) => p.errors.clips.some((c) => c.rally_id === r.id)), "lone serve fault: not a rally error");
   check(S.players[r.server].faults.clips.some((c) => c.rally_id === r.id), "lone serve fault: a serve fault");
+}
+
+// ---------------------------------------------------------------------------
+console.log("Review-queue fields: error_type and a hand-set last_hitter");
+{
+  const syn = load("synthetic");
+  const raw = structuredClone(syn.raw);
+  const M0 = buildModel(structuredClone(raw));
+  const ERR = ["error", "out_left", "out_right", "out_back", "net"];
+  // An error point whose last two rally shots are by players of different teams.
+  const pick = M0.rallies.find((r) => isPoint(r) && ERR.includes(r.end_reason) && r.shots?.length >= 3 &&
+    r.shots.at(-1).type !== "serve" && r.shots.at(-2).type !== "serve" && r.shots.at(-1).team !== r.shots.at(-2).team);
+  check(!!pick, "fixture: an error point with two rally shots by different teams");
+  const derived = pick.last_hitter, other = pick.shots.at(-2).player;
+  const O0 = run(M0, "outcomes");
+  const proxyUnforced = O0.players[derived].unforced.clips.some((c) => c.rally_id === pick.id);
+  const rr = raw.rallies.find((r) => r.id === pick.id);
+  rr.last_hitter = other; rr.prov = { ...(rr.prov ?? {}), last_hitter: { source: "manual" } };
+  rr.error_type = proxyUnforced ? "forced" : "unforced";   // the opposite of the estimate
+  rr.verified = true;
+  // A second error point, only re-typed (hitter from the data).
+  const pick2 = M0.rallies.find((r) => r !== pick && isPoint(r) && ERR.includes(r.end_reason) && r.shots?.at(-1)?.type !== "serve" && r.last_hitter);
+  const raw2 = raw.rallies.find((r) => r.id === pick2.id);
+  const proxy2 = O0.players[pick2.last_hitter].unforced.clips.some((c) => c.rally_id === pick2.id);
+  raw2.error_type = proxy2 ? "forced" : "unforced";
+  const M = buildModel({ ...raw, tracks: syn.tracks });
+  const r = M.index.rallies.get(pick.id);
+  check(r.last_hitter === other, "model keeps the hand-set last hitter");
+  check(endingShot(r)?.player === other, "endingShot: the hand-set last hitter's own last shot");
+  const O = run(M, "outcomes");
+  const has = (st, id) => st.clips.some((c) => c.rally_id === id);
+  check(has(O.players[other].errors, pick.id) && !has(O.players[derived].errors, pick.id), "outcomes: the error moves to the hand-set last hitter");
+  check(has(O.players[other][rr.error_type], pick.id) && !has(O.players[other][rr.error_type === "forced" ? "unforced" : "forced"], pick.id), `outcomes: error_type "${rr.error_type}" wins over the estimate`);
+  check(has(O.players[pick2.last_hitter][raw2.error_type], pick2.id) && !has(O.players[pick2.last_hitter][raw2.error_type === "forced" ? "unforced" : "forced"], pick2.id), "outcomes: error_type alone re-types the error");
+  check(has(O.players[other].errorsChecked, pick.id) && O.players[pick2.last_hitter].errorsChecked.v >= 1, "outcomes: hand-typed errors counted");
+  const E = run(M, "error-map");
+  const e = E.errors.find((x) => x.rally_id === pick.id);
+  check(e?.player === other && e.errorType === rr.error_type, "error map: hand-set hitter and error type");
+  const C = run(M, "chains");
+  check(Object.values(C.players[derived].types).every((t) => !has(t.error ?? { clips: [] }, pick.id)), "chains: the data's last shot no longer ends the point with an error");
+  check(Object.values(C.players[other].types).some((t) => has(t.error ?? { clips: [] }, pick.id)), "chains: the hand-set last hitter's shot ends it");
+  check(confWinner(r) === 1, "a verified rally counts as confidence 1");
+  // A hand-set last hitter with no shot in the rally: the error is still theirs (rally clip).
+  const raw3 = structuredClone(raw);
+  const r3 = raw3.rallies.find((x) => x.id === pick2.id);
+  const noShot = M.players.map((p) => p.id).find((p) => !pick2.shots.some((x) => x.player === p));
+  if (noShot) {
+    r3.last_hitter = noShot; r3.prov = { ...(r3.prov ?? {}), last_hitter: { source: "manual" } };
+    const O3 = run(buildModel({ ...raw3, tracks: syn.tracks }), "outcomes");
+    check(has(O3.players[noShot].errors, pick2.id), "a hand-set last hitter without a shot still gets the error");
+  }
+  // Player card descriptive list: rates with a direction and n >= minN, against the pooled average.
+  const D = describePlayer(run(M, "comparison"), "P1", { minN: 15, top: 6 });
+  check(D.length > 0 && D.length <= 6 && D.every((d) => d.den >= 15 && d.better && Math.abs(d.diff - (d.v - d.avg)) < 1e-12), "descriptive profile: directed rates, n >= 15");
+  check(D.every((d, i) => !i || Math.abs(D[i - 1].diff) >= Math.abs(d.diff)), "descriptive profile: sorted by distance from the average");
 }
 
 // ---------------------------------------------------------------------------

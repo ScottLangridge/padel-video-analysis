@@ -84,15 +84,36 @@ export function lastShot(r) {
 
 /**
  * The rally shot (never a serve) that ended the point, attributed to `last_hitter`: their
- * last shot. Null when the point ended on a serve (an ace or a fault belongs to the serve
- * stats, not to rally winners and errors) or there are no shots.
+ * last shot. `last_hitter` is the last shot's hitter unless a person set it (model.js keeps a
+ * manual value), so a hand-set last hitter picks their own last shot, never someone else's.
+ * Null when the point ended on a serve (an ace or a fault belongs to the serve stats, not to
+ * rally winners and errors), when there are no shots, or when the last hitter has none.
  */
 export function endingShot(r) {
   const list = r?.shots ?? [];
   let last = null;
-  for (let i = list.length - 1; i >= 0; i--) if (!r.last_hitter || list[i].player === r.last_hitter) { last = list[i]; break; }
-  last ??= list[list.length - 1] ?? null;
+  if (r?.last_hitter) {
+    for (let i = list.length - 1; i >= 0; i--) if (list[i]?.player === r.last_hitter) { last = list[i]; break; }
+  } else last = list[list.length - 1] ?? null;
   return last && last.type !== "serve" ? last : null;
+}
+
+/** A person set the rally's last hitter (Review queue / corrections): it beats the last shot. */
+export const manualLastHitter = (r) => r?.prov?.last_hitter?.source === "manual" && !!r.last_hitter;
+
+/** The error type a person gave the point-ending error ("forced" | "unforced"), else null. */
+export const errorTypeOf = (r) => (r?.error_type === "forced" || r?.error_type === "unforced" ? r.error_type : null);
+
+/**
+ * Who ended the point and with which rally shot: { player, shot, byHand }. Null when nobody
+ * can be named, or the point ended on a serve without a hand-set last hitter (a serve stat).
+ * With a hand-set last hitter whose shot is not in the data, shot is null: count the rally.
+ */
+export function pointEnder(r) {
+  if (!r?.last_hitter) return null;
+  const shot = endingShot(r), byHand = manualLastHitter(r);
+  if (!shot && !byHand) return null;
+  return { player: r.last_hitter, shot, byHand };
 }
 
 /** Clip covering a whole rally. */

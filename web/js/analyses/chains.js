@@ -2,7 +2,7 @@
 // win the point, did this shot end it (winner / error), and what did the opponents' reply
 // do (an error that ended the point, a winner against us, or the ball kept in play)?
 import { settings } from "./settings.js";
-import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, ERROR_END_REASONS, decided } from "./util.js";
+import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, ERROR_END_REASONS, decided, endingShot } from "./util.js";
 import { nextShot, typeConfidence } from "./moments.js";
 
 export const CHAIN_TYPES = ["serve", "forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob", "other", "unknown"];
@@ -11,15 +11,22 @@ export const CHAIN_TYPES = ["serve", "forehand", "backhand", "volley", "smash", 
 export function chainOf(match, x) {
   const r = rallyById(match, x.rally_id);
   const nx = nextShot(match, x);
-  const isLast = !nx;
   const errEnd = ERROR_END_REASONS.includes(r?.end_reason);
-  if (isLast) {
-    if (r?.last_hitter && r.last_hitter !== x.player) return { ended: null, reply: null };
+  // The point-ending rally shot is the last hitter's last shot (a hand-set last hitter wins
+  // over the last shot in the data); shots after it in the data are not part of the ending.
+  const end = r ? endingShot(r) : null;
+  if (end) {
+    if (x === end) return { ended: r.end_reason === "winner" ? "winner" : errEnd ? "error" : null, reply: null };
+    if (nx === end) return { ended: null, reply: r.end_reason === "winner" ? "winner" : errEnd ? "error" : "in" };
+    if (isNum(x.t) && isNum(end.t) && x.t > end.t) return { ended: null, reply: null };
+  }
+  if (!nx) {
+    if (end || (r?.last_hitter && r.last_hitter !== x.player)) return { ended: null, reply: null };
     return { ended: r?.end_reason === "winner" ? "winner" : errEnd || r?.end_reason === "double_fault" ? "error" : null, reply: null };
   }
   if (x.type === "serve" && (x.fault || x.let)) return { ended: null, reply: null, skip: true };
   const nnx = nextShot(match, nx);
-  if (!nnx && r?.last_hitter === nx.player) {
+  if (!end && !nnx && r?.last_hitter === nx.player) {
     return { ended: null, reply: r.end_reason === "winner" ? "winner" : errEnd ? "error" : "in" };
   }
   return { ended: null, reply: "in" };

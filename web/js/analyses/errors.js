@@ -4,7 +4,7 @@
 // rate per zone: errors / rally shots hit from that zone.
 import { settings } from "./settings.js";
 import { zoneOf, laneOf, courtHalf } from "../config.js";
-import { rallies, shots, shotClip, rallyClip, countStat, pctStat, isNum, playerIds, sideIn, toNear, ERROR_END_REASONS, endingShot } from "./util.js";
+import { rallies, shots, shotClip, rallyClip, countStat, pctStat, isNum, playerIds, sideIn, toNear, ERROR_END_REASONS, pointEnder, errorTypeOf } from "./util.js";
 
 export const ERROR_KINDS = [
   { id: "net", label: "into the net" }, { id: "out_back", label: "long (out the back)" },
@@ -21,13 +21,16 @@ export default {
     const list = [];
     for (const r of rallies(match)) {
       if (!ERROR_END_REASONS.includes(r.end_reason) || !r.last_hitter) continue;
-      const x = endingShot(r);
-      if (!x && r.shots?.length) continue;   // ended on a serve: a fault, counted in the serve stats
+      // A hand-set last hitter wins; a point that ended on a serve is a fault (serve stats).
+      const end = pointEnder(r);
+      if (!end && r.shots?.length) continue;
+      const x = end?.shot ?? null;
       const contact = Array.isArray(x?.contact_court) && isNum(x.contact_court[0]) && isNum(x.contact_court[1]) ? x.contact_court : null;
       const side = sideIn(match, r, r.last_hitter) ?? (contact ? courtHalf(contact[1]) : null);
       const norm = contact && side ? toNear(contact, side) : null;
       list.push({
         rally_id: r.id, shot_id: x?.id ?? null, player: r.last_hitter, type: x?.type ?? "unknown", kind: r.end_reason,
+        errorType: errorTypeOf(r),   // "forced" | "unforced" from the Review queue, else null
         t: x?.t ?? null, contact, norm, zone: contact ? zoneOf(contact[1], s.zones) : null,
         lane: norm ? laneOf(norm[0], "near") : null,
         clip: x ? shotClip(match, x, s.clip, `${r.last_hitter} error: ${r.end_reason} (rally ${r.index ?? r.id})`) : rallyClip(r),

@@ -366,3 +366,4 @@ tr.pv-play { text-decoration: none; }
 .pv-not-point td { opacity: 0.55; }
 .pv-nap { color: var(--muted, #8a93a3); font-size: 11px; }
 .pv-tile-sub { font-size: 11px; color: var(--muted, #8a93a3); margin-top: 2px; }
+.pv-pc-list.descr .pv-pc-list-title { color: var(--muted, #8a93a3); }
