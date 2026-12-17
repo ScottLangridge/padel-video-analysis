@@ -16,7 +16,7 @@ import { windowSpeeds, cleanRuns, sprintsOf, topSpeedOf, quantile } from "../../
 import { formationOf } from "../../web/js/analyses/common/formation.js";
 import { returnOf, returnDepth } from "../../web/js/analyses/returns.js";
 import { correlation } from "../../web/js/analyses/coordination.js";
-import { comebackIn, bestScore, gamesOf } from "../../web/js/analyses/highlights.js";
+import { comebackIn, bestScore, gamesOf, resolvePlaylist } from "../../web/js/analyses/highlights.js";
 import { generate, admissible, score, minNOf, pValue } from "../../web/js/insights/engine.js";
 import { fisher, binomialTest, benjaminiHochberg, signFlipTest, permutationTest, wilson } from "../../web/js/analyses/common/stats.js";
 import { insightSettings } from "../../web/js/insights/settings.js";
@@ -166,6 +166,11 @@ console.log("highlights helpers");
   const b = bestScore({ winner_team: "A", rally_length: 20, shots: shots(20, 2).map((x) => ({ ...x, type: x.type === "serve" ? "serve" : "unknown" })), prov: { winner_team: { confidence: 0.4 } } }, 20);
   check(Math.abs(a.score - 1) < 1e-9 && b.score < a.score && b.variety >= 0.25, `best score: length × confidence × variety (${a.score.toFixed(2)} > ${b.score.toFixed(2)})`);
   check(gamesOf({ rallies: [{ start_t: 1, score_before: { games: [0, 0] } }, { start_t: 2, score_before: { games: [0, 0] } }, { start_t: 3, score_before: { games: [1, 0] } }, { start_t: 4 }] }).length === 2, "games grouped by score");
+  const HL = { byId: { best: { id: "best", title: "Best points", rallyIds: ["R1", "R2"] }, "winners-P1": { id: "winners-P1", player: "P1", rallyIds: ["R3"] }, comebacks: { id: "comebacks", rallyIds: [] } } };
+  const pm = { players: [{ id: "P1", name: "Ann" }] };
+  const rp = resolvePlaylist(pm, "best", HL), rw = resolvePlaylist(pm, "winners-P1", HL);
+  check(rp?.id === "best" && rp.rallyIds.join() === "R1,R2" && rp.label === "Best points" && rw?.label === "Ann: winners", "resolvePlaylist: rallies and banner label");
+  check(resolvePlaylist(pm, "comebacks", HL) === null && resolvePlaylist(pm, "nope", HL) === null, "resolvePlaylist: empty or unknown playlist -> null");
 }
 
 console.log("pressure: score classification");

@@ -27,6 +27,16 @@ export function playlistLabel(match, pl) {
   return `${playerName(match, pl.player) ?? pl.player}: winners`;
 }
 
+/**
+ * A playlist to install from a deep link (?playlist=<id>): { id, rallyIds, label }, or null when
+ * the match has no such playlist or it is empty. `result` = run(match, "highlights") (memoised);
+ * without it the playlists are computed here.
+ */
+export function resolvePlaylist(match, id, result = null) {
+  const pl = (result ?? highlights.compute(match))?.byId?.[id];
+  return pl?.rallyIds?.length ? { id: pl.id, rallyIds: pl.rallyIds, label: playlistLabel(match, pl) } : null;
+}
+
 /** Score of a rally for the "best points" reel, with its parts. */
 export function bestScore(r, maxLen) {
   const shots = (r.shots ?? []).filter((x) => x.type !== "serve");
@@ -75,7 +85,7 @@ export function comebackIn(game, minDeficit = 2, { golden = false } = {}) {
   return { team: winner, deficit: worst, rallies: pts.slice(from) };
 }
 
-export default {
+const highlights = {
   id: "highlights",
   title: "Highlights",
   description: "Automatic playlists: longest rallies, most hits, best points (length × winner confidence × variety), winners per player and comebacks (games won from 2+ points down).",
@@ -122,3 +132,5 @@ export default {
     return { playlists: lists, byId: Object.fromEntries(lists.map((l) => [l.id, l])) };
   },
 };
+
+export default highlights;
