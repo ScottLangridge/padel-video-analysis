@@ -61,6 +61,16 @@ def load(match: str) -> dict:
     return {"match_id": match, **cfg}
 
 
+def save(match: str, cfg: dict) -> Path:
+    """Write data/<match>/match_config.json (indent 1) and drop load()'s cached copy, so this
+    process reads what was written. Every writer of the config goes through here."""
+    p = config_path(match)
+    p.parent.mkdir(parents=True, exist_ok=True)
+    p.write_text(json.dumps(cfg, indent=1) + "\n")
+    load.cache_clear()
+    return p
+
+
 def path(match: str, key: str, default: str | None = None) -> Path | None:
     """A repo-relative path from the config (`video.source.path`, `astra.source`, ...)."""
     v = load(match)
@@ -317,8 +327,7 @@ def main(argv=None) -> int:
         sb = c["set_break"] if c["set_break"] is not None else (prev or {}).get("set_break")
         new.append({**c, "set_break": sb, "source": "players.json changeovers (sync-changeovers)"})
     cfg["changeovers"] = new
-    p.write_text(json.dumps(cfg, indent=1) + "\n")
-    load.cache_clear()
+    save(m, cfg)
     print(json.dumps(new, indent=1))
     return 0
 

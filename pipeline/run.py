@@ -51,6 +51,7 @@ RECIPE = {
     "astra_annotate": {"in": 49_000, "out": 3_000, "what": "chunks of ~157 s of play (fps 1, res 240, audio)"},
     "astra_endings": {"in": 61_000, "out": 1_400, "what": "rally endings, ~9.75 rallies per call (4 fps)"},
 }
+OVERVIEW_PART_S = 2700.0      # the overview is asked in parts of at most this long
 CHUNK_PLAY_S = 157.0          # court7: 30 chunks over 4700 s of play segments (8 s overlaps)
 RALLY_EVERY_S = 24.5          # court7: 195 rallies over 4790 s of match
 ENDINGS_PER_CALL = 9.75
@@ -182,7 +183,7 @@ def _answers(m: str, prefix: str) -> list[dict]:
 def unanswered_chunks(m: str) -> list[dict] | None:
     """Planned chunks without an answer for their window (any version), or None without a plan.
     Window match as in astra_annotate.answer_path (start and duration)."""
-    p = C.data_dir(m) / "astra" / "chunks.json"
+    p = C.artefact(m, "chunks")
     if not p.exists():
         return None
     answered = {(round(r.get("offset_s", -1), 3), round(r["view"]["end"] - r["view"]["start"], 3))
@@ -206,34 +207,43 @@ def play_seconds(m: str) -> tuple[float, str]:
     return dur * PLAY_FRACTION, f"{PLAY_FRACTION:.0%} of the video (no overview yet)"
 
 
+def _estimate_overview(m: str) -> tuple[int, str]:
+    dur = float(C.load(m)["video"]["source"]["duration"])
+    n_parts = max(1, math.ceil(dur / OVERVIEW_PART_S))
+    calls = max(0, n_parts - len(_answers(m, "overview_")))
+    return calls, f"{n_parts} part{'s' if n_parts > 1 else ''} of {dur / n_parts:.0f} s"
+
+
+def _estimate_annotate(m: str) -> tuple[int, str]:
+    todo = unanswered_chunks(m)
+    if todo is not None:
+        return len(todo), "chunks.json: planned chunks without an answer"
+    play, how = play_seconds(m)
+    return math.ceil(play / CHUNK_PLAY_S), f"{play:.0f} s of play ({how}) / {CHUNK_PLAY_S:g} s"
+
+
+def _estimate_endings(m: str) -> tuple[int, str]:
+    if C.artefact(m, "endings").exists():
+        return 0, "endings.json exists; the exact count is asked after planning"
+    a = C.artefact(m, "annotations")
+    if a.exists():
+        n = len(json.loads(a.read_text())["rallies"])
+        how = "annotations.json"
+    else:
+        play, how0 = play_seconds(m)
+        n, how = math.ceil(play / RALLY_EVERY_S), f"~1 per {RALLY_EVERY_S:g} s of play, {how0}"
+    return math.ceil(n / ENDINGS_PER_CALL), f"{n} rallies ({how}), {ENDINGS_PER_CALL:g} per call"
+
+
+ESTIMATORS = {"astra_overview": _estimate_overview, "astra_annotate": _estimate_annotate,
+              "astra_endings": _estimate_endings}     # one per RECIPE stage
+
+
 def astra_estimate(m: str, name: str) -> dict:
     """Calls still to make for one Astra stage, from what exists (plans, cached answers), else
     from the match length and the recipe."""
     r = RECIPE[name]
-    if name == "astra_overview":
-        dur = float(C.load(m)["video"]["source"]["duration"])
-        n_parts = max(1, math.ceil(dur / 2700.0))
-        calls = max(0, n_parts - len(_answers(m, "overview_")))
-        basis = f"{n_parts} part{'s' if n_parts > 1 else ''} of {dur / n_parts:.0f} s"
-    elif name == "astra_annotate":
-        todo = unanswered_chunks(m)
-        if todo is not None:
-            calls, basis = len(todo), "chunks.json: planned chunks without an answer"
-        else:
-            play, how = play_seconds(m)
-            calls, basis = math.ceil(play / CHUNK_PLAY_S), f"{play:.0f} s of play ({how}) / {CHUNK_PLAY_S:g} s"
-    elif (C.data_dir(m) / "astra" / "endings.json").exists():
-        calls, basis = 0, "endings.json exists; the exact count is asked after planning"
-    else:
-        a = C.data_dir(m) / "astra" / "annotations.json"
-        if a.exists():
-            n = len(json.loads(a.read_text())["rallies"])
-            how = "annotations.json"
-        else:
-            play, how0 = play_seconds(m)
-            n, how = math.ceil(play / RALLY_EVERY_S), f"~1 per {RALLY_EVERY_S:g} s of play, {how0}"
-        calls = math.ceil(n / ENDINGS_PER_CALL)
-        basis = f"{n} rallies ({how}), {ENDINGS_PER_CALL:g} per call"
+    calls, basis = ESTIMATORS[name](m)
     return {"stage": name, "calls": calls, "input_tokens": calls * r["in"], "output_tokens": calls * r["out"],
             "basis": basis, "what": r["what"]}
 
@@ -318,8 +328,7 @@ def make_proxies(m: str, dry: bool = False) -> int:
 def run_calibrate(m: str, dry: bool = False) -> int:
     """Guides (clicked points newer than the guides win; else a same-camera match) ->
     calibrate.py. Exit 2 with instructions when neither exists."""
-    d = C.data_dir(m)
-    guides, points = d / "calibration_guides.json", d / "calibration_points.json"
+    guides, points = C.artefact(m, "calibration_guides"), C.artefact(m, "calibration_points")
     steps = []
     if points.exists() and (not guides.exists() or points.stat().st_mtime > guides.stat().st_mtime):
         steps.append([PY, "pipeline/calib_setup.py", "guides", "--match", m])
@@ -411,9 +420,7 @@ def cmd_new(a) -> int:
         "players": {},
         "created": f"pipeline/run.py new, {dt.date.today().isoformat()}",
     }
-    cfg_p.parent.mkdir(parents=True, exist_ok=True)
-    cfg_p.write_text(json.dumps(cfg, indent=1) + "\n")
-    C.load.cache_clear()
+    C.save(m, cfg)
     print(f"[new] {m}: {info['width']}x{info['height']} @ {info['fps']} fps, {info['duration'] / 60:.1f} min"
           f"{'' if info['has_audio'] else ', NO AUDIO (activity will use motion only)'} -> {rel(cfg_p)}")
     pdir = C.data_dir(m) / "astra" / "prompts"
@@ -510,14 +517,19 @@ def run_astra_stage(st: dict, m: str, dry: bool, yes: bool) -> int:
     return run_cmds(st["pay"], dry) or run_cmds(st["post"], dry)
 
 
+# run modes: `all`, `all --no-astra`, and the old interface without a subcommand
+MODE_ALL, MODE_NO_ASTRA, MODE_LEGACY = "all", "all_no_astra", "legacy"
+
+
 def wanted(st: dict, state: str, named: list[str] | None, mode: str) -> bool:
-    """mode: 'all' | 'all_no_astra' | 'legacy' (stale local stages only, never Astra)."""
+    """mode: MODE_ALL | MODE_NO_ASTRA | MODE_LEGACY (stale local stages only, never Astra; the
+    stages that need Astra only once annotations.json exists)."""
     if named:
         return st["name"] in named
     if st["kind"] == "astra":
-        return mode == "all" and state in ("missing", "incomplete")
-    if st["kind"] == "needs_astra" and (mode == "all_no_astra" or (
-            mode == "legacy" and "match" in st and not (C.data_dir(st["match"]) / "astra" / "annotations.json").exists())):
+        return mode == MODE_ALL and state in ("missing", "incomplete")
+    if st["kind"] == "needs_astra" and (mode == MODE_NO_ASTRA or (
+            mode == MODE_LEGACY and not C.artefact(st["match"], "annotations").exists())):
         return False
     return state != "fresh"
 
@@ -536,7 +548,7 @@ def execute(m: str, named: list[str] | None, mode: str, dry: bool, yes_astra: bo
         state, why = status(st, m)
         if not wanted(st, state, named, mode):
             if st["kind"] != "local" and state != "fresh":
-                if mode == "all_no_astra":
+                if mode == MODE_NO_ASTRA:
                     print(f"[{name}] skipped (--no-astra)")
                 elif st["kind"] == "astra":
                     print(f"[{name}] {state} ({why}); Astra stage: name it with --stage {name} to rerun")
@@ -552,7 +564,7 @@ def execute(m: str, named: list[str] | None, mode: str, dry: bool, yes_astra: bo
         if rc != 0:
             print(f"[{name}] failed with exit code {rc}")
             return rc
-    if mode == "all_no_astra" and not dry:
+    if mode == MODE_NO_ASTRA and not dry:
         print(f"\nDone without Astra: {m} has rallies but no shots, winners or scores. "
               f"`run.py all --match {m}` adds them after showing the cost.")
     return 0
@@ -578,7 +590,7 @@ def coverage(m: str) -> dict:
         out["players"] = {"tracked_to_s": round(pj["t0"] + pj["n"] / pj["rate_hz"], 1),
                           "pct_all4_with_interp_when_on_court": mt.get("pct_all4_with_interp_when_on_court"),
                           "per_player_coverage_pct": mt.get("per_player_coverage_when_on_court_pct")}
-    bj = C.work_dir(m) / "ball.json"
+    bj = C.artefact(m, "ball")
     if bj.exists():
         try:
             b = json.loads(bj.read_text())
@@ -587,15 +599,15 @@ def coverage(m: str) -> dict:
                            "events": len(b.get("events") or [])}
         except (OSError, ValueError, KeyError, TypeError):
             out["ball"] = {"error": "unreadable"}
-    rl = C.work_dir(m) / "rallies_local.json"
+    rl = C.artefact(m, "rallies_local")
     if rl.exists():
         r = json.loads(rl.read_text())["rallies"]
         out["rallies_local"] = {"windows": len(r), "seconds": round(sum(x["end_s"] - x["start_s"] for x in r), 1)}
-    ch = C.data_dir(m) / "astra" / "chunks.json"
+    ch = C.artefact(m, "chunks")
     if ch.exists():
         n = len(json.loads(ch.read_text())["chunks"])
         out["astra_chunks"] = {"planned": n, "answered": n - len(unanswered_chunks(m) or [])}
-    mj = C.data_dir(m) / "match.json"
+    mj = C.artefact(m, "match")
     if mj.exists():
         try:
             mm = json.loads(mj.read_text())
@@ -614,7 +626,7 @@ def coverage(m: str) -> dict:
 
 
 def report_summary(m: str) -> list[str]:
-    p = C.work_dir(m) / "fuse_report.md"
+    p = C.artefact(m, "fuse_report")
     if not p.exists():
         return []
     lines = p.read_text().splitlines()
@@ -649,15 +661,15 @@ def status_doc(m: str) -> dict:
     cfg = C.load(m)
     return {"match": m, "title": cfg.get("title"), "generated": dt.datetime.now().isoformat(timespec="seconds"),
             "stages": sts, "coverage": guarded(coverage, m), "astra_usage": guarded(astra_usage, m),
-            "fuse_report": {"path": f"work/{m}/fuse_report.md", "counts": guarded(report_summary, m)},
+            "fuse_report": {"path": C.artefact_rel(m, "fuse_report"), "counts": guarded(report_summary, m)},
             "calibration": guarded(calibration_info, m)}
 
 
 def calibration_info(m: str) -> dict:
-    d = C.data_dir(m)
-    out = {"guides": (d / "calibration_guides.json").exists(), "points": (d / "calibration_points.json").exists(),
+    out = {"guides": C.artefact(m, "calibration_guides").exists(),
+           "points": C.artefact(m, "calibration_points").exists(),
            "background": (C.work_dir(m) / "calib" / "background.jpg").exists()}
-    cal = d / "calibration.json"
+    cal = C.artefact(m, "calibration")
     if cal.exists():
         c = json.loads(cal.read_text())
         out.update(reprojection_error_px=c.get("reprojection_error_px"), confidence=c.get("confidence"),
@@ -736,9 +748,9 @@ def main(argv=None) -> int:
     if not sub and a.status:
         a.json = False
         return cmd_status(a)
-    mode = "legacy" if not sub else ("all_no_astra" if a.no_astra else "all")
+    mode = MODE_LEGACY if not sub else (MODE_NO_ASTRA if a.no_astra else MODE_ALL)
     kinds = {s["name"]: s["kind"] for s in stages(m)}
-    if mode == "all_no_astra" and any(kinds[s] != "local" for s in a.stage or []):
+    if mode == MODE_NO_ASTRA and any(kinds[s] != "local" for s in a.stage or []):
         ap.error("--no-astra with an Astra stage in --stage: drop one of them")
     return execute(m, a.stage, mode, a.dry_run, a.yes_astra)
 
