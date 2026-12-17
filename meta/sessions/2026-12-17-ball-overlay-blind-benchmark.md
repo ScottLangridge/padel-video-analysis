@@ -81,6 +81,20 @@ Caveats:
 - The whole TUNE round (about a day of agent work) bought 3 errors of 255 (+1.2 points), and the
   per-frame off-court rules were net-negative.
 - The upper 95% bound on TEST is 98.8%.
+- Detector ceiling (measured: `ball_diag.py --limit-px 24` on the 15 TEST errors, output in
+  work/court7_2026-12-16/balldiag/test_final). For each miss, is there a tracker candidate on the
+  labelled ball, and did it pass the 0.44 verifier cut?
+  - No usable candidate at all (nearest 16–345 px, or verifier score ≤ 0.03): te0642, te0662,
+    te0746, te0853. No decoder or rule change can recover these; they need a new detector.
+  - Candidate present but below the cut (score 0.26–0.33): te0373 (held ball: correct by policy),
+    te0758, te0846. Recoverable only by lowering the cut, which adds false markers.
+  - Candidate kept, decoder chose wrong: te0363 (3.6 px at k−1, then a one-frame jump), te0399.
+  - So even a perfect decoder and cut give at most 401/406 = 98.8%, below 99%. 99% needs new
+    detection of small/near-camera balls (retraining the detector and verifier), which is
+    multi-day work, then a fresh unseen test set to prove it.
+  - 4 of the 6 false markers have verifier scores 0.94–0.99 (a light, a spare ball, a
+    neighbour-court ball): the verifier cannot tell them from our ball, and the context rules
+    that could (static, off-court) were net-negative on TUNE.
 - So another 24 hours is very unlikely to reach a demonstrable 99%. Even if it did, proving it
   needs about 2 errors in 400 fresh frames and a fresh unseen set.
 

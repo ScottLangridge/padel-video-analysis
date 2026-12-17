@@ -276,3 +276,11 @@ them.
 least two classes that each need separate work. The whole tune round bought 3 errors of 255, and
 per-frame off-court rules were net-negative. See
 `meta/sessions/2026-12-17-ball-overlay-blind-benchmark.md`.
+
+#### Detector ceiling on the TEST misses
+
+`ball_diag.py --labels .../ball_random.json --ids <errors> --limit-px 24` checks, per miss, whether a
+tracker candidate sat on the labelled ball. Of the 9 TEST misses, 4 had no usable candidate
+(te0642, te0662, te0746, te0853), 3 had one below the 0.44 verifier cut (te0373, which is a held
+ball and correct by policy, te0758, te0846), and 2 were decoder choices (te0363, te0399). A perfect
+decoder and cut would reach at most 401/406 = 98.8%; going further needs a better detector.
