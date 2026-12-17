@@ -71,6 +71,10 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [x] Client-side score recompute (web/js/score.js + pipeline/score.py, parity-tested)
 - [x] Rally replay 3D + shot explorer
 - [x] Astra adjudication (3 calls, 177k): no missing points; 4 non-points; game 2 resolved
-- [ ] Single test entrypoint (scripts/test.sh: every suite incl. .venv pytest), documented in AGENTS.md
-- [ ] Merge the old Shots (placement) tab into Shot explorer; 0.25x slow-mo; video inset in replay
+- [x] Single test entrypoint (scripts/test.sh: every suite incl. .venv pytest), documented in AGENTS.md
+- [x] Merge the old Shots (placement) tab into Shot explorer; 0.25x slow-mo (S key)
+- [ ] Video inset in Rally replay (picture-in-picture)
+- [x] Minimap vs overlay ball: one rule (ballpath.js ballWindow, rally + 1 s post-roll)
+- [x] astra.py delivery check from the clip's real aspect (ffprobe), not 16:9
+- [x] Tab order/groups + "More" overflow menu (ui/tabs.js); screenshots 1000-1920 px
 - [ ] Final review sweep (whole codebase, fresh eyes) + README for the user (morning summary)

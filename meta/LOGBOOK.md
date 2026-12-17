@@ -173,3 +173,23 @@
   videos. Left: `ball.py find_video` falls back to the first `assets/*.mp4` for a match without
   `video.source.path` (ball owners); adjudication is not part of `all` (per match, by hand); the
   overview runner has never made a real call.
+
+## 2026-12-17 06:50 Polish: test entrypoint, Shots merged into the explorer, slow motion, tabs (Claude subagent)
+
+- `scripts/test.sh` runs every suite (node .mjs, python tests with .venv, `model.py validate` on
+  each match with and without overrides): 22 suites, ~2.5 min, non-zero exit on a failure. Suites
+  get no stdin (an ffmpeg call in a test swallowed the file list).
+- Shot explorer absorbed the Shots tab: Colour by hitter / outcome / height (outcome = landing
+  markers with the outcome's shape; direct outs at their first wall contact) and a Breakdown
+  (outcome counts, depth, lane, per-hitter depth). `shotdata.js breakdown` is tested equal to the
+  `placement` analysis on synthetic and real data (428 rally shots). `?view=shots` -> explorer.
+- 0.25× speed and S (slow motion on/off) in the Viewer and the replay; shared `stepSpeed`.
+- Ball visibility: one rule for the overlay trail, the minimap and the replay ball
+  (`ballpath.js ballWindow`: rally `[start_t, end_t + 1 s]`). The minimap hid the ball at end_t
+  while the overlay drew it between rallies.
+- astra.py: expected tokens per frame from the clip's real aspect (`clip_aspect`, ffprobe incl.
+  SAR); a 16:10 clip had been flagged incomplete_delivery. Test with lavfi clips.
+- Tabs regrouped (Viewer | Insights, Stats, Player card | Rally replay, Shot explorer, Serves,
+  Heatmaps | Rallies, Momentum, Highlights | Pipeline) with dividers; `ui/tabs.js` moves tabs that
+  do not fit into "More ▾" (all 12 fit at 1280 px; below ~1150 px the menu appears). Playwright
+  screenshots at 1000/1280/1440/1920 checked; the breakdown cards first overflowed at 1280 (fixed).
