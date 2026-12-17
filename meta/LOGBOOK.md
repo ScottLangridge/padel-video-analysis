@@ -194,6 +194,32 @@
   do not fit into "More ▾" (all 12 fit at 1280 px; below ~1150 px the menu appears). Playwright
   screenshots at 1000/1280/1440/1920 checked; the breakdown cards first overflowed at 1280 (fixed).
 
+## 2026-12-17 Review queue (Claude subagent)
+
+- New Review tab (after Insights): pick a queue (Points I lost / My errors for a player, Unsure
+  winners lowest first, All rallies, Flagged by the pipeline: non-points, already over at clip
+  start, contradictions), each item loops the last 6 s + 1.5 s (or the whole rally, R) next to
+  what the data says. One key per answer, saved at once to overrides.json; the score, Stats,
+  Insights, ribbon and Rallies table update through the existing "results" path.
+- Schema (additive, SCHEMA.md §5 "Hand-checked results"): `verified`, `not_a_point` (always with
+  `winner_team: null`), `error_type` (forced / unforced); `last_hitter` overrides as before.
+  `model.py validate` checks the types; parity case in tests/model/cases.json;
+  tests/pipeline/test_review_fields.py. `confidence.js`: a verified rally counts as confidence 1
+  (not its derived score) and is never tentative.
+- `corrections.js` snapshot / restore take a field list (`REVIEW_FIELDS`), `removeFields`;
+  `ui/results.js writeRallyFields` / `undoRallyFields` (no toast; the queue has a status line).
+- Speed: two `<video>` elements, each on its own MediaClock; the hidden one waits at the start of
+  the clip an answer goes to. Key -> moving picture 20-200 ms on the real match (answer work ~20 ms)
+  in headless Chromium on a loaded machine.
+- Session (queue ids, position, skips, per queue) in localStorage `padel.review.v1.<match>`.
+- Badges: green foot under verified rallies on the ribbon, "Verified by you" tooltip; "✓ verified" /
+  "not a point" in the Rallies table.
+- tests/review/run.mjs (49 checks). Playwright on the real match with overrides stubbed: queues,
+  H mode, X, undo (PUT), reload resumes the item, badges. The headless browser was OOM-killed
+  twice by the loaded machine (not the page); one early QA run without the route stub wrote a new
+  data/court7_2026-12-16/overrides.json, which was deleted (the file did not exist before).
+
+
 ## 2026-12-17 Review 2 fixes: points only, honest Insights, faster tabs (Claude subagent)
 
 - H1: `model.js isPoint(r)`; `analyses/util.js` `rallies()` / `shots()` / `playWindows()` give points

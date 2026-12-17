@@ -14,6 +14,7 @@ import { readLocalOverrides, writeLocalOverrides, mergePatch } from "./model.js"
 import { DATA_BASE } from "./config.js";
 
 export const TEAM_RESULTS = ["A", "B"];
+const RESULT_KEYS = ["winner_team", "end_reason"];
 /** End reasons a user can pick, in menu order. */
 export const END_REASONS = ["winner", "error", "net", "out_back", "out_left", "out_right", "double_fault", "let", "unknown"];
 
@@ -155,9 +156,14 @@ async function persistNow(matchId, change, { fetchImpl = globalThis.fetch } = {}
 }
 
 /** The result fields and their provenance, to undo a correction later. */
-export function snapshotResult(r) {
-  return { winner_team: r.winner_team ?? null, end_reason: r.end_reason ?? null,
-           prov: { winner_team: r.prov?.winner_team ?? null, end_reason: r.prov?.end_reason ?? null } };
+export function snapshotResult(r, fields = RESULT_KEYS) {
+  const snap = { prov: {}, present: {} };
+  for (const k of fields) {
+    snap[k] = r[k] ?? null;
+    snap.present[k] = k in r;
+    snap.prov[k] = r.prov?.[k] ?? null;
+  }
+  return snap;
 }
 
 /**
@@ -167,10 +173,33 @@ export function snapshotResult(r) {
 export function restoreResult(r, snap) {
   const change = { rallyId: r.id, set: {}, remove: [] };
   r.prov = { ...(r.prov ?? {}) };
-  for (const k of ["winner_team", "end_reason"]) {
-    r[k] = snap[k];
+  for (const k of Object.keys(snap.prov)) {
+    if (snap.present?.[k] === false) delete r[k]; else r[k] = snap[k];
     if (snap.prov[k]) r.prov[k] = snap.prov[k]; else delete r.prov[k];
     if (snap.prov[k]?.source === "manual") change.set[k] = snap[k]; else change.remove.push(k);
   }
   return change;
+}
+
+/**
+ * Rally fields the review queue writes (SCHEMA.md §5 "Hand-checked results"): the result,
+ * the last hitter, and three fields only a person sets: error_type ("forced" | "unforced"),
+ * not_a_point (true) and verified (true).
+ */
+export const REVIEW_FIELDS = ["winner_team", "end_reason", "last_hitter", "error_type", "not_a_point", "verified"];
+
+/**
+ * Remove manual fields of a rally in place (any REVIEW_FIELDS key): the result fields get the
+ * pipeline's values back (match.pipelineResults), the others are deleted. Returns the change.
+ */
+export function removeFields(match, r, keys) {
+  const orig = match?.pipelineResults?.get?.(r.id);
+  r.prov = { ...(r.prov ?? {}) };
+  for (const k of keys) {
+    if (RESULT_KEYS.includes(k)) {
+      r[k] = orig ? orig[k] : null;
+      if (orig?.prov?.[k]) r.prov[k] = orig.prov[k]; else delete r.prov[k];
+    } else { delete r[k]; delete r.prov[k]; }
+  }
+  return { rallyId: r.id, set: {}, remove: [...keys] };
 }

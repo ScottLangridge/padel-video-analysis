@@ -231,6 +231,8 @@ body.one-view { --head-h: 54px; }
   filter: saturate(.6);
 }
 .rb-block.tentative:hover { filter: saturate(.8) brightness(1.15); }
+/* Verified in the Review queue: a green foot under the block. */
+.rb-block.verified::before { content: ""; position: absolute; left: 0; right: 1px; bottom: -3px; height: 2px; background: var(--in); }
 /* Result checked or corrected by hand: a white cap. */
 .rb-block.manual::after { content: ""; position: absolute; left: 0; right: 1px; top: -3px; height: 2px; background: var(--text); }
 .rb-block.off { opacity: .16; }

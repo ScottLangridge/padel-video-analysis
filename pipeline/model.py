@@ -72,6 +72,8 @@ SHOT_OUTCOMES = ("in", "out_left", "out_right", "out_back", "net", "winner", "fa
 ERROR_OUTCOMES = ("out_left", "out_right", "out_back", "net")
 FAULT_REASONS = ("net", "long", "wrong_box", "wall_first", "mesh", "foot_fault", "other", "unknown")
 SUMMARY_FIELDS = ("serve_t", "server", "serving_team", "last_hitter")
+# Hand-checked results (SCHEMA.md §5): fields only a person sets, through overrides.json.
+ERROR_TYPES = ("forced", "unforced")
 POINT_LABELS = ("0", "15", "30", "40", "AD")
 EVENT_TYPES = ("hit", "bounce", "wall", "net", "out")       # stored types
 WALLS = ("back_glass", "side_glass", "side_mesh", "unknown")
@@ -1011,6 +1013,12 @@ def validate(match: Match | dict) -> list:
         enum(r.get("winner_team"), TEAMS, f"{w}.winner_team")
         enum(r.get("serving_team"), TEAMS, f"{w}.serving_team")
         enum(r.get("end_reason"), END_REASONS, f"{w}.end_reason", nullable=False)
+        enum(r.get("error_type"), ERROR_TYPES, f"{w}.error_type")
+        for flag in ("not_a_point", "verified"):
+            if flag in r and not isinstance(r[flag], bool):
+                err(f"{w}.{flag}: {r[flag]!r} is not true / false")
+        if r.get("not_a_point") is True and r.get("winner_team") is not None:
+            warn(f"{w}: not_a_point but winner_team is {r['winner_team']!r}")
         if r.get("server") is not None and r["server"] not in players:
             err(f"{w}: unknown server {r['server']}")
         lineup = r.get("teams")

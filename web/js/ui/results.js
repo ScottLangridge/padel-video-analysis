@@ -1,6 +1,6 @@
 // Correcting rally results from the UI: apply in place, refresh everything that shows
 // results (state signal "results"), save (corrections.js persist), toast with Undo.
-import { resultFields, applyResult, revertResult, snapshotResult, restoreResult, persist } from "../corrections.js";
+import { resultFields, applyResult, revertResult, snapshotResult, restoreResult, removeFields, persist, REVIEW_FIELDS } from "../corrections.js";
 import { rallyTeamLabel } from "../analyses/lineups.js";
 import { endReasonLabel } from "../confidence.js";
 import { toast } from "./toast.js";
@@ -11,13 +11,18 @@ function describe(match, r) {
   return r.end_reason === "let" ? "let, point replayed" : `result unknown (${endReasonLabel(r.end_reason)})`;
 }
 
-async function commit(match, state, r, patch, message, undo) {
+/** Save a change, re-tally the score, drop the analysis caches, signal "results". */
+async function apply(match, state, r, change) {
   // Save first; the analyses are loaded lazily (not needed to start the Viewer).
-  const saving = persist(match.id, patch);
+  const saving = persist(match.id, change);
   try { rescore(match, match.pipelineScore); } catch (e) { console.error(e); }   // the score follows the winners
   try { (await import("../analyses/index.js")).invalidate(match); } catch (e) { console.error(e); }
   state.emit("results", r);
-  const res = await saving;
+  return saving;
+}
+
+async function commit(match, state, r, patch, message, undo) {
+  const res = await apply(match, state, r, patch);
   const where = res.saved === "server" ? "" : ` (saved in this browser only: ${res.why})`;
   toast(`${message}${where}`, { kind: res.saved === "server" ? "info" : "warn", ms: undo ? 6000 : 3500,
                                 action: undo ? { label: "Undo", fn: undo } : null });
@@ -45,4 +50,23 @@ export function revertToPipeline(match, state, r) {
     commit(match, state, r, back, `Rally ${r.index}: ${describe(match, r)}`);
   };
   return commit(match, state, r, patch, `Rally ${r.index}: pipeline result restored, ${describe(match, r)}`, undo);
+}
+
+/**
+ * Review queue writes (views/review.js): set and/or remove REVIEW_FIELDS of one rally in place,
+ * save, refresh everything. No toast (the queue shows its own status). Returns
+ * { before, saved } where `before` is the snapshot that undoRallyFields takes back and
+ * `saved` resolves to persist's { saved: "server" | "local", why? }.
+ */
+export function writeRallyFields(match, state, r, set = {}, remove = []) {
+  const before = snapshotResult(r, REVIEW_FIELDS);
+  const change = { rallyId: r.id, set: {}, remove: [] };
+  if (remove.length) change.remove = removeFields(match, r, remove).remove;
+  if (Object.keys(set).length) change.set = applyResult(r, set).set;
+  return { before, saved: apply(match, state, r, change) };
+}
+
+/** Undo a writeRallyFields: back to the snapshot, in place and on disk. */
+export function undoRallyFields(match, state, r, before) {
+  return apply(match, state, r, restoreResult(r, before));
 }

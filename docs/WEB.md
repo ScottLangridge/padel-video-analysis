@@ -66,7 +66,7 @@ Tests (all of them, plus the python suites and match validation: `scripts/test.s
 `node tests/views/camera.mjs` (replay camera maths against `geometry.js`), `node tests/views/run.mjs`
 (replay rendering and Shot Explorer records on synthetic, degraded and real data),
 `node tests/viewer/share.mjs` (URL state round trip, a named playlist through the Player and back,
-CSV).
+CSV), `node tests/review/run.mjs` (Review queue).
 
 ## Architecture
 
@@ -184,6 +184,7 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
 | `web/js/views/camera3d.js` | pure: orbit perspective camera, near-plane clipping, the orbit view of the calibrated video camera |
 | `web/js/views/replay.js`, `replayscene.js` | Rally Replay view; scene data and the canvas renderer |
 | `web/js/views/explorer.js`, `shotdata.js` | Shot Explorer view; per-shot records (flight, phase, contact zone, depth, net height), filter, summary |
+| `web/js/views/review.js`, `review-data.js`, `review-deck.js` | Review queue view; pure queue / answer logic; double-buffered clip player |
 | `web/js/views/*`, `web/js/analyses/*` | analysis views and pure stat functions (separate doc/owner) |
 
 ## Rally Replay and Shot Explorer
@@ -253,6 +254,59 @@ draws every matching ball flight on a top-down court. It replaced the Shots (pla
   and were not called out, and depth per hitter. Every count plays its shots.
 * Cost on the real match (1323 shots): building the records takes ~0.2 s once per match (cached).
 
+## Review queue
+
+**Review** (`?view=review`, after Insights) is a fast, keyboard-driven way to hand-check the
+points that matter. It turns the weakest data (winners, end reasons, who erred, non-points) into
+human-checked data. Files: `views/review.js` (UI), `views/review-data.js` (pure: queues, clips,
+answers, progress, session), `views/review-deck.js` (double-buffered video), `css/review.css`.
+
+* **Queues** (chips at the top): Points I lost (pick a player: points their pair lost, chronological),
+  My errors (points that ended with an error by that player as the last hitter), Unsure winners
+  (winner confidence below 0.9, or no winner and not a let; lowest first), All rallies in order,
+  Flagged by the pipeline (not a point by the pipeline's own fields: adjudicated, score model,
+  suspected, no winner; already over when its clip starts or ending unclear; contradictions:
+  `ext.flags` such as `winner_conflicts_game_scoring` and `ext.ending.consistent === false`). Non-points
+  (`model.js isPoint`) are left out of the two player queues. A queue is a snapshot: answers do not
+  reorder or shrink it. "Rebuild" builds it again from the current data.
+* **Clip**: the last 6 s of the rally (from its start if it is shorter) plus 1.5 s after its end,
+  or the whole rally ("Whole rally", R). It loops. The scrubber marks the rally end.
+* **Data card**: winner (pair, confidence), end reason and error type, last hitter, server, shots,
+  score before, why the item is in the queue, the pipeline's flags, the methods' winners, and a
+  warning when the data contradicts itself (an error by the winner's pair, a winner by the losers).
+* **Keys** (the buttons do the same): 1 / 2 won by the pair called A / B in this rally; E / F
+  unforced / forced error by the last hitter (their opponents win; the stored error kind such as
+  `net` is kept, a non-error reason becomes `error`); W winner by the last hitter; X not a point;
+  U unsure, skip; H then 1-4 set the last hitter (players in roster order, no advance; Esc cancels);
+  ← / → previous / next; Z undo (a stack of this session's answers); Space play / pause; S half
+  speed; , / . ±2 s. A held key does not repeat. Every answer except H and U sets `verified: true`.
+* **Saving**: each answer is applied in place and saved at once (`ui/results.js writeRallyFields`:
+  the fields of SCHEMA.md §5 "Hand-checked results", through `corrections.js persist`, so the local
+  layer, PATCH and PUT-on-removal rules above apply). Then the score is re-tallied, the analysis
+  caches are dropped and `"results"` is signalled, so the scoreboard, Stats, Insights, the ribbon
+  and the Rallies table update at once. Undo restores the snapshot taken before the answer
+  (override keys that were not manual are removed, not set to null).
+* **Progress**: a bar and counts: checked (verified), changed against the pipeline (winner,
+  end reason, a manual last hitter that differs from the shots, or not a point where the pipeline
+  had a winner), skipped. Below the clip, a strip of cells (one per item: checked, changed,
+  skipped, current) to jump to any item. After an answer the queue moves to the next item that is
+  neither checked nor skipped. When none is left it says "Queue done".
+* **Speed**: two `<video>` elements on the proxy, each behind its own `MediaClock`. The hidden one
+  waits paused at the start of the clip an answer will go to, so the next clip starts from a
+  buffered frame: about 20-200 ms from the key to a moving picture on the real match, of which
+  about 20 ms is the answer itself (save, re-tally). The Viewer's Player is not used (the
+  app pauses it when the tab changes). Without a proxy, the clocks fall back to simulated time.
+* **Session**: `localStorage["padel.review.v1.<match id>"]` keeps the queue chosen, the player, the
+  whole-rally toggle and, per queue, its rally ids, position and skips. A reload resumes the same
+  item. Ids that no longer exist are dropped.
+* **Verified badges**: the ribbon draws a green foot under verified rallies (the white cap still
+  marks a manual result), and the tooltip says "Verified by you". The Rallies table shows
+  "✓ verified" next to the winner, or "not a point" for a rally marked not a point.
+* Tests: `node tests/review/run.mjs` (queues on synthetic and real data, answers, the override
+  writes and their undo through stubbed fetch / localStorage, the reload path, confidence,
+  session). Python parity: `tests/model/cases.json` case "review answers" and
+  `tests/pipeline/test_review_fields.py`.
+
 ## Adding a view
 
 Create a module in `web/js/views/` and list it in `web/js/views/registry.js`:
@@ -270,11 +324,11 @@ correction), so those tabs usually open from the cache. The registry import is
 dynamic and wrapped in a catch, so the app works without it.
 
 **Tab order and groups.** The registry's order is the tab order: Viewer (built in) | Insights,
-Stats, Player card | Rally replay, Shot explorer, Serves, Heatmaps | Rallies, Momentum,
+Review, Stats, Player card | Rally replay, Shot explorer, Serves, Heatmaps | Rallies, Momentum,
 Highlights | Pipeline. `tabGroupStarts` marks the first tab of each group (a thin divider), and
 `viewAliases` maps retired ids to their replacement (`shots` -> `explorer`), so old `?view=`
-links still open. `ui/tabs.js` fits the row: when it is too narrow (all twelve tabs fit at
-1280 px; below about 1150 px they do not) the last tabs move into a "More ▾" menu, whose button
+links still open. `ui/tabs.js` fits the row: when it is too narrow (all thirteen tabs fit at
+1440 px; below that they may not) the last tabs move into a "More ▾" menu, whose button
 shows the active tab's title when that tab is in the menu.
 
 `ctx`:

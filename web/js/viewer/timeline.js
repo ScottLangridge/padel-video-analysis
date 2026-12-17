@@ -12,7 +12,7 @@ import { TEAM_COLOURS, END_REASON_LABELS } from "../config.js";
 import { h, fmtTime, fmtDuration, clamp } from "../ui/dom.js";
 import { rallyPasses, rallyLength } from "./playlist.js";
 import { tooltip } from "../ui/tooltip.js";
-import { isTentative, isCorrected, winnerConfidence, winnerCandidates, candidatesDisagree, confText, scoreSure } from "../confidence.js";
+import { isTentative, isCorrected, isVerified, winnerConfidence, winnerCandidates, candidatesDisagree, confText, scoreSure } from "../confidence.js";
 import { rallyTeamLabel } from "../analyses/lineups.js";
 import { scoreLine } from "../ui/scoreboard.js";
 import { hasBallTrack } from "./balltrack.js";
@@ -89,6 +89,7 @@ export class Timeline {
       if (!r.winner_team) b.classList.add(r.end_reason === "let" ? "let" : "unknown");
       else if (isTentative(r)) b.classList.add("tentative");
       if (isCorrected(r)) b.classList.add("manual");
+      if (isVerified(r)) b.classList.add("verified");
       // Shot ticks (condensed layout only: in raw mode blocks are too thin).
       if (this.condensed && r.duration > 0) {
         for (const s of r.shots) {
@@ -221,14 +222,14 @@ export class Timeline {
     const conf = winnerConfidence(r);
     const cands = winnerCandidates(r);
     const disagree = candidatesDisagree(r);
-    const winnerLine = isCorrected(r) ? "Corrected by hand"
+    const winnerLine = isVerified(r) ? "Verified by you" : isCorrected(r) ? "Corrected by hand"
       : r.winner_team ? `${confText(conf)} sure${disagree ? ", methods disagree" : ""}` : null;
     const score = r.score_before ? scoreLine(r.score_before) : null;
     return h("div.tip-rally",
       h("div.tip-head", { style: { "--c": resultColour(r) } },
         h("b", `Rally ${r.index}`), h("span", resultText(m, r, " won"))),
       winnerLine ? h(`div.tip-conf${sure ? "" : ".unsure"}`, winnerLine) : null,
-      !isCorrected(r) && cands.length && (disagree || !sure) ? h("ul.tip-cands", cands.map((c) =>
+      !isCorrected(r) && !isVerified(r) && cands.length && (disagree || !sure) ? h("ul.tip-cands", cands.map((c) =>
         h("li", { style: { "--c": TEAM_COLOURS[c.team] } }, h("span", c.label), h("b", rallyTeamLabel(m, r, c.team))))) : null,
       h("dl",
         h("dt", "Duration"), h("dd", fmtDuration(r.duration)),
@@ -254,5 +255,6 @@ export function resultColour(r) {
 /** "Team A won" style text for a rally's result (the pair's names when partners rotate). */
 export function resultText(match, r, suffix = "") {
   if (r.winner_team) return `${rallyTeamLabel(match, r, r.winner_team)}${suffix}`;
+  if (r.not_a_point === true) return "Not a point";
   return r.end_reason === "let" ? "No point (let)" : "Result unknown";
 }

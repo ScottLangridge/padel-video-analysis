@@ -31,6 +31,10 @@ Status: [ ] idea · [~] in progress · [x] shipped · [-] rejected (why)
 - [x] **Export** (shipped: CSV from Stats and Rallies; deep links `?match=&view=&t=&rally=&playlist=`, "Copy link to this moment"): CSV of rallies/shots; share a clip link with timestamp (URL ?t=...&rally=...).
 
 ## Data quality / workflow
+- [x] **Review queue** (shipped: Review tab, `views/review*.js`; review 2026-12-17 "most valuable missing feature"): keyboard verdict per clip (1 / 2 winner, E / F / W unforced / forced error / winner by the last hitter, X not a point, H 1-4 last hitter, U skip, Z undo) over five queues (points a player lost, their errors, unsure winners, all, pipeline-flagged); answers saved as overrides (`verified`, `not_a_point`, `error_type`, `last_hitter`), double-buffered video so the next clip starts at once.
+  - [ ] Analyses should use the hand-checked fields: `error_type` instead of the unforced-error proxy in `outcomes` where set, a manual `rally.last_hitter` for who erred (the last shot's hitter today), and "based on N verified" notes in Insights.
+  - [ ] "Worst first" ordering for Points I lost (errors by the player first, then net / transition losses), and a per-player "what cost me points" summary built from the verified answers.
+  - [ ] Shot-level verdicts in the queue (wrong hitter of the error shot, shot type), and a reviewer name in the override annotations when several people check one match.
 - [ ] Correction UI (shipped v1): extend to hitter fixes, shot type, end reason, bulk "confirm" mode; recompute the score client-side.
 - [ ] Confidence everywhere: stats show ± or a "based on N, X% low-confidence" note.
 - [ ] One-command pipeline for a new video: `python3 pipeline/run.py --video <file>`, including calibration guidance and the Astra budget estimate before spending.

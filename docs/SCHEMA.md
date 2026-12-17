@@ -288,6 +288,29 @@ One entry per point, plus point lets (§2.1). They are ordered by `start_t` and 
   * `let`: a point let (§2.1). The point is replayed and `winner_team` is null. A service let does **not**
     end the rally.
   * `unknown`.
+* **Hand-checked results.** The web app's Review queue (docs/WEB.md) writes these rally fields
+  through `overrides.json` (§12), so they are marked manual like any patched field. The pipeline never
+  writes them, and `model.py` keeps them as unknown keys.
+  * `verified: true`: a person watched the rally and confirmed its result. Analyses give every field of
+    a verified rally confidence 1.0, except `score_before`, which stays derived
+    (`confidence.js fieldConfidence`). A verified rally is never tentative.
+  * `not_a_point: true`: the rally is not a point, for example a feed, a warm-up ball or a false
+    detection. It is always written together with `winner_team: null` (a manual null winner means
+    "not a point" to the score tally and to `isPoint`). `validate` warns when `not_a_point` has a winner.
+  * `error_type`: `"forced"` | `"unforced"`, how the error that ended the rally came about. It is only
+    meaningful with an error `end_reason` (`error`, `net`, `out_*`, `double_fault`). An answer "error"
+    keeps the specific kind already stored (`net`, `out_back`, ...) and only replaces a non-error
+    reason with `error`.
+  * `last_hitter`, `winner_team` and `end_reason` use their normal meaning. A manual `last_hitter`
+    wins over the one derived from the shots (rule 1 above), even when the pipeline missed the last hit.
+
+  ```jsonc
+  "rallies": { "R031": { "winner_team": "B", "end_reason": "net", "error_type": "unforced",
+                         "last_hitter": "P1", "verified": true },
+               "R121": { "not_a_point": true, "winner_team": null, "verified": true } }
+  ```
+  `validate` checks the types: `error_type` must be in `ERROR_TYPES`, and `not_a_point` and `verified`
+  must be booleans. Parity: the case "review answers" in `tests/model/cases.json`.
 * A rally's shots are **not stored inside it**. Each shot points to its rally (§9). The loader builds
   `rally.shots`.
 

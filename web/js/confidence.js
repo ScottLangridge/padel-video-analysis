@@ -1,6 +1,7 @@
 // How sure the data is about a rally's result and score. Pure functions, no DOM.
 // Sources (SCHEMA.md §11): rally.prov.<field>.confidence, else the record's confidence;
-// a manual override (prov.<field>.source === "manual") is certain.
+// a manual override (prov.<field>.source === "manual") is certain, and so is every field of a
+// rally a person verified (rally.verified, SCHEMA.md §5) except the derived score.
 import { CONFIDENCE, END_REASON_LABELS } from "./config.js";
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
@@ -9,10 +10,13 @@ const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 export function fieldConfidence(r, field) {
   const p = r?.prov?.[field];
   if (p?.source === "manual") return 1;
+  if (isVerified(r) && field !== "score_before") return 1;
   if (isNum(p?.confidence)) return p.confidence;
   return isNum(r?.confidence) ? r.confidence : null;
 }
 
+/** Did a person watch this rally and confirm its result (review queue)? */
+export const isVerified = (r) => r?.verified === true;
 export const isManual = (r, field = "winner_team") => r?.prov?.[field]?.source === "manual";
 /** Was the result (winner or end reason) corrected by hand? */
 export const isCorrected = (r) => isManual(r, "winner_team") || isManual(r, "end_reason");
@@ -21,7 +25,7 @@ export const winnerConfidence = (r) => fieldConfidence(r, "winner_team");
 
 /** A rally whose winner is uncertain: low confidence, or no winner although it was not a let. */
 export function isTentative(r, threshold = CONFIDENCE.tentative) {
-  if (!r || isManual(r, "winner_team")) return false;
+  if (!r || isManual(r, "winner_team") || isVerified(r)) return false;
   if (!r.winner_team) return r.end_reason !== "let";
   const c = winnerConfidence(r);
   return c != null && c < threshold;

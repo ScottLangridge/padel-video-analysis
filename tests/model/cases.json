@@ -13,6 +13,7 @@
     {"name": "delete rally cascades", "layers": [{"rallies": {"R002": null}}]},
     {"name": "M6 shot moved to another rally moves its events", "layers": [{"shots": {"R002-S03": {"rally_id": "R003"}}}]},
     {"name": "two layers, the later wins", "layers": [{"players": {"P1": {"name": "Scott"}}, "rallies": {"R001": {"winner_team": "A"}}}, {"players": {"P1": {"name": "Scotty"}}, "rallies": {"R001": {"winner_team": null}}}]},
-    {"name": "match-level patch and annotations", "layers": [{"match": {"title": "Tuesday", "teams": {"A": {"name": "Us"}}, "rallies": "ignored"}, "rallies": {"R007": {"end_reason": "out_back", "_t": 1102.5}}}]}
+    {"name": "match-level patch and annotations", "layers": [{"match": {"title": "Tuesday", "teams": {"A": {"name": "Us"}}, "rallies": "ignored"}, "rallies": {"R007": {"end_reason": "out_back", "_t": 1102.5}}}]},
+    {"name": "review answers: hand-checked result fields", "layers": [{"rallies": {"R004": {"not_a_point": true, "winner_team": null, "verified": true}, "R006": {"winner_team": "A", "end_reason": "net", "error_type": "forced", "last_hitter": "P3", "verified": true}, "R007": {"last_hitter": "P2"}}}, {"rallies": {"R006": {"error_type": "unforced"}, "R007": {"winner_team": "B", "end_reason": "winner", "verified": true}}}]}
   ]
 }

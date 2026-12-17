@@ -7,7 +7,7 @@ import {
   fmtTime, fmtNum, cmp, listen, legend, fmtStat, exportBar,
 } from "./common.js";
 import { rallyTeamLabel, pairName, setsLabel } from "../analyses/lineups.js";
-import { isTentative, isCorrected, winnerConfidence, confText, scoreSure } from "../confidence.js";
+import { isTentative, isCorrected, isVerified, winnerConfidence, confText, scoreSure } from "../confidence.js";
 
 const COLS = [
   { id: "index", label: "#", num: true, get: (r) => r.index },
@@ -108,9 +108,11 @@ export default function ralliesView() {
 
 /** Winner: the pair (names when partners rotate), marked when unsure or checked by hand. */
 function winnerCell(match, r, row) {
-  if (!row.winner_team) return h("span.pv-muted", row.end_reason === "let" ? "let" : "unknown");
+  const verified = isVerified(r) ? h("span.pv-verified", { title: "Verified in the Review queue" }, "✓ verified") : null;
+  if (!row.winner_team) return h("span.pv-muted", r.not_a_point === true ? "not a point" : row.end_reason === "let" ? "let" : "unknown", verified);
   const tag = h("span.pv-ptag", h("i.pv-dot.pv-dot-sq", { style: { background: teamColour(row.winner_team) } }), rallyTeamLabel(match, r, row.winner_team));
-  if (isCorrected(r)) tag.append(h("span.pv-checked", { title: "Checked by you" }, "✓"));
+  if (verified) tag.append(verified);
+  else if (isCorrected(r)) tag.append(h("span.pv-checked", { title: "Checked by you" }, "✓"));
   else if (isTentative(r)) tag.append(h("span.pv-unsure-tag", { title: `Unsure: ${confText(winnerConfidence(r))} confidence` }, "?"));
   return tag;
 }

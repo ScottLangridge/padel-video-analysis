@@ -4,6 +4,7 @@
 // Each view module exports a factory so a view keeps its own filter state between mounts.
 // Styles: web/css/views.css (the shell links it).
 import insightsView from "./insights.js";
+import reviewView from "./review.js";
 import statsView from "./stats.js";
 import servesView from "./serves.js";
 import heatmapsView from "./heatmaps.js";
@@ -15,10 +16,10 @@ import replayView from "./replay.js";
 import explorerView from "./explorer.js";
 import pipelineView from "./pipeline.js";
 
-// Tab order: overview first (Insights, Stats, Player card), then watching play (Rally replay,
+// Tab order: overview first (Insights, Review queue, Stats, Player card), then watching play (Rally replay,
 // Shot explorer, Serves, Heatmaps), then lists and timelines (Rallies, Momentum, Highlights),
 // then tooling (Pipeline). The Viewer is the shell's built-in first tab.
-export const views = [insightsView(), statsView(), playerCardView(), replayView(), explorerView(), servesView(), heatmapsView(),
+export const views = [insightsView(), reviewView(), statsView(), playerCardView(), replayView(), explorerView(), servesView(), heatmapsView(),
   ralliesView(), momentumView(), highlightsView(), pipelineView()];
 export const viewsById = Object.fromEntries(views.map((v) => [v.id, v]));
 /** First tab of each group after the Viewer: the shell leaves a small gap before it. */

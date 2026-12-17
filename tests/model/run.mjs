@@ -5,7 +5,7 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { applyOverrides, normalise, buildModel, upgrade } from "../../web/js/model.js";
+import { applyOverrides, normalise, buildModel, upgrade, isPoint } from "../../web/js/model.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const raw = JSON.parse(readFileSync(path.join(root, "data/synthetic/match.json"), "utf8"));
@@ -63,6 +63,16 @@ check(bm && bm.rallies.length === raw.rallies.length && bm.warnings.length >= 2,
 const m6 = res["M6 shot moved to another rally moves its events"];
 check(m6.events.filter((e) => e.shot_id === "R002-S03").every((e) => e.rally_id === "R003"), "M6: events follow their shot's rally");
 check(res["delete rally cascades"].events.every((e) => e.rally_id !== "R002") && res["delete rally cascades"].segments.every((s) => s.rally_id !== "R002"), "rally delete cascades");
+
+// Review answers (SCHEMA.md §5 "Hand-checked results"): the fields merge like any rally field
+// (parity above covers Python), are marked manual, and a manual last_hitter beats the shots.
+const rv = res["review answers: hand-checked result fields"];
+const nap = rally(rv, "R004");
+check(nap.not_a_point === true && nap.winner_team == null && nap.verified === true && nap.prov.not_a_point?.source === "manual", "review: not_a_point + winner_team null, manual");
+check(rally(rv, "R006").error_type === "unforced" && rally(rv, "R006").last_hitter === "P3", "review: error_type (later layer wins), last_hitter set");
+check(rally(rv, "R007").last_hitter === "P2" && rally(rv, "R007").prov.last_hitter?.source === "manual", "review: a manual last_hitter beats the derived one");
+const rvm = buildModel({ ...raw, tracks: null }, { overrides: [{ rallies: { R004: { not_a_point: true, winner_team: null, verified: true } } }] });
+check(!isPoint(rvm.index.rallies.get("R004")), "review: a not_a_point rally is not a point (isPoint)");
 
 // M1: a let keeps the attempt number; M3: the pre-serve bounce is never the serve's bounce
 const syn = buildModel({ ...raw, tracks: null });
