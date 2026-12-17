@@ -3,16 +3,16 @@
 Status: [ ] idea · [~] in progress · [x] shipped · [-] rejected (why)
 
 ## Coaching insights (highest user value)
-- [ ] **Insights page / "match report"**: auto-generated, plain-English findings ranked by importance, each with a "watch the clips" button. E.g. "P2 lost 9 of 12 points when both of their team were back", "Your lob from the back led to you winning the net 70% of the time", "P3's serves to the T won 64% vs 38% wide". A rule library over the analyses: each rule = condition + template + clip set. Easy to extend.
-- [ ] **Formation analysis**: team formation per moment (both net / both back / split) and points won by formation; transitions (who gets to the net first after a lob).
-- [ ] **Net-gaining**: after each lob, did the lobbing team take the net? How long did it take?
-- [ ] **Shot-outcome chains**: what happens after each shot type (e.g. after P1's bandeja, opponents' next-shot quality / winner %).
-- [ ] **Pressure points**: performance on break points / game points / deuce (from the score model).
-- [ ] **Error map**: where on court each player makes errors from (contact position), and what kind.
+- [x] **Insights page / "match report"** (shipped: Insights tab, `web/js/insights/`): auto-generated, plain-English findings ranked by importance, each with a "watch the clips" button. E.g. "P2 lost 9 of 12 points when both of their team were back", "Your lob from the back led to you winning the net 70% of the time", "P3's serves to the T won 64% vs 38% wide". A rule library over the analyses: each rule = condition + template + clip set. Easy to extend.
+- [x] **Formation analysis** (shipped: `formations`; transitions not yet): team formation per moment (both net / both back / split) and points won by formation; transitions (who gets to the net first after a lob).
+- [x] **Net-gaining** (shipped: `net-gaining`): after each lob, did the lobbing team take the net? How long did it take?
+- [x] **Shot-outcome chains** (shipped: `chains`): what happens after each shot type (e.g. after P1's bandeja, opponents' next-shot quality / winner %).
+- [x] **Pressure points** (shipped: `pressure`; needs confident scores): performance on break points / game points / deuce (from the score model).
+- [x] **Error map** (shipped: `error-map` data + rules; no court drawing yet): where on court each player makes errors from (contact position), and what kind.
 - [ ] **Return of serve** stats: return depth, return errors, points won when returning.
-- [ ] **Movement**: sprint counts, top speed, reaction time after the opponent's hit, split-step proxy, distance per point.
+- [~] **Movement** (shipped: distance per point, top speed, sprints; not yet reaction time / split step): sprint counts, top speed, reaction time after the opponent's hit, split-step proxy, distance per point.
 - [ ] **Partner coordination**: lateral spacing, "moving together" correlation, gap exposure (middle shots between partners).
-- [ ] **Fatigue/trend over match**: per-set trends (speed, error rate, rally length).
+- [~] **Fatigue/trend over match** (shipped: set 1 vs last set running and error rate in Insights): per-set trends (speed, error rate, rally length).
 
 ## Views
 - [ ] **Rally replay 2D/3D**: animated top-down (or simple three-axis 3D) replay of the ball path with height, players, bounce marks; scrub synced to the video.

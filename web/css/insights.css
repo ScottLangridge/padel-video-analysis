@@ -1,0 +1,101 @@
+/* Insights view (web/js/views/insights.js). Loaded by that module. Uses the .pv-view
+   variables from views.css (which fall back to app.css tokens). */
+
+.pv-insights {
+  --pv-good: var(--in, #5fd39a);
+  --pv-bad: #f2a93b;                 /* "work on": amber, not the error red */
+  max-width: 1280px;
+}
+
+/* ------------------------------------------------------------ summary */
+.pv-ins-summary { display: flex; flex-direction: column; gap: 14px; }
+.pv-ins-title { display: flex; align-items: baseline; flex-wrap: wrap; gap: 4px 14px; }
+.pv-ins-title h2 { margin: 0; font-size: 24px; font-weight: 600; letter-spacing: .01em; }
+.pv-ins-sub { color: var(--pv-muted); font-size: 13px; }
+.pv-ins-summary-grid { display: grid; grid-template-columns: minmax(330px, 1.15fr) minmax(300px, 1fr) minmax(170px, .55fr); gap: 12px; align-items: start; }
+@media (max-width: 1000px) { .pv-ins-summary-grid { grid-template-columns: 1fr; } }
+.pv-ins-block, .pv-ins-stat {
+  background: var(--pv-surface); border: 1px solid var(--pv-line); border-radius: var(--pv-r-md);
+  padding: 12px 14px; display: flex; flex-direction: column; gap: 8px; min-width: 0;
+}
+.pv-ins-block-title, .pv-ins-stat-label { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; color: var(--pv-muted); }
+
+.pv-ins-sets { border-collapse: collapse; width: 100%; font-size: 13px; }
+.pv-ins-sets th { text-align: left; font-weight: 500; color: var(--pv-muted); white-space: nowrap; padding: 4px 8px 4px 0; }
+.pv-ins-sets td { padding: 4px 0; }
+.pv-ins-side { width: 50%; }
+.pv-ins-left { text-align: right; }
+.pv-ins-pair { display: inline-flex; align-items: center; gap: 6px; white-space: nowrap; }
+.pv-ins-games { font-size: 22px; font-weight: 600; text-align: center; min-width: 1.6em; color: var(--pv-muted); padding: 0 4px !important; }
+.pv-ins-games.won { color: var(--pv-text); }
+.pv-ins-dash { color: var(--pv-faint); text-align: center; }
+.pv-ins-unf { font-size: 11px; color: var(--pv-faint); }
+.pv-ins-q { font-size: 12px; color: var(--pv-muted); }
+
+.pv-ins-stats { display: grid; grid-template-rows: repeat(3, auto); gap: 8px; }
+.pv-ins-stat { gap: 2px; padding: 9px 12px; }
+.pv-ins-stat-value { font-size: 20px; font-weight: 600; }
+.pv-ins-stat-sub { font-size: 11px; color: var(--pv-faint); }
+.pv-ins-stat.pv-play:hover, .pv-ins-pairrow.pv-play:hover { border-color: var(--pv-line-2); background: var(--pv-surface-2); }
+
+.pv-ins-pairs { display: flex; flex-direction: column; gap: 6px; }
+.pv-ins-pairrow { display: grid; grid-template-columns: minmax(130px, 1.2fr) minmax(80px, 1fr) 92px; align-items: center; gap: 10px; font-size: 13px; padding: 3px 4px; border-radius: var(--pv-r-sm); border: 1px solid transparent; }
+.pv-ins-pairname { white-space: nowrap; overflow: hidden; text-overflow: ellipsis; }
+.pv-ins-setlabel { color: var(--pv-faint); font-size: 11px; }
+.pv-ins-pairval { text-align: right; font-weight: 600; white-space: nowrap; }
+
+.pv-ins-datanote { font-size: 12px; color: var(--pv-muted); border: 1px dashed var(--pv-line-2); border-radius: var(--pv-r-md); padding: 7px 12px; }
+.pv-ins-datanote summary { cursor: pointer; }
+.pv-ins-datanote ul { margin: 6px 0 2px; padding-left: 18px; display: flex; flex-direction: column; gap: 3px; }
+
+/* ------------------------------------------------------------ findings */
+.pv-ins-section { display: flex; flex-direction: column; gap: 10px; }
+.pv-ins-top, .pv-ins-all { display: flex; flex-direction: column; gap: 6px; }
+.pv-ins-item {
+  display: grid; grid-template-columns: 34px 1fr; gap: 12px; align-items: start;
+  background: var(--pv-surface); border: 1px solid var(--pv-line); border-left: 3px solid var(--pv-muted);
+  border-radius: var(--pv-r-md); padding: 10px 14px 10px 10px;
+}
+.pv-ins-strength { border-left-color: var(--pv-good); }
+.pv-ins-weakness { border-left-color: var(--pv-bad); }
+.pv-ins-play {
+  width: 34px; height: 34px; border-radius: 50%; border: 1px solid var(--pv-line-2);
+  background: var(--pv-surface-2); color: var(--pv-text); font-size: 12px; display: grid; place-items: center; padding: 0 0 0 2px;
+}
+.pv-ins-play:hover:not([disabled]) { border-color: var(--pv-accent); color: var(--pv-accent); }
+.pv-ins-play[disabled] { opacity: .35; cursor: default; }
+.pv-ins-body { display: flex; flex-direction: column; gap: 4px; min-width: 0; }
+.pv-ins-head { font-size: 14.5px; line-height: 1.4; display: flex; gap: 8px; align-items: baseline; }
+.pv-ins-mark {
+  flex: none; display: inline-grid; place-items: center; width: 17px; height: 17px; border-radius: 50%;
+  font-size: 12px; font-weight: 700; color: var(--pv-bg); background: var(--pv-muted); transform: translateY(-1px);
+}
+.pv-ins-strength .pv-ins-mark { background: var(--pv-good); }
+.pv-ins-weakness .pv-ins-mark { background: var(--pv-bad); }
+.pv-ins-detail { font-size: 12.5px; color: var(--pv-muted); }
+.pv-ins-meta { display: flex; flex-wrap: wrap; align-items: center; gap: 4px 12px; font-size: 11.5px; color: var(--pv-muted); margin-top: 2px; }
+.pv-ins-cat { border: 1px solid var(--pv-line-2); border-radius: 99px; padding: 0 8px; }
+.pv-ins-n { color: var(--pv-faint); }
+.pv-ins-note { font-size: 11.5px; color: var(--pv-bad); opacity: .9; }
+.pv-ins-warn { color: var(--pv-bad); cursor: help; }
+
+/* ------------------------------------------------------------ player cards */
+.pv-ins-cards { display: grid; grid-template-columns: repeat(auto-fit, minmax(290px, 1fr)); gap: 12px; }
+.pv-ins-card {
+  background: var(--pv-surface); border: 1px solid var(--pv-line); border-top: 3px solid var(--pc, var(--pv-muted));
+  border-radius: var(--pv-r-md); padding: 12px 14px; display: flex; flex-direction: column; gap: 12px; min-width: 0;
+}
+.pv-ins-card-head { display: flex; align-items: center; gap: 8px; }
+.pv-ins-card-head h3 { margin: 0; font-size: 16px; font-weight: 600; }
+.pv-ins-card-head .pv-dot { width: 11px; height: 11px; }
+.pv-ins-list { display: flex; flex-direction: column; gap: 5px; }
+.pv-ins-list-title { font-size: 11px; text-transform: uppercase; letter-spacing: .07em; font-weight: 600; }
+.pv-ins-good .pv-ins-list-title { color: var(--pv-good); }
+.pv-ins-bad .pv-ins-list-title { color: var(--pv-bad); }
+.pv-ins-compact { grid-template-columns: 26px 1fr; gap: 9px; padding: 7px 10px 7px 8px; background: var(--pv-surface-2); border-color: transparent; border-left-width: 2px; }
+.pv-ins-compact .pv-ins-play { width: 26px; height: 26px; font-size: 10px; }
+.pv-ins-compact .pv-ins-head { font-size: 13px; line-height: 1.38; }
+.pv-ins-none { font-size: 12px; color: var(--pv-faint); font-style: italic; }
+
+.pv-ins-allhead { display: flex; align-items: baseline; gap: 12px; }
+.pv-ins-count { font-size: 12px; color: var(--pv-faint); }
