@@ -1,10 +1,11 @@
 """astra.ask end to end with a fake `codex` (zero credits): the paid path, the cache and the
 pay-safety rules, on a temporary match directory.
 
-Pinned on synthetic input: the cache-key recipe (a changed key re-pays every cached answer), the
-codex command line, the files a paid call writes and their format, cache hits (incl. the legacy
-key and a result rebuilt from answer.json), malformed and incomplete answers being cached, quota
-attempts not counting, and the MAX_ATTEMPTS refusal.
+Pinned on synthetic input: the cache-key recipe (a changed key re-pays every cached answer; the
+flag string and exec script it hashes are frozen), the codex command line, the files a paid call
+writes and their format, cache hits (incl. the legacy key, a result rebuilt from answer.json with
+its delivery check, and the tag file re-pointed on a hit), malformed and incomplete answers being
+cached, quota attempts not counting, and the MAX_ATTEMPTS refusal.
 
 Run: python3 tests/pipeline/test_astra_ask.py
 """
@@ -20,12 +21,19 @@ from pathlib import Path
 from _lib import ROOT  # also puts pipeline/ on sys.path
 import astra  # noqa: E402
 
-# The exact invocation flags. They are hashed into every cache key: changing them (even dropping
-# the stale local-video flag) re-pays every answer that only ask()'s cache protects.
+# The exact invocation flags (what codex is given).
 FLAGS = ["-c", "skills.include_instructions=false", "-c", "include_permissions_instructions=false",
-         "-c", "include_environment_context=false", "-c", "mcp_servers.local-video.enabled=false",
+         "-c", "include_environment_context=false",
          "--disable", "code_mode_host_output_truncation", "-c", "tool_output_token_limit=200000",
          "--sandbox", "read-only", "--skip-git-repo-check", "--json"]
+# The flag string hashed into every cache key: FROZEN at the flags the cached answers were made
+# with, incl. the local-video flag that is no longer passed. Changing it re-pays every answer.
+KEY_FLAGS = ("-c skills.include_instructions=false -c include_permissions_instructions=false "
+             "-c include_environment_context=false -c mcp_servers.local-video.enabled=false "
+             "--disable code_mode_host_output_truncation -c tool_output_token_limit=200000 "
+             "--sandbox read-only --skip-git-repo-check --json")
+# sha256[:16] of the exec-script prompt hashed into every key (for VIEW below): pins _JS/_prompt.
+PROMPT_SHA = "188623dc23484eb6"
 RESULT_KEYS = ["status", "delivery", "requests", "key", "tag", "purpose", "offset_s", "clip", "source",
                "view", "effort", "usage", "answer", "answer_raw", "meta", "created", "cached"]
 SCHEMA = {"type": "object", "properties": {"n": {"type": "integer"}}}
@@ -43,7 +51,7 @@ def expected_keys(clip: Path, task: str, effort="low", view=VIEW) -> tuple[str, 
     """The key recipe, written out independently of astra.py: (key, legacy_key)."""
     parts = [clip.read_bytes(), task.encode(), json.dumps(SCHEMA, sort_keys=True).encode(),
              json.dumps(view, sort_keys=True).encode(),
-             f"gpt-6.3-astra|{effort}|{' '.join(FLAGS)}".encode(),
+             f"gpt-6.3-astra|{effort}|{KEY_FLAGS}".encode(),
              astra._prompt("<CLIP>", "", view).encode()]
     return sha(*parts, f"source={clip.name}".encode()), sha(*parts)   # source: relative to ROOT
 
@@ -99,6 +107,10 @@ def ask(clip, task="count", **kw):
 
 def run(t: Path, clip: Path, fake: FakeCodex, ledger: Path) -> None:
     base = t / "work/m/astra"
+    # 0. the frozen key material: flags and exec script
+    assert astra.KEY_FLAGS == KEY_FLAGS
+    assert hashlib.sha256(astra._prompt("<CLIP>", "", VIEW).encode()).hexdigest()[:16] == PROMPT_SHA
+    assert "local-video" not in " ".join(astra.CODEX_FLAGS)
     key, legacy = expected_keys(clip, "count")
     # 1. a paid call: the key recipe, the command line, every file it writes
     r = ask(clip, tag="t1", purpose="p1", meta={"chunk": "c01"})
@@ -127,6 +139,21 @@ def run(t: Path, clip: Path, fake: FakeCodex, ledger: Path) -> None:
     # 2. cached: no call, the same answer
     r2 = ask(clip, tag="t1", purpose="p1")
     assert len(fake.calls) == 1 and r2["cached"] is True and r2["answer"] == {"n": 3} and r2["key"] == key
+    # 2b. a cache hit re-points the tag file at the answer when it is missing or holds another key
+    #     (a re-plan's call with the same tag overwrote it, A-4); never in a dry run
+    tagf = base / "t1.json"
+    tagf.unlink()
+    ask(clip, tag="t1", dry_run=True)
+    assert not tagf.exists()
+    ask(clip, tag="t1")
+    assert tagf.read_text() == txt and len(fake.calls) == 1
+    tagf.write_text(json.dumps({"key": "0123456789abcdef", "answer": {"n": 99}}))
+    ask(clip, tag="t1")
+    assert tagf.read_text() == txt
+    tagf.write_text(json.dumps({"key": key, "note": "same key: left alone"}))
+    ask(clip, tag="t1")
+    assert json.loads(tagf.read_text()) == {"key": key, "note": "same key: left alone"}
+    tagf.write_text(txt)
     # 3. dry run of a new question: the key, no call
     d = ask(clip, task="other", dry_run=True)
     assert d == {"key": expected_keys(clip, "other")[0], "dry_run": True} and len(fake.calls) == 1
@@ -135,12 +162,23 @@ def run(t: Path, clip: Path, fake: FakeCodex, ledger: Path) -> None:
     (base / "cache" / expected_keys(clip, "legacy q")[1] / "result.json").write_text(json.dumps({"answer": {"n": 1}}))
     r4 = ask(clip, task="legacy q")
     assert r4 == {"answer": {"n": 1}, "status": "ok", "cached": True} and len(fake.calls) == 1
-    # 5. answer.json without result.json (died between the two writes): rebuilt, not re-paid
-    k5 = expected_keys(clip, "rebuild")[0]
-    (base / "cache" / k5).mkdir(parents=True)
-    (base / "cache" / k5 / "answer.json").write_text('{"n": 5}')
-    r5 = ask(clip, task="rebuild")
-    assert r5["rebuilt"] and r5["answer"] == {"n": 5} and r5["status"] == "ok" and r5["key"] == k5
+    # 5. answer.json without result.json (died between the two writes): rebuilt, not re-paid,
+    #    with the delivery check run on the cached event log (A-11)
+    def rebuild(task, events):
+        k = expected_keys(clip, task)[0]
+        (base / "cache" / k).mkdir(parents=True)
+        (base / "cache" / k / "answer.json").write_text('{"n": 5}')
+        if events is not None:
+            (base / "cache" / k / "events.jsonl").write_text(events)
+        r = ask(clip, task=task)
+        assert r["rebuilt"] and r["cached"] and r["answer"] == {"n": 5} and r["key"] == k, r
+        return r
+    r5 = rebuild("rebuild", event_log(10, 40000))
+    assert r5["status"] == "ok" and r5["delivery"]["ok"] and r5["usage"]["input_tokens"] == 40000
+    r5 = rebuild("rebuild partial", event_log(10, 20500))       # too few input tokens: partial
+    assert r5["status"] == "incomplete_delivery" and not r5["delivery"]["ok"]
+    r5 = rebuild("rebuild no log", None)                        # cannot be verified
+    assert r5["status"] == "incomplete_delivery" and r5["delivery"] == {"ok": False, "unverified": True}
     assert len(fake.calls) == 1
     # 6. malformed and incomplete answers are cached as such, never re-asked by ask()
     fake.answer = "no json here"

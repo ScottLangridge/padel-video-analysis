@@ -15,7 +15,7 @@ agree on everything (which answer counts as usable, whether other errors stop th
 progress is logged). Those differences are written out as per-job configuration (AstraJob
 attributes and hooks) and marked "deliberately preserved": unifying them changes which answers
 are used or re-asked, so each needs its own decision (review meta/reviews/2026-12-17-tidy/astra.md
-A-2, A-3, A-5, A-9, A-17).
+A-3, A-9, A-17).
 """
 from __future__ import annotations
 
