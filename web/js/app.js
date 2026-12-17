@@ -1,0 +1,133 @@
+// App shell: pick a match, load it, build the header + tabs, create the shared Player,
+// mount the Viewer and any views registered in views/registry.js.
+//
+// URL parameters:
+//   ?match=<id>      which data/<id>/match.json to load (default: first from /api/matches)
+//   ?view=<id>       open a tab
+//   ?video=<url>     play another video file (dev aid; e.g. a proxy with another name)
+
+import { loadMatch } from "./model.js";
+import * as config from "./config.js";
+import { h } from "./ui/dom.js";
+import { createStore } from "./ui/store.js";
+import { renderScoreboard } from "./ui/scoreboard.js";
+import { Player } from "./viewer/player.js";
+import { Viewer } from "./viewer/viewer.js";
+import { bindKeys } from "./viewer/keyboard.js";
+
+const params = new URLSearchParams(location.search);
+const root = document.getElementById("app");
+
+async function listMatches() {
+  try {
+    const res = await fetch("/api/matches");
+    if (res.ok) return await res.json();
+  } catch { /* static hosting without the API */ }
+  return [{ id: "synthetic", title: "synthetic" }];
+}
+
+async function loadViews() {
+  try {
+    const mod = await import("./views/registry.js");
+    return (mod.views ?? mod.default ?? []).filter((v) => v && v.id && v.mount);
+  } catch (err) {
+    // Missing registry is normal early on; a broken one is worth a console line.
+    if (!/Failed to fetch|Importing a module script failed|404/.test(String(err))) console.warn("views/registry.js:", err);
+    return [];
+  }
+}
+
+function fatal(title, detail) {
+  root.replaceChildren(h("div.fatal", h("h1", title), h("p", detail)));
+}
+
+async function main() {
+  const matches = await listMatches();
+  if (!matches.length) return fatal("No matches yet", "Put a match in data/<id>/match.json (see docs/SCHEMA.md), then reload.");
+  const id = params.get("match") ?? matches[0].id;
+
+  let match;
+  try {
+    match = await loadMatch(id);
+  } catch (err) {
+    return fatal(`Couldn't load match "${id}"`, String(err.message ?? err));
+  }
+  document.title = `${match.title} | Padel Video Coach`;
+
+  const state = createStore({ matchId: id });
+  const video = h("video", { playsinline: true, preload: "auto", disablePictureInPicture: true });
+  video.muted = state.get("muted");
+  state.on("muted", (m) => { video.muted = m; });
+  const player = new Player(video, match, state);
+
+  // --- shell ------------------------------------------------------------------------
+  const tabsEl = h("nav.tabs", { role: "tablist" });
+  const scoreEl = h("div.scoreboard", { "aria-label": "Score" });
+  const picker = h("select.match-picker", {
+    "aria-label": "Match",
+    on: { change: (e) => { const u = new URL(location.href); u.searchParams.set("match", e.target.value); location.href = u; } },
+  }, matches.map((m) => h("option", { value: m.id, selected: m.id === id }, m.title ?? m.id)));
+  const header = h("header.app-head",
+    h("div.brand", { title: "Padel Video Coach" }, h("span.brand-mark", { "aria-hidden": "true" }), h("span", "Padel Video Coach")),
+    h("div.match-meta", picker, match.ext?.synthetic ? h("span.badge", { title: "Generated test data, not a real match" }, "Synthetic data") : null),
+    tabsEl,
+    scoreEl);
+  const main = h("main.app-main");
+  root.replaceChildren(header, main);
+
+  const viewerPane = h("section.pane.viewer", { role: "tabpanel", id: "pane-viewer" });
+  main.append(viewerPane);
+  const viewer = new Viewer(viewerPane, { match, player, state, video });
+  renderScoreboard(scoreEl, match, player, state);
+
+  // --- views ------------------------------------------------------------------------
+  const app = { showView };
+  const ctx = { match, player: player.facade(app), config, state };
+  const views = [{ id: "viewer", title: "Viewer", builtin: true }, ...(await loadViews())];
+  const panes = new Map([["viewer", viewerPane]]);
+  let active = null;
+
+  function showView(vid) {
+    const v = views.find((x) => x.id === vid) ?? views[0];
+    if (active?.id === v.id) return;
+    if (active && !active.builtin) {
+      try { active.unmount?.(); } catch (err) { console.error(err); }
+      panes.get(active.id)?.replaceChildren();
+    }
+    if (active?.builtin && !v.builtin) player.pause();
+    for (const [pid, pane] of panes) pane.hidden = pid !== v.id;
+    if (!v.builtin) {
+      let pane = panes.get(v.id);
+      if (!pane) { pane = h("section.pane.view", { role: "tabpanel", id: `pane-${v.id}` }); panes.set(v.id, pane); main.append(pane); }
+      pane.hidden = false;
+      try { v.mount(pane, ctx); } catch (err) {
+        console.error(err);
+        pane.replaceChildren(h("div.fatal", h("h1", `${v.title} failed to open`), h("p", String(err.message ?? err))));
+      }
+    }
+    viewer.setHidden(!v.builtin);
+    active = v;
+    for (const b of tabsEl.children) b.setAttribute("aria-selected", String(b.dataset.id === v.id));
+    state.set("view", v.id);
+    const u = new URL(location.href);
+    if (v.id === "viewer") u.searchParams.delete("view"); else u.searchParams.set("view", v.id);
+    history.replaceState(null, "", u);
+  }
+
+  tabsEl.append(...views.map((v) => h("button.tab", {
+    role: "tab", dataset: { id: v.id }, "aria-controls": `pane-${v.id}`, on: { click: () => showView(v.id) },
+  }, v.title)));
+  if (views.length < 2) { tabsEl.classList.add("single"); document.body.classList.add("one-view"); }
+  showView(params.get("view") ?? "viewer");
+
+  bindKeys({ player, state, viewer, isViewerActive: () => active?.id === "viewer" });
+
+  // Video last: the UI is usable before the (big) proxy starts loading.
+  const proxy = match.video.proxy?.path ?? null;
+  player.clock.load(params.get("video") ?? (proxy ? `/${proxy}` : null));
+
+  // Handy in the console.
+  Object.assign(window, { padel: { match, player, state, ctx, viewer } });
+}
+
+main().catch((err) => { console.error(err); fatal("Something broke while starting", String(err.message ?? err)); });

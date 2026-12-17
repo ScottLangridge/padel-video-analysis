@@ -1,0 +1,272 @@
+// Overlay: a canvas over the video, aligned to the displayed video rectangle.
+//
+// Everything is drawn in SOURCE pixel space (match.video.source, e.g. 1920x1080), which
+// is what event `px` and track `bx/by/u/v` use. One transform maps source px to the
+// letterboxed video rect on screen, so layers never deal with scaling.
+//
+// Add a layer: push an object onto LAYERS (or call registerLayer) with
+//   { id, label, key?, default: bool, draw(g, f) }
+// where g is the CanvasRenderingContext2D (already transformed to source px) and f is
+// the frame: { t, match, rally, scale (screen px per source px), names, px(court) }.
+
+import { eventsBetween, sampleTrack, trackSamples, pxFromCourt } from "../model.js";
+import { COURT } from "../config.js";
+import { alpha } from "../ui/dom.js";
+
+const BALL = "#e4f25c";         // optic yellow: the ball and nothing else
+let FONT = "sans-serif";      // set from the CSS --font-ui variable by Overlay
+const IN = "#5fd39a", OUT = "#ff5d5d", UNKNOWN = "#b9c4c2";
+
+export const LAYERS = [
+  {
+    id: "court", label: "Court lines", key: "1", default: false,
+    draw(g, f) {
+      if (!f.match.calibration) return;
+      const W = COURT.halfWidth, L = COURT.halfLength, S = COURT.serviceLine;
+      const lines = [
+        [[-W, -L], [W, -L], [W, L], [-W, L], [-W, -L]],
+        [[-W, S], [W, S]], [[-W, -S], [W, -S]], [[0, -S], [0, S]],
+      ];
+      g.lineWidth = 2 / f.scale;
+      g.strokeStyle = "rgba(255,255,255,0.55)";
+      for (const ln of lines) strokePath(g, densify(ln).map(f.px));
+      g.strokeStyle = "rgba(255,255,255,0.85)";
+      g.lineWidth = 3 / f.scale;
+      strokePath(g, densify([[-W - 0.3, 0], [W + 0.3, 0]]).map(f.px));
+    },
+  },
+  {
+    id: "boxes", label: "Player boxes", key: "2", default: false,
+    draw(g, f) {
+      for (const p of f.match.players) {
+        const s = sampleTrack(f.match, "players", p.id, f.t);
+        if (!s || !Number.isFinite(s.bx) || !Number.isFinite(s.bw)) continue;
+        g.strokeStyle = alpha(p.colour, 0.9);
+        g.lineWidth = 2 / f.scale;
+        cornerBox(g, s.bx, s.by, s.bw, s.bh, Math.min(s.bw, s.bh) * 0.25);
+      }
+    },
+  },
+  {
+    id: "players", label: "Player labels", key: "3", default: true,
+    draw(g, f) {
+      for (const p of f.match.players) {
+        const s = sampleTrack(f.match, "players", p.id, f.t);
+        if (!s) continue;
+        let foot;
+        if (Number.isFinite(s.bx) && Number.isFinite(s.bw)) foot = [s.bx + s.bw / 2, s.by + s.bh];
+        else if (Number.isFinite(s.x)) foot = f.px([s.x, s.y]);
+        if (!foot) continue;
+        const r = 7 / f.scale;
+        g.fillStyle = "rgba(0,0,0,0.35)";
+        g.beginPath(); g.ellipse(foot[0], foot[1], r * 2.2, r * 0.9, 0, 0, Math.PI * 2); g.fill();
+        g.fillStyle = p.colour;
+        g.beginPath(); g.ellipse(foot[0], foot[1], r * 1.4, r * 0.6, 0, 0, Math.PI * 2); g.fill();
+        const top = Number.isFinite(s.by) ? s.by : foot[1] - 120;
+        label(g, p.name, foot[0], top - 8 / f.scale, p.colour, f.scale);
+      }
+    },
+  },
+  {
+    id: "trail", label: "Ball trail", key: "4", default: true,
+    draw(g, f) {
+      const pts = [...trackSamples(f.match, "ball", "ball", f.t - 1, f.t)]
+        .filter((s) => Number.isFinite(s.u) && Number.isFinite(s.v));
+      if (!pts.length) return;
+      g.lineCap = "round";
+      for (let i = 1; i < pts.length; i++) {
+        const a = pts[i - 1], b = pts[i];
+        if (b.t - a.t > 0.25) continue;                 // don't bridge detection gaps
+        const age = f.t - b.t;
+        g.strokeStyle = alpha(BALL, Math.max(0, 0.85 * (1 - age)));
+        g.lineWidth = (2 + 4 * (1 - age)) / f.scale;
+        g.beginPath(); g.moveTo(a.u, a.v); g.lineTo(b.u, b.v); g.stroke();
+      }
+      const last = pts[pts.length - 1];
+      if (f.t - last.t < 0.15) {
+        const cur = sampleTrack(f.match, "ball", "ball", f.t) ?? last;
+        const u = Number.isFinite(cur.u) ? cur.u : last.u, v = Number.isFinite(cur.v) ? cur.v : last.v;
+        g.fillStyle = BALL;
+        g.shadowColor = BALL; g.shadowBlur = 12 / f.scale;
+        g.beginPath(); g.arc(u, v, 6 / f.scale, 0, Math.PI * 2); g.fill();
+        g.shadowBlur = 0;
+      }
+    },
+  },
+  {
+    id: "bounces", label: "Bounces", key: "5", default: true,
+    draw(g, f) {
+      const LIFE = 1.6;
+      for (const e of eventsBetween(f.match, f.t - LIFE, f.t, ["bounce"])) {
+        if (!e.px) continue;
+        const age = (f.t - e.t) / LIFE;
+        const c = e.in === true ? IN : e.in === false ? OUT : UNKNOWN;
+        const a = 1 - age;
+        g.strokeStyle = alpha(c, a);
+        g.lineWidth = 2.5 / f.scale;
+        // Ground-plane ring: flattened like a spot on the floor.
+        const r = (10 + 16 * Math.min(1, age * 3)) / f.scale;
+        g.beginPath(); g.ellipse(e.px[0], e.px[1], r, r * 0.45, 0, 0, Math.PI * 2); g.stroke();
+        g.fillStyle = alpha(c, a);
+        g.beginPath(); g.ellipse(e.px[0], e.px[1], 4 / f.scale, 2 / f.scale, 0, 0, Math.PI * 2); g.fill();
+        if (e.in === false && age < 0.8) label(g, "OUT", e.px[0], e.px[1] - 14 / f.scale, OUT, f.scale);
+      }
+    },
+  },
+  {
+    id: "hits", label: "Hits", key: "6", default: true,
+    draw(g, f) {
+      const LIFE = 0.9;
+      for (const e of eventsBetween(f.match, f.t - LIFE, f.t, ["hit"])) {
+        if (!e.px) continue;
+        const p = f.match.index.players.get(e.player);
+        const c = p?.colour ?? "#ffffff";
+        const age = (f.t - e.t) / LIFE;
+        g.strokeStyle = alpha(c, 1 - age);
+        g.lineWidth = 3 / f.scale;
+        const r = (8 + 22 * age) / f.scale;
+        g.beginPath(); g.arc(e.px[0], e.px[1], r, 0, Math.PI * 2); g.stroke();
+        const shot = e.shot_id ? f.match.index.shots.get(e.shot_id) : null;
+        const text = [p?.name ?? e.player ?? "?", shot?.type && shot.type !== "unknown" ? shot.type : null]
+          .filter(Boolean).join("  ");
+        // Below the contact point: the player's name label already sits above their head.
+        if (age < 0.85) label(g, text, e.px[0], e.px[1] + r + 24 / f.scale, c, f.scale, 1 - age * 0.6);
+      }
+    },
+  },
+];
+
+export function registerLayer(layer) {
+  const i = LAYERS.findIndex((l) => l.id === layer.id);
+  if (i >= 0) LAYERS[i] = layer; else LAYERS.push(layer);
+}
+
+// --- drawing helpers ------------------------------------------------------------
+
+function strokePath(g, pts) {
+  g.beginPath();
+  pts.forEach(([x, y], i) => (i ? g.lineTo(x, y) : g.moveTo(x, y)));
+  g.stroke();
+}
+
+/** Split court-space polylines into short pieces so the projection stays smooth. */
+function densify(pts, step = 0.5) {
+  const out = [pts[0]];
+  for (let i = 1; i < pts.length; i++) {
+    const [ax, ay] = pts[i - 1], [bx, by] = pts[i];
+    const n = Math.max(1, Math.ceil(Math.hypot(bx - ax, by - ay) / step));
+    for (let k = 1; k <= n; k++) out.push([ax + ((bx - ax) * k) / n, ay + ((by - ay) * k) / n]);
+  }
+  return out;
+}
+
+function cornerBox(g, x, y, w, h, c) {
+  g.beginPath();
+  g.moveTo(x, y + c); g.lineTo(x, y); g.lineTo(x + c, y);
+  g.moveTo(x + w - c, y); g.lineTo(x + w, y); g.lineTo(x + w, y + c);
+  g.moveTo(x + w, y + h - c); g.lineTo(x + w, y + h); g.lineTo(x + w - c, y + h);
+  g.moveTo(x + c, y + h); g.lineTo(x, y + h); g.lineTo(x, y + h - c);
+  g.stroke();
+}
+
+/** A pill label centred above (x, y), sized in screen px. */
+function label(g, text, x, y, colour, scale, a = 1) {
+  const fs = 12 / scale;
+  g.font = `600 ${fs}px ${FONT}`;
+  const w = g.measureText(text).width + 10 / scale, hgt = fs + 6 / scale;
+  g.globalAlpha = a;
+  g.fillStyle = "rgba(9,18,22,0.78)";
+  roundRect(g, x - w / 2, y - hgt, w, hgt, 4 / scale); g.fill();
+  g.fillStyle = colour;
+  g.fillRect(x - w / 2, y - hgt, 2.5 / scale, hgt);
+  g.fillStyle = "#eef4f2";
+  g.textAlign = "center"; g.textBaseline = "middle";
+  g.fillText(text, x + 1 / scale, y - hgt / 2 + 0.5 / scale);
+  g.globalAlpha = 1;
+}
+
+function roundRect(g, x, y, w, h, r) {
+  g.beginPath();
+  g.moveTo(x + r, y); g.arcTo(x + w, y, x + w, y + h, r); g.arcTo(x + w, y + h, x, y + h, r);
+  g.arcTo(x, y + h, x, y, r); g.arcTo(x, y, x + w, y, r); g.closePath();
+}
+
+// --- the overlay ------------------------------------------------------------------
+
+export class Overlay {
+  /**
+   * @param {HTMLElement} stage  positioned container holding the <video> (object-fit: contain)
+   * @param {object} match
+   * @param {object} state  store; reads/writes state.layers
+   */
+  constructor(stage, match, state) {
+    this.stage = stage;
+    this.match = match;
+    this.state = state;
+    this.canvas = document.createElement("canvas");
+    this.canvas.className = "overlay";
+    stage.append(this.canvas);
+    this.g = this.canvas.getContext("2d");
+    this.rect = { x: 0, y: 0, w: 1, h: 1 };
+    FONT = getComputedStyle(document.body).getPropertyValue("--font-ui").trim() || FONT;
+    this._dirty = true;
+    this._lastT = NaN;
+    new ResizeObserver(() => this.resize()).observe(stage);
+    state.on("layers", () => (this._dirty = true));
+    state.on("players", () => (this._dirty = true));
+    this.resize();
+  }
+
+  isOn(layer) {
+    const v = this.state.get("layers")?.[layer.id];
+    return v ?? layer.default;
+  }
+
+  toggle(id, on) {
+    const layer = LAYERS.find((l) => l.id === id);
+    if (!layer) return;
+    this.state.patch("layers", { [id]: on ?? !this.isOn(layer) });
+  }
+
+  /** Force the court layer on (used for the no-video placeholder). */
+  setForce(ids) { this.force = new Set(ids); this._dirty = true; }
+
+  resize() {
+    const dpr = window.devicePixelRatio || 1;
+    const { clientWidth: cw, clientHeight: ch } = this.stage;
+    this.canvas.width = Math.round(cw * dpr);
+    this.canvas.height = Math.round(ch * dpr);
+    this.canvas.style.width = cw + "px";
+    this.canvas.style.height = ch + "px";
+    // Letterbox: the displayed video rect inside the stage (object-fit: contain).
+    const src = this.match.video.source;
+    const s = Math.min(cw / src.width, ch / src.height);
+    const w = src.width * s, h = src.height * s;
+    this.rect = { x: (cw - w) / 2, y: (ch - h) / 2, w, h, s, dpr };
+    this._dirty = true;
+  }
+
+  draw(t, rally) {
+    if (!this._dirty && t === this._lastT) return;
+    this._dirty = false;
+    this._lastT = t;
+    const { g, rect } = this;
+    const src = this.match.video.source;
+    g.setTransform(1, 0, 0, 1, 0, 0);
+    g.clearRect(0, 0, this.canvas.width, this.canvas.height);
+    g.setTransform(rect.dpr * rect.s, 0, 0, rect.dpr * rect.s, rect.dpr * rect.x, rect.dpr * rect.y);
+    g.save();
+    g.beginPath(); g.rect(0, 0, src.width, src.height); g.clip();
+    const f = {
+      t, rally, match: this.match, scale: rect.s,
+      px: (c) => pxFromCourt(this.match, c, [src.width, src.height]),
+    };
+    for (const layer of LAYERS) {
+      if (!this.isOn(layer) && !this.force?.has(layer.id)) continue;
+      g.save();
+      try { layer.draw(g, f); } catch (err) { console.error(`overlay layer ${layer.id}`, err); }
+      g.restore();
+    }
+    g.restore();
+  }
+}
