@@ -384,8 +384,7 @@ body.one-view { --head-h: 54px; }
 .tip-hint { margin-top: 6px; padding-top: 5px; border-top: 1px solid var(--line); color: var(--faint); font-size: 11px; }
 
 .toasts { position: fixed; right: 16px; bottom: 16px; z-index: 60; display: grid; gap: 6px; justify-items: end; max-width: min(440px, 90vw); }
-.toast { background: var(--panel-2); border: 1px solid var(--line-2); border-left: 3px solid var(--in); border-radius: var(--r-sm); padding: 7px 12px; font-size: 13px; transition: opacity .3s; }
-.toast { display: flex; align-items: center; gap: 12px; }
+.toast { background: var(--panel-2); border: 1px solid var(--line-2); border-left: 3px solid var(--in); border-radius: var(--r-sm); padding: 7px 12px; font-size: 13px; transition: opacity .3s; display: flex; align-items: center; gap: 12px; }
 .toast.warn { border-left-color: var(--ball); }
 .toast-act { border: 1px solid var(--line-2); background: var(--panel); border-radius: var(--r-sm); padding: 1px 10px; font-size: 12px; }
 .toast-act:hover { background: var(--line-2); }
