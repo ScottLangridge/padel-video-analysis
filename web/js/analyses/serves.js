@@ -11,7 +11,7 @@ import {
   isServeFault, isServeLet, sideIn, toNear, isNum, mean, decided, hasShots,
 } from "./util.js";
 import { perTeam, servingTeam } from "./common/teams.js";
-import { receivedPoints } from "./returns.js";
+import { receivedPoints } from "./common/serve.js";
 import { courtHalf } from "../config.js";
 
 export const BOXES = [
@@ -33,20 +33,6 @@ export function ellipse(pts) {
   const l1 = tr / 2 + disc, l2 = Math.max(0, tr / 2 - disc);
   const angle = Math.abs(sxy) < 1e-12 ? (sxx >= syy ? 0 : Math.PI / 2) : Math.atan2(l1 - sxx, sxy);
   return { cx, cy, rx: Math.sqrt(l1), ry: Math.sqrt(l2), angle };
-}
-
-/**
- * The box a serve had to land in ("deuce" | "ad"), diagonal from the server's half: served
- * from the right half (near-end view x >= 0) -> the receiver's right box = deuce. Falls back
- * to the box it landed in when there is no contact point; null when neither is known.
- */
-export function servingBox(match, r, x) {
-  const side = sideIn(match, r, x?.player) ?? courtHalf(x?.contact_court?.[1]) ?? null;
-  const ok = (pt) => Array.isArray(pt) && isNum(pt[0]) && isNum(pt[1]);
-  const nContact = side && ok(x?.contact_court) ? toNear(x.contact_court, side) : null;
-  if (nContact) return nContact[0] >= 0 ? "deuce" : "ad";
-  const nBounce = side && ok(x?.bounce?.court) ? toNear(x.bounce.court, side) : null;
-  return nBounce ? (nBounce[0] < 0 ? "deuce" : "ad") : null;
 }
 
 export default {

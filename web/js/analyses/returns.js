@@ -1,5 +1,5 @@
 // Return of serve: the first shot after the serve that counted, per returner and per serve
-// side (deuce = the receiver's right box, ad = left; serves.js servingBox).
+// side (deuce = the receiver's right box, ad = left; common/serve.js servingBox).
 //
 // Depth: how far from the net the return went, in metres. From the return's bounce when
 // the ball tracker has one; otherwise from where the serving pair hit the next shot (its
@@ -10,15 +10,8 @@
 import { settings } from "./settings.js";
 import { zoneOf } from "../config.js";
 import { perPlayer, rallies, shotClip, rallyClip, countStat, pctStat, isNum, mean, ERROR_END_REASONS, endingShot, decided } from "./util.js";
-import { perTeam, receivingTeam } from "./common/teams.js";
-
-/** Points won by team t on the other team's serve: { v, num, den, clips }. */
-export function receivedPoints(match, t) {
-  const rec = rallies(match).filter((r) => decided(r) && receivingTeam(r) === t);
-  const won = rec.filter((r) => r.winner_team === t);
-  return pctStat(won.length, rec.length, won.map((r) => rallyClip(r)).filter(Boolean));
-}
-import { servingBox } from "./serves.js";
+import { perTeam } from "./common/teams.js";
+import { servingBox, receivedPoints } from "./common/serve.js";
 
 export const SIDES = [{ id: "deuce", label: "Deuce (right box)" }, { id: "ad", label: "Ad (left box)" }];
 export const RETURN_DEPTHS = [
