@@ -14,7 +14,7 @@ import heatmap from "./heatmap.js";
 import contact from "./contact.js";
 import placement from "./placement.js";
 import comparison, { DEPENDS } from "./comparison.js";
-import partnerships from "./lineups.js";
+import partnerships from "./partnerships.js";
 import formations from "./formations.js";
 import netGaining from "./netgain.js";
 import chains from "./chains.js";
