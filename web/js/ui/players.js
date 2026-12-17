@@ -14,6 +14,7 @@ import { DATA_BASE as DATA_BASE_URL } from "../config.js";
 import { toast } from "./toast.js";
 import { lineups, pairName, setsLabel } from "../analyses/lineups.js";
 
+/** The roster with click-to-rename into `el`. Returns the "Reset local edits" button for the caller to place. */
 export function renderPlayers(el, match, state) {
   const rotating = lineups(match).length > 1;
   const draw = () => {
@@ -64,12 +65,12 @@ export function renderPlayers(el, match, state) {
     } },
   }, "Reset local edits");
   const syncReset = () => { resetBtn.hidden = !readLocalOverrides(match.id); };
-  el.after(resetBtn);
 
   state.on("players", () => { draw(); syncReset(); });
   state.on("results", () => setTimeout(syncReset, 1500));   // after the save settles
   draw();
   syncReset();
+  return resetBtn;
 }
 
 export async function rename(match, state, p, name) {

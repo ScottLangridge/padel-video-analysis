@@ -58,7 +58,7 @@ export class Viewer {
     this.timeline = new Timeline(ribbonEl, match, player, state);
     this.controls = new Controls(controlsEl, player, state, { fullscreenEl: this.playerCol });
     renderFilters(filtersEl, match, state);
-    renderPlayers(this.rosterEl, match, state);
+    this.rosterEl.after(renderPlayers(this.rosterEl, match, state));   // + its "Reset local edits" button
     this.rallyCard = new RallyCard(this.rallyEl, { match, player, state });
     this._layers();
     this._settings();
