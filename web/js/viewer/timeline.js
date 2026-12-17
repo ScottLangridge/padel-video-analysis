@@ -8,7 +8,7 @@
 
 import { TEAM_COLOURS, END_REASON_LABELS } from "../config.js";
 import { h, fmtTime, fmtDuration, clamp } from "../ui/dom.js";
-import { rallyPasses } from "./playlist.js";
+import { rallyPasses, rallyLength } from "./playlist.js";
 import { tooltip } from "../ui/tooltip.js";
 
 export class Timeline {
@@ -73,13 +73,13 @@ export class Timeline {
     for (const L of this.layout) {
       const r = L.r;
       const on = custom ? custom.has(r.id) : rallyPasses(r, f);
-      const colour = r.winner_team ? TEAM_COLOURS[r.winner_team] : null;
+      const colour = resultColour(r);
       const b = h("div.rb-block", {
         dataset: { id: r.id },
-        style: { left: pct(L.x0), width: pct(L.x1 - L.x0), "--c": colour ?? "var(--let)" },
+        style: { left: pct(L.x0), width: pct(L.x1 - L.x0), "--c": colour },
       });
       if (!on) b.classList.add("off");
-      if (!colour) b.classList.add("let");
+      if (!r.winner_team) b.classList.add(r.end_reason === "let" ? "let" : "unknown");
       // Shot ticks (condensed layout only: in raw mode blocks are too thin).
       if (this.condensed && r.duration > 0) {
         for (const s of r.shots) {
@@ -183,17 +183,17 @@ export class Timeline {
 
   _tip(r, t) {
     const players = this.match.index.players;
-    const team = r.winner_team ? this.match.teams[r.winner_team]?.name ?? r.winner_team : "No point (let)";
+    const team = resultText(this.match, r);
     const server = players.get(r.server)?.name ?? "?";
     const last = players.get(r.last_hitter)?.name;
     const reason = END_REASON_LABELS[r.end_reason] ?? r.end_reason ?? "?";
     const score = r.score_before ? `${r.score_before.games.join("–")}  ${r.score_before.points.join("–")}` : null;
     return h("div.tip-rally",
-      h("div.tip-head", { style: { "--c": r.winner_team ? TEAM_COLOURS[r.winner_team] : "var(--let)" } },
+      h("div.tip-head", { style: { "--c": resultColour(r) } },
         h("b", `Rally ${r.index}`), h("span", team)),
       h("dl",
         h("dt", "Duration"), h("dd", fmtDuration(r.duration)),
-        h("dt", "Shots"), h("dd", r.n_shots),
+        h("dt", "Shots"), h("dd", rallyLength(r)),
         h("dt", "Served by"), h("dd", server),
         h("dt", "Ended"), h("dd", last && r.end_reason !== "let" ? `${reason}, ${last}` : reason),
         score && [h("dt", "Score before"), h("dd", score)],
@@ -202,3 +202,16 @@ export class Timeline {
 }
 
 const pct = (f) => `${(f * 100).toFixed(4)}%`;
+
+/** Colour for a rally's result: the winning team, a let, or unknown (winner_team null
+ *  means "let OR unknown"; only end_reason "let" makes it a let). */
+export function resultColour(r) {
+  if (r.winner_team) return TEAM_COLOURS[r.winner_team];
+  return r.end_reason === "let" ? "var(--let)" : "var(--unknown)";
+}
+
+/** "Team A won" style text for a rally's result. */
+export function resultText(match, r, suffix = "") {
+  if (r.winner_team) return `${match.teams[r.winner_team]?.name ?? r.winner_team}${suffix}`;
+  return r.end_reason === "let" ? "No point (let)" : "Result unknown";
+}

@@ -4,11 +4,11 @@
 import { h } from "./dom.js";
 import { END_REASON_LABELS } from "../config.js";
 import { DEFAULT_FILTERS } from "./store.js";
-import { rallyPasses, filtersActive } from "../viewer/playlist.js";
+import { rallyPasses, filtersActive, rallyLength } from "../viewer/playlist.js";
 
 export function renderFilters(el, match, state) {
   const reasons = [...new Set(match.rallies.map((r) => r.end_reason).filter(Boolean))];
-  const maxShots = Math.max(1, ...match.rallies.map((r) => r.n_shots ?? 0));
+  const maxShots = Math.max(1, ...match.rallies.map(rallyLength));
   const set = (k, v) => state.patch("filters", { [k]: v });
   let refs;
 

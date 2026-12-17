@@ -5,8 +5,12 @@
 // with the time. Overlay, minimap, timeline and views all hang off that one event, so
 // they stay in sync and nothing polls on its own timer.
 //
-// Events: frame(t), rally(rally|null), playlist({clips, custom, label}), play, pause,
-//         seek(t), rate(r), source({hasVideo, error})
+// Events: frame(t), rally(rally|null), playlist({clips, custom, empty}), playlistEnd,
+//         notice(text), play, pause, seek(t), rate(r), source({hasVideo, error})
+//
+// An empty clip list is never installed: condensed mode with no matching rally plays
+// everything (this.empty says why), and a custom playlist that resolves to no clip is
+// refused. Otherwise "play" with no clip would pause on the next frame forever.
 
 import { Emitter } from "../ui/emitter.js";
 import { rallyAt, nextRally, prevRally } from "../model.js";
@@ -14,6 +18,9 @@ import { MediaClock } from "./clock.js";
 import {
   rallyPasses, clipsForRallies, clipsForSegments, clipIndexAt, nextClip, prevClip,
 } from "./playlist.js";
+
+/** Seconds around a skip target that count as "arrived" (several frames at 25 fps). */
+const SKIP_TOLERANCE = 0.25;
 
 export class Player extends Emitter {
   constructor(video, match, state) {
@@ -25,8 +32,11 @@ export class Player extends Emitter {
     for (const evt of ["play", "pause", "seek", "rate", "source"]) this.clock.on(evt, (x) => this.emit(evt, x));
     this.clock.rate = state.get("rate");
 
-    this.clips = null;        // null = play everything
+    this.clips = null;        // null = play everything; never an empty array
     this.custom = null;       // {label} when a view's playlist is active
+    this.empty = null;        // why condensed mode fell back to everything, or null
+    this.ended = false;       // the playlist played to its end (cleared by play/seek)
+    this._skipTarget = null;  // last clip start the loop seeked to (skip hysteresis)
     this._rally = undefined;
     this._lastT = -1;
 
@@ -50,10 +60,16 @@ export class Player extends Emitter {
   }
 
   rebuild() {
-    this.clips = this.state.get("condensed")
-      ? clipsForRallies(this.filteredRallies(), this._clipOpts())
-      : null;
-    this.emit("playlist", { clips: this.clips, custom: null });
+    this.clips = null;
+    this.empty = null;
+    this.ended = false;
+    this._skipTarget = null;
+    if (this.state.get("condensed")) {
+      const clips = clipsForRallies(this.filteredRallies(), this._clipOpts());
+      if (clips.length) this.clips = clips;
+      else this.empty = this.match.rallies.length ? "No rallies match the filters" : "No rallies detected yet";
+    }
+    this.emit("playlist", { clips: this.clips, custom: null, empty: this.empty });
   }
 
   _clipOpts() {
@@ -66,17 +82,25 @@ export class Player extends Emitter {
    * (["R003", "R017"]) or segments ([{t0, t1, rally_id?}]).
    */
   playlist(items, { label = "Custom playlist", autoplay = true } = {}) {
-    if (!items?.length) return this.clearPlaylist();
+    if (!items?.length) { this.clearPlaylist(); return false; }
     const byId = this.match.index.rallies;
-    this.clips = typeof items[0] === "string"
+    const clips = typeof items[0] === "string"
       ? clipsForRallies(items.map((id) => byId.get(id)).filter(Boolean), this._clipOpts())
       : clipsForSegments(items, { duration: this.clock.duration });
-    this.custom = { label };
-    this.emit("playlist", { clips: this.clips, custom: this.custom });
-    if (this.clips.length) {
-      this.clock.seek(this.clips[0].t0);
-      if (autoplay) this.clock.play();
+    if (!clips.length) {
+      // E.g. rally ids from before a pipeline re-run. Keep whatever was playing.
+      this.emit("notice", `${label}: none of these clips exist in this match`);
+      return false;
     }
+    this.clips = clips;
+    this.custom = { label };
+    this.empty = null;
+    this.ended = false;
+    this._skipTarget = null;
+    this.emit("playlist", { clips: this.clips, custom: this.custom, empty: null });
+    this.clock.seek(this.clips[0].t0);
+    if (autoplay) this.clock.play();
+    return true;
   }
 
   clearPlaylist() {
@@ -88,14 +112,22 @@ export class Player extends Emitter {
 
   get t() { return this.clock.t; }
   get paused() { return this.clock.paused; }
-  seek(t) { this.clock.seek(t); }
+  seek(t) { this._skipTarget = null; this._setEnded(false); this.clock.seek(t); }
   play() {
-    // Pressing play in a gap jumps to the next clip straight away.
+    // Pressing play in a gap jumps to the next clip straight away (after the end of the
+    // playlist: back to the first clip).
     if (this.clips && clipIndexAt(this.clips, this.t) < 0) {
       const c = nextClip(this.clips, this.t) ?? this.clips[0];
-      if (c) this.clock.seek(c.t0);
+      this._skipTarget = c.t0;
+      this.clock.seek(c.t0);
     }
+    this._setEnded(false);
     this.clock.play();
+  }
+  _setEnded(v) {
+    if (this.ended === v) return;
+    this.ended = v;
+    this.emit("playlist", { clips: this.clips, custom: this.custom, empty: this.empty });
   }
   pause() { this.clock.pause(); }
   toggle() { this.paused ? this.play() : this.pause(); }
@@ -135,10 +167,14 @@ export class Player extends Emitter {
     this._raf = requestAnimationFrame(this._loop);
     let t = this.clock.t;
     if (this.clips && !this.clock.paused && !this.clock.seeking) {
-      if (clipIndexAt(this.clips, t) < 0) {
+      if (clipIndexAt(this.clips, t) >= 0) this._skipTarget = null;
+      else if (this._skipTarget != null && Math.abs(t - this._skipTarget) < SKIP_TOLERANCE) {
+        // We just seeked to this clip and the browser reports a time a frame or so before
+        // its start (seeks snap to frames). Treat it as inside; re-seeking would loop.
+      } else {
         const c = nextClip(this.clips, t - 1e-3);
-        if (c) { this.clock.seek(c.t0); t = c.t0; }
-        else { this.clock.pause(); this.emit("playlistEnd"); }
+        if (c) { this._skipTarget = c.t0; this.clock.seek(c.t0); t = c.t0; }
+        else { this.clock.pause(); this._setEnded(true); this.emit("playlistEnd"); }
       }
     }
     this.emit("frame", t);
@@ -165,8 +201,9 @@ export class Player extends Emitter {
       prevRally: () => p.prevRally(),
       /** Play clips and switch to the Viewer. items: rally ids or [{t0, t1, rally_id?}]. */
       playlist: (items, opts = {}) => {
-        if (opts.showViewer !== false) app?.showView("viewer");
-        p.playlist(items, opts);
+        const ok = p.playlist(items, opts);
+        if (ok && opts.showViewer !== false) app?.showView("viewer");
+        return ok;
       },
       clearPlaylist: () => p.clearPlaylist(),
       rallyNow: () => p.rallyNow(),

@@ -5,13 +5,16 @@
 // other views can drive playback; this module only builds and updates the Viewer's DOM.
 
 import { h, fmtDuration } from "../ui/dom.js";
-import { TEAM_COLOURS, END_REASON_LABELS, OUTCOME_LABELS } from "../config.js";
+import { END_REASON_LABELS, OUTCOME_LABELS } from "../config.js";
 import { Overlay, LAYERS } from "./overlay.js";
 import { Minimap } from "./minimap.js";
-import { Timeline } from "./timeline.js";
+import { Timeline, resultColour, resultText } from "./timeline.js";
+import { rallyLength } from "./playlist.js";
 import { Controls } from "./controls.js";
 import { renderFilters } from "../ui/filters.js";
 import { renderPlayers } from "../ui/players.js";
+import { toast } from "../ui/toast.js";
+import { DEFAULT_FILTERS } from "../ui/store.js";
 
 export class Viewer {
   constructor(el, { match, player, state, video }) {
@@ -61,6 +64,8 @@ export class Viewer {
     player.on("rally", (r) => this._rallyCard(r));
     player.on("source", (s) => this._source(s));
     player.on("playlist", () => this._banner());
+    player.on("notice", (text) => toast(text, { kind: "warn" }));
+    this._banner();
     state.on("players", () => this._rallyCard(player.rallyNow()));
     this._rallyCard(player.rallyNow());
     this._source({ hasVideo: player.clock.hasVideo, error: player.clock.error });
@@ -85,7 +90,6 @@ export class Viewer {
       this._shotEls = [];
       return;
     }
-    const won = r.winner_team ? m.teams[r.winner_team]?.name : null;
     const reason = END_REASON_LABELS[r.end_reason] ?? r.end_reason;
     const name = (id) => P.get(id)?.name ?? "?";
     this._shotEls = r.shots.map((s) => {
@@ -102,11 +106,11 @@ export class Viewer {
       return el;
     });
     this.rallyEl.replaceChildren(
-      h("div.rc-head", { style: { "--c": r.winner_team ? TEAM_COLOURS[r.winner_team] : "var(--let)" } },
+      h("div.rc-head", { style: { "--c": resultColour(r) } },
         h("b", `Rally ${r.index}`),
-        h("span.rc-result", won ? `${won} won` : "No point")),
+        h("span.rc-result", resultText(m, r, " won"))),
       h("div.rc-meta",
-        h("span", fmtDuration(r.duration)), h("span", `${r.n_shots} shots`),
+        h("span", fmtDuration(r.duration)), h("span", `${rallyLength(r)} shots`),
         h("span", `${name(r.server)} served`),
         h("span", r.end_reason === "let" ? reason : `${reason}${r.last_hitter ? `, ${name(r.last_hitter)}` : ""}`)),
       h("ol.shots", this._shotEls));
@@ -162,13 +166,24 @@ export class Viewer {
   }
 
   _banner() {
-    const c = this.player.custom;
-    this.banner.hidden = !c;
-    if (!c) return;
-    const n = this.player.clips.length;
-    this.banner.replaceChildren(
-      h("span", h("b", c.label), ` ${n} clip${n === 1 ? "" : "s"}`),
-      h("button", { on: { click: (e) => { e.stopPropagation(); this.player.clearPlaylist(); } } }, "Back to all rallies"));
+    const p = this.player, c = p.custom;
+    const btn = (text, fn) => h("button", { on: { click: (e) => { e.stopPropagation(); fn(); } } }, text);
+    const parts = [];
+    if (c) {
+      const n = p.clips.length;
+      parts.push(h("span", h("b", c.label), p.ended ? " finished" : ` ${n} clip${n === 1 ? "" : "s"}`));
+      if (p.ended) parts.push(btn("Play again", () => p.play()));
+      parts.push(btn("Back to all rallies", () => p.clearPlaylist()));
+    } else if (p.empty) {
+      // Condensed mode with nothing to play: the whole video plays instead.
+      parts.push(h("span", h("b", p.empty), ", playing the full video"));
+      if (this.match.rallies.length) parts.push(btn("Clear filters", () => this.state.set("filters", { ...DEFAULT_FILTERS })));
+    } else if (p.ended) {
+      parts.push(h("span", h("b", "End of the condensed match")));
+      parts.push(btn("Play again", () => p.play()));
+    }
+    this.banner.hidden = !parts.length;
+    this.banner.replaceChildren(...parts);
   }
 
   setHidden(hidden) { this.hidden = hidden; }

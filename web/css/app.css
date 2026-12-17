@@ -16,6 +16,7 @@
   --team-a: #e6553a;
   --team-b: #3a8fe6;
   --let: #667774;
+  --unknown: #8a8f8e;
   --in: #5fd39a;
   --out: #ff5d5d;
   --font-ui: "Bahnschrift", "DIN Alternate", "Barlow", "Roboto Condensed", "Arial Narrow", system-ui, sans-serif;
@@ -201,6 +202,7 @@ body.one-view { --head-h: 54px; }
 }
 .rb-track.raw .rb-block { border-right: 0; min-width: 2px; }
 .rb-block.let { background: repeating-linear-gradient(135deg, var(--let) 0 2px, transparent 2px 5px); }
+.rb-block.unknown { background: var(--panel-2); outline: 1px dashed var(--unknown); outline-offset: -1px; }
 .rb-block.off { opacity: .16; }
 .rb-block:hover { filter: brightness(1.18); }
 .rb-block.cur { top: 0; bottom: 0; box-shadow: inset 0 0 0 2px #fff; z-index: 1; }
@@ -342,3 +344,4 @@ dialog.help dd { margin: 0; color: var(--muted); }
 @media (prefers-reduced-motion: reduce) {
   * { transition: none !important; }
 }
+.reset-local { margin-top: 8px; padding-left: 0; font-size: 12px; }
