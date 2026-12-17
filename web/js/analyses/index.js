@@ -13,9 +13,11 @@ import partners from "./partners.js";
 import heatmap from "./heatmap.js";
 import contact from "./contact.js";
 import placement from "./placement.js";
-import comparison from "./comparison.js";
+import comparison, { DEPENDS } from "./comparison.js";
+import partnerships from "./lineups.js";
+import { lineups, sliceMatch } from "./lineups.js";
 
-export const analyses = [hits, outcomes, serves, returns, rallies, momentum, zones, movement, partners, heatmap, contact, placement, comparison];
+export const analyses = [hits, outcomes, serves, returns, rallies, momentum, zones, movement, partners, heatmap, contact, placement, comparison, partnerships];
 export const byId = Object.fromEntries(analyses.map((a) => [a.id, a]));
 
 const cache = new WeakMap();   // match object -> Map(key -> result)
@@ -33,14 +35,28 @@ export function run(match, id, opts) {
   const key = `${id}|${opts ? JSON.stringify(opts) : ""}`;
   if (!m.has(key)) {
     try {
-      const results = id === "comparison" ? Object.fromEntries(["hits", "outcomes", "serves", "returns", "zones", "movement", "partners", "contact", "placement"].map((d) => [d, run(match, d, opts)]).filter(([, v]) => !v?.error)) : undefined;
-      m.set(key, a.compute(match, results ? { ...(opts ?? {}), results } : opts));
+      let o = opts;
+      if (id === "comparison") {
+        const resultsFor = (mm) => Object.fromEntries(DEPENDS.map((d) => [d.id, run(mm, d.id, opts)]).filter(([, v]) => !v?.error));
+        o = { ...(opts ?? {}), results: resultsFor(match), resultsFor };
+      }
+      m.set(key, a.compute(match, o));
     } catch (e) {
       console.error(`analysis ${id} failed`, e);
       m.set(key, { error: String(e?.message ?? e) });
     }
   }
   return m.get(key);
+}
+
+/**
+ * Forget memoised results for a match (and its line-up slices) after its data changed in
+ * place, e.g. a rally result corrected in the UI.
+ */
+export function invalidate(match) {
+  if (!match || typeof match !== "object") return;
+  cache.delete(match);
+  for (const lu of lineups(match)) cache.delete(sliceMatch(match, lu));
 }
 
 /** Run every analysis: { id: result | {error} }. */

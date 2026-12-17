@@ -9,7 +9,8 @@ import movement from "./movement.js";
 import partners from "./partners.js";
 import contact from "./contact.js";
 import placement from "./placement.js";
-import { playerIds, isNum, TEAMS } from "./util.js";
+import { playerIds, isNum } from "./util.js";
+import { teamColumns } from "./lineups.js";
 
 /**
  * Row spec: [id, group, label, fmt, better, pick(result, who, isTeam) -> stat]
@@ -70,19 +71,28 @@ function best(values, better) {
 export default {
   id: "comparison",
   title: "Player comparison",
-  description: "All headline metrics side by side for the four players and both teams; the best player (and team) value is marked where higher or lower is clearly better.",
+  description: "All headline metrics side by side for the four players and each team; when partners rotate, one column per partnership and line-up instead of per team letter. The best value is marked where higher or lower is clearly better.",
   compute(match, opts) {
-    const r = {};
-    for (const a of DEPENDS) r[a.id] = opts?.results?.[a.id] ?? a.compute(match, opts);
+    // Results of the dependencies for a (sliced) match: memoised by run() when it passes
+    // resultsFor, computed directly otherwise.
+    const resultsFor = (m) => {
+      if (m === match && opts?.results) return Object.fromEntries(DEPENDS.map((a) => [a.id, opts.results[a.id] ?? a.compute(m, opts)]));
+      if (opts?.resultsFor) return opts.resultsFor(m);
+      return Object.fromEntries(DEPENDS.map((a) => [a.id, a.compute(m, opts)]));
+    };
+    const r = resultsFor(match);
     const ids = playerIds(match);
+    const cols = teamColumns(match);
+    const colResults = new Map(cols.map((c) => [c.id, c.slice === match ? r : resultsFor(c.slice)]));
     const safe = (fn) => { try { return fn() ?? null; } catch { return null; } };
     const rows = ROWS.map(([id, group, label, fmt, better, pick]) => {
       const players = Object.fromEntries(ids.map((p) => [p, safe(() => pick(r, p, false))]));
-      const teams = Object.fromEntries(TEAMS.map((t) => [t, safe(() => pick(r, t, true))]));
+      const teams = Object.fromEntries(cols.map((c) => [c.id, safe(() => pick(colResults.get(c.id), c.team, true))]));
       return { id, group, label, fmt, better, players, teams, best: best(players, better), bestTeam: best(teams, better) };
     });
     // Drop rows where nothing at all is known (e.g. position rows without tracks) only if asked.
     const out = opts?.hideEmpty ? rows.filter((x) => [...Object.values(x.players), ...Object.values(x.teams)].some((s) => isNum(s?.v))) : rows;
-    return { players: ids, groups: [...new Set(out.map((x) => x.group))], rows: out };
+    const teamCols = cols.map(({ slice, lineup, ...c }) => ({ ...c, sets: lineup?.sets ?? [] }));
+    return { players: ids, teamCols, groups: [...new Set(out.map((x) => x.group))], rows: out };
   },
 };

@@ -36,22 +36,27 @@ const LOCAL_KEY = (id) => `padel.overrides.${id}`;
  */
 export async function loadMatch(matchId, opts = {}) {
   const base = `${opts.base ?? DATA_BASE}/${matchId}`;
+  // All three files in parallel: the usual sidecar name is fetched before match.json says
+  // so (and dropped if it names another file); overrides.json does not depend on either.
+  const guess = "tracks.json";
+  const tracksP = fetchJson(`${base}/${guess}`).catch((e) => ({ error: e }));
+  const overridesP = opts.overrides === false ? Promise.resolve(null)
+    : fetchJson(`${base}/overrides.json`).catch((e) => ({ error: e }));
   const raw = await fetchJson(`${base}/match.json`);
   if (!raw) throw new Error(`match not found: ${base}/match.json`);
 
   if (!raw.tracks && raw.sidecars?.tracks) {
-    const side = await fetchJson(`${base}/${raw.sidecars.tracks}`);
+    let side = raw.sidecars.tracks === guess ? await tracksP : null;
+    if (side?.error) throw side.error;
+    if (raw.sidecars.tracks !== guess) side = await fetchJson(`${base}/${raw.sidecars.tracks}`);
     raw.tracks = side?.groups ?? null;
   }
   // Override layers never make the load fail: a broken layer is skipped with a warning.
   const warnings = [];
   const layers = [];
-  if (opts.overrides !== false) {
-    try {
-      const ov = await fetchJson(`${base}/overrides.json`);
-      if (ov) layers.push(ov);
-    } catch (e) { warnings.push(`overrides.json could not be read (${e.message}); ignored`); }
-  }
+  const ov = await overridesP;
+  if (ov?.error) warnings.push(`overrides.json could not be read (${ov.error.message}); ignored`);
+  else if (ov) layers.push(ov);
   if (opts.local !== false) {
     const lo = readLocalOverrides(matchId, warnings);
     if (lo) layers.push(lo);
@@ -75,6 +80,10 @@ async function fetchJson(url) {
 export function buildModel(raw, { overrides = [], warnings = [] } = {}) {
   const { tracks, ...rest } = raw;
   let m = upgrade(structuredClone(rest));
+  // The pipeline's rally results before any correction, so the UI can revert one.
+  const pipelineResults = new Map((m.rallies ?? []).map((r) => [r.id, {
+    winner_team: r.winner_team ?? null, end_reason: r.end_reason ?? null,
+    prov: { winner_team: r.prov?.winner_team ?? null, end_reason: r.prov?.end_reason ?? null } }]));
   for (const layer of overrides) {
     try { m = applyOverrides(m, layer, warnings); }
     catch (e) { warnings.push(`an override layer failed (${e.message}); ignored`); }
@@ -84,6 +93,7 @@ export function buildModel(raw, { overrides = [], warnings = [] } = {}) {
   m.tracks = decodeTracks(tracks);
   m.index = buildIndex(m);
   m.warnings = warnings;
+  m.pipelineResults = pipelineResults;
   return m;
 }
 
@@ -116,6 +126,13 @@ export function saveLocalOverride(matchId, patch) {
   const next = mergePatch(cur, patch, { keepNulls: true });
   globalThis.localStorage?.setItem(LOCAL_KEY(matchId), JSON.stringify(next));
   return next;
+}
+
+/** Replace the stored local layer (null or an empty layer removes it). */
+export function writeLocalOverrides(matchId, layer) {
+  const empty = !layer || COLLECTIONS.every((c) => !layer[c] || !Object.keys(layer[c]).length) && !layer.match;
+  if (empty) globalThis.localStorage?.removeItem(LOCAL_KEY(matchId));
+  else globalThis.localStorage?.setItem(LOCAL_KEY(matchId), JSON.stringify(layer));
 }
 
 export function clearLocalOverrides(matchId) {
@@ -417,7 +434,8 @@ export function* trackSamples(match, group, entity, t0 = -Infinity, t1 = Infinit
 // Indexes + time queries
 // ---------------------------------------------------------------------------
 
-function buildIndex(m) {
+/** Indexes of a hydrated match (also used for line-up slices, analyses/lineups.js). */
+export function buildIndex(m) {
   const byId = (arr) => new Map(arr.map((x) => [x.id, x]));
   const shotsByPlayer = new Map(m.players.map((p) => [p.id, []]));
   for (const s of m.shots) if (s.player) (shotsByPlayer.get(s.player) ?? shotsByPlayer.set(s.player, []).get(s.player)).push(s);

@@ -49,6 +49,11 @@ export const END_REASON_LABELS = {
   out_back: "Out back", net: "Net", double_fault: "Double fault", let: "Let (point replayed)", unknown: "?",
 };
 
+// Confidence thresholds (0..1). A rally whose winner confidence is below `tentative` is drawn
+// as tentative (hatched) on the ribbon and offered first for correction; a score below `score`
+// is shown with a "?".
+export const CONFIDENCE = { tentative: 0.5, score: 0.6 };
+
 // Paths the app fetches (served by src/server.js from the repo root).
 export const DATA_BASE = "/data";
 

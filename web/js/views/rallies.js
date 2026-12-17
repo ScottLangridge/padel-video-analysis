@@ -6,6 +6,8 @@ import {
   h, s, clear, chips, section, empty, tip, play, playable, teamName, teamColour, playerTag, teamTag,
   fmtTime, fmtNum, cmp, listen, legend, fmtStat,
 } from "./common.js";
+import { rallyTeamLabel } from "../analyses/lineups.js";
+import { isTentative, isCorrected, winnerConfidence, confText, scoreSure } from "../confidence.js";
 
 const COLS = [
   { id: "index", label: "#", num: true, get: (r) => r.index },
@@ -21,7 +23,7 @@ const COLS = [
 
 export default function ralliesView() {
   let root = null, offs = [];
-  const state = { sort: "index", dir: 1, winner: "all", reason: "all", current: null };
+  const state = { sort: "index", dir: 1, winner: "all", reason: "all", sure: "all", current: null };
 
   function render(ctx) {
     const { match } = ctx;
@@ -46,9 +48,13 @@ export default function ralliesView() {
       chips("Winner", [{ id: "all", label: "All" }, { id: "A", label: teamName(match, "A"), colour: teamColour("A") }, { id: "B", label: teamName(match, "B"), colour: teamColour("B") }, { id: "none", label: "None (let/unknown)" }],
         state.winner, (v) => { state.winner = v; render(ctx); }),
       chips("End", [{ id: "all", label: "All" }, ...reasons.map((r) => ({ id: r, label: END_REASON_LABELS[r] ?? r }))], state.reason,
-        (v) => { state.reason = v; render(ctx); }));
+        (v) => { state.reason = v; render(ctx); }),
+      chips("Result", [{ id: "all", label: "All" }, { id: "unsure", label: "Unsure" }, { id: "checked", label: "Checked by you" }], state.sure,
+        (v) => { state.sure = v; render(ctx); }));
+    const rec = (r) => match.index.rallies.get(r.id);
     const rows = R.rows.filter((r) => (state.winner === "all" || (state.winner === "none" ? !r.winner_team : r.winner_team === state.winner))
-      && (state.reason === "all" || r.end_reason === state.reason));
+      && (state.reason === "all" || r.end_reason === state.reason)
+      && (state.sure === "all" || (state.sure === "unsure" ? isTentative(rec(r)) : isCorrected(rec(r)))));
     const col = COLS.find((c) => c.id === state.sort) ?? COLS[0];
     rows.sort((a, b) => cmp(col.get(a), col.get(b), state.dir) || cmp(a.index, b.index, 1));
 
@@ -68,10 +74,10 @@ export default function ralliesView() {
       const tr = h("tr.pv-row", { dataset: { rally: r.id } },
         h("td.pv-num", fmtNum(r.index)), h("td.pv-num", fmtTime(r.start_t)), h("td.pv-num", fmtNum(r.duration, "s")), h("td.pv-num", fmtNum(r.shots)),
         h("td", r.server ? playerTag(match, r.server) : "n/a"),
-        h("td", r.winner_team ? teamTag(match, r.winner_team) : "none"),
+        h("td", winnerCell(match, rec(r), r)),
         h("td", END_REASON_LABELS[r.end_reason] ?? r.end_reason),
         h("td", r.last_hitter ? playerTag(match, r.last_hitter) : "n/a"),
-        h("td.pv-muted", r.score ?? ""));
+        h("td.pv-muted", r.score ?? "", r.score && !scoreSure(rec(r)) ? h("span.pv-q", { title: "Score reconstructed from uncertain results" }, " ?") : null));
       if (r.id === state.current) tr.classList.add("pv-current");
       playable(tr, ctx, r.clip ? [r.clip] : [], `Rally ${r.index}`);
       tb.append(tr);
@@ -94,6 +100,15 @@ export default function ralliesView() {
     },
     unmount() { offs.forEach((f) => f()); offs = []; root?.remove(); root = null; },
   };
+}
+
+/** Winner: the pair (names when partners rotate), marked when unsure or checked by hand. */
+function winnerCell(match, r, row) {
+  if (!row.winner_team) return h("span.pv-muted", row.end_reason === "let" ? "let" : "unknown");
+  const tag = h("span.pv-ptag", h("i.pv-dot.pv-dot-sq", { style: { background: teamColour(row.winner_team) } }), rallyTeamLabel(match, r, row.winner_team));
+  if (isCorrected(r)) tag.append(h("span.pv-checked", { title: "Checked by you" }, "✓"));
+  else if (isTentative(r)) tag.append(h("span.pv-unsure-tag", { title: `Unsure: ${confText(winnerConfidence(r))} confidence` }, "?"));
+  return tag;
 }
 
 function tileEl(label, value) { return h("div.pv-tile", h("div.pv-tile-label", label), h("div.pv-tile-value", value)); }

@@ -1,9 +1,11 @@
-// Stats view: the player comparison table, then one small chart per metric
-// (four bars, one per player). Every number backed by clips is clickable and
+// Stats view: the partnerships (points won per pairing), the player comparison table
+// (team columns per partnership when partners rotate), the shot mix, then one small chart
+// per metric (four bars, one per player). Every number backed by clips is clickable and
 // plays those clips (rallies or shots) through the shell player.
 import { run } from "../analyses/index.js";
+import { setsLabel } from "../analyses/lineups.js";
 import {
-  h, s, clear, fmtStat, fracText, playerName, playerColour, playerTag, teamTag, playable, chips, section, empty,
+  h, s, clear, fmtStat, fracText, playerName, playerColour, playerTag, teamName, teamColour, playable, chips, section, empty,
   tip, NA, legend, play,
 } from "./common.js";
 
@@ -18,8 +20,11 @@ export default function statsView() {
     clear(root);
     const cmp = run(match, "comparison");
     const hits = run(match, "hits");
+    const pships = run(match, "partnerships");
     if (cmp.error) { root.append(empty(`Stats unavailable: ${cmp.error}`)); return; }
     const pids = cmp.players;
+    const tcols = cmp.teamCols ?? [{ id: "A", team: "A", label: teamName(match, "A") }, { id: "B", team: "B", label: teamName(match, "B") }];
+    const ncols = pids.length + tcols.length + 1;
 
     const rowsAll = cmp.rows.filter((r) => !state.hideEmpty ||
       [...Object.values(r.players), ...Object.values(r.teams)].some((st) => isNum(st?.v)));
@@ -27,6 +32,7 @@ export default function statsView() {
     if (state.group !== "all" && !groups.includes(state.group)) state.group = "all";
     const rows = rowsAll.filter((r) => state.group === "all" || r.group === state.group);
 
+    if (!pships.error && pships.pairs.length) root.append(partnershipsSection(ctx, pships));
     root.append(h("div.pv-toolbar",
       chips("Show", [{ id: "all", label: "All" }, ...groups.map((g) => ({ id: g, label: g }))], state.group,
         (v) => { state.group = v; render(ctx); }),
@@ -34,29 +40,49 @@ export default function statsView() {
         on: { change: (e) => { state.hideEmpty = e.target.checked; render(ctx); } } }), "Hide rows with no data"),
     ));
 
+
     // --- comparison table
     const table = h("table.pv-table.pv-compare");
-    table.append(h("thead", h("tr",
-      h("th", { scope: "col" }, "Metric"),
-      pids.map((p) => h("th.pv-num", { scope: "col" }, playerTag(match, p))),
-      ["A", "B"].map((t) => h("th.pv-num.pv-team-col", { scope: "col" }, teamTag(match, t))),
-    )));
+    // Team columns: one per team, or one per partnership and line-up when partners rotate,
+    // grouped under a line-up header so "who played with whom, when" stays visible.
+    const lineupGroups = [];
+    for (const c of tcols) {
+      const g = lineupGroups[lineupGroups.length - 1];
+      if (g && g.sub === c.sub) g.n++; else lineupGroups.push({ sub: c.sub, n: 1 });
+    }
+    const rotating = tcols.length > 2;
+    table.append(h("thead",
+      rotating ? h("tr.pv-col-groups", h("th", { colspan: pids.length + 1 }),
+        lineupGroups.map((g) => h("th.pv-team-col.pv-lineup-head", { colspan: g.n, scope: "colgroup" }, g.sub))) : null,
+      h("tr",
+        h("th", { scope: "col" }, "Metric"),
+        pids.map((p) => h("th.pv-num", { scope: "col" }, playerTag(match, p))),
+        tcols.map((c, i) => h(`th.pv-num.pv-team-col${rotating && i % 2 === 0 ? ".pv-lineup-start" : ""}`, { scope: "col", title: c.sub ? `${c.label} (${c.sub})` : c.label },
+          rotating
+            ? h("span.pv-pair", c.players.map((id, k) => h("span.pv-pair-line", k ? "& " : h("i.pv-dot.pv-dot-sq", { style: { background: teamColour(c.team) } }), playerName(match, id))))
+            : h("span.pv-ptag", h("i.pv-dot.pv-dot-sq", { style: { background: teamColour(c.team) } }), c.label))),
+      )));
     const tb = h("tbody");
     let lastGroup = null;
     for (const r of rows) {
       if (r.group !== lastGroup) {
-        tb.append(h("tr.pv-group-row", h("th", { colspan: pids.length + 3, scope: "colgroup" }, r.group)));
+        tb.append(h("tr.pv-group-row", h("th", { colspan: ncols, scope: "colgroup" }, r.group)));
         lastGroup = r.group;
       }
       const tr = h("tr", h("th.pv-metric", { scope: "row" }, r.label,
         r.better ? h("span.pv-better", { title: r.better === "high" ? "Higher is better" : "Lower is better" }, r.better === "high" ? " (higher is better)" : " (lower is better)") : null));
       for (const p of pids) tr.append(cell(ctx, r, r.players[p], r.best.includes(p), `${playerName(match, p)}: ${r.label}`));
-      for (const t of ["A", "B"]) tr.append(cell(ctx, r, r.teams[t], r.bestTeam.includes(t), `${match.teams?.[t]?.name ?? `Team ${t}`}: ${r.label}`, true));
+      tcols.forEach((c, i) => {
+        const td = cell(ctx, r, r.teams[c.id], r.bestTeam.includes(c.id), `${c.label}${c.sub ? ` (${c.sub})` : ""}: ${r.label}`, true);
+        if (rotating && i % 2 === 0) td.classList.add("pv-lineup-start");
+        tr.append(td);
+      });
       tb.append(tr);
     }
     table.append(tb);
     root.append(section("Player comparison",
-      h("p.pv-note", "Best player value marked with ", h("span.pv-best-mark", "▲"), " where higher or lower is clearly better. Underlined numbers play their clips. n/a = not in the data (e.g. no tracks)."),
+      h("p.pv-note", "Best player value marked with ", h("span.pv-best-mark", "▲"), " where higher or lower is clearly better. Underlined numbers play their clips. n/a = not in the data (e.g. no tracks).",
+        rotating ? " Partners changed during the match, so team columns are per partnership: each counts only the rallies that pair played together." : ""),
       h("div.pv-table-wrap", table)));
 
     // --- shot mix (players x shot types)
@@ -96,8 +122,55 @@ export default function statsView() {
   };
 }
 
+/** Points won by each pairing: a row per pair with a won/lost bar, serve and return points. */
+function partnershipsSection(ctx, R) {
+  const { match } = ctx;
+  const pairLabel = (ids) => ids.map((id) => playerName(match, id)).join(" & ");
+  const t = h("table.pv-table.pv-pships");
+  t.append(h("thead", h("tr",
+    h("th", { scope: "col" }, "Pairing"), h("th", { scope: "col" }, "Played"),
+    h("th.pv-num", { scope: "col" }, "Rallies"), h("th.pv-num", { scope: "col" }, "Won"),
+    h("th", { scope: "col" }, "Points won"),
+    h("th.pv-num", { scope: "col" }, "On serve"), h("th.pv-num", { scope: "col" }, "On return"),
+    h("th.pv-num", { scope: "col", title: "Decided rallies whose winner has low confidence: these numbers can still move" }, "Unsure"))));
+  const body = h("tbody");
+  for (const p of R.pairs) {
+    const decided = (p.won.v ?? 0) + (p.lost.v ?? 0);
+    const w = decided ? p.won.v / decided : 0;
+    const bar = h("div.pv-wl", { title: `${p.won.v} won, ${p.lost.v} lost${p.unknown.v ? `, ${p.unknown.v} unknown` : ""}` },
+      h("i.pv-wl-won", { style: { width: `${(w * 100).toFixed(1)}%` } }),
+      h("i.pv-wl-mid"));
+    const against = p.opponents.map((o) => pairLabel(o.split("+"))).join(", ");
+    body.append(h("tr",
+      h("th", { scope: "row" }, h("span.pv-pair-tags", p.players.map((id) => playerTag(match, id))), against ? h("div.pv-sub", `vs ${against}`) : null),
+      h("td.pv-muted", setsLabel(p.sets) || "n/a"),
+      playable(h("td.pv-num", fmtStat(p.played, "int")), ctx, p.played.clips, `${pairLabel(p.players)}: all rallies`),
+      playable(h("td.pv-num.pv-strong", fmtStat(p.won, "int")), ctx, p.won.clips, `${pairLabel(p.players)}: points won`),
+      h("td", h("div.pv-wl-cell", bar, h("span.pv-wl-pct", fmtStat(p.winPct, "pct")))),
+      cellPct(ctx, p.servePts, `${pairLabel(p.players)}: points won on serve`),
+      cellPct(ctx, p.returnPts, `${pairLabel(p.players)}: points won on return`),
+      playable(h(`td.pv-num${p.tentative.v ? ".pv-unsure" : ".pv-muted"}`, fmtStat(p.tentative, "int")), ctx, p.tentative.clips, `${pairLabel(p.players)}: unsure results`)));
+  }
+  t.append(body);
+  return section(R.rotates ? "Partnerships" : "Teams",
+    h("p.pv-note", "Points won by each pairing over the rallies they played together. ",
+      "Winners come from the detected rally ends and are the weakest part of the data: check the unsure ones in the Viewer (Result: Unsure only, then A / B)."),
+    h("div.pv-table-wrap", t));
+}
+
+function cellPct(ctx, st, label) {
+  const td = h("td.pv-num", h("span.pv-val", fmtStat(st, "pct")));
+  const frac = fracText(st);
+  if (frac) td.append(h("span.pv-frac", ` ${frac}`));
+  playable(td.firstChild, ctx, st?.clips, label);
+  return td;
+}
+
 function cell(ctx, row, st, best, label, team = false) {
   const td = h(`td.pv-num${team ? ".pv-team-col" : ""}${best ? ".pv-best" : ""}`);
+  // null = the metric does not apply to this column (a pair metric for a player, or the
+  // reverse); { v: null } = it applies but the data does not have it ("n/a").
+  if (st == null) { td.append(h("span.pv-na-dash", { title: "Not applicable" }, "–")); return td; }
   const v = h("span.pv-val", fmtStat(st, row.fmt));
   if (best) td.append(h("span.pv-best-mark", { "aria-label": "best" }, "▲ "));
   td.append(v);

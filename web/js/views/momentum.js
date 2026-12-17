@@ -7,6 +7,8 @@ import { END_REASON_LABELS } from "../config.js";
 import {
   h, s, clear, chips, section, empty, play, showTip, hideTip, teamName, teamColour, fmtTime, fmtNum, legend, listen,
 } from "./common.js";
+import { rotates, setOf, rallyLineup, lineupKey, pairName, rallyTeamLabel } from "../analyses/lineups.js";
+import { isTentative, winnerConfidence, confText } from "../confidence.js";
 
 export default function momentumView() {
   let root = null, offs = [];
@@ -50,6 +52,27 @@ export default function momentumView() {
     }
     svgEl.append(s("text", { x: padL + 4, y: padT - 4, class: "pv-axis-text" }, `${teamName(match, "A")} ahead ↑`));
     svgEl.append(s("text", { x: padL + 4, y: H - padB - 6, class: "pv-axis-text" }, `${teamName(match, "B")} ahead ↓`));
+    // Set boundaries, labelled with the line-up when partners rotate.
+    const rotating = rotates(match);
+    let prevSet = null, prevLu = null;
+    pts.forEach((p, i) => {
+      if (p.start) return;
+      const r = match.index.rallies.get(p.rally_id);
+      const set = setOf(r), lu = r ? lineupKey(rallyLineup(match, r)) : null;
+      if (prevSet != null && set != null && set !== prevSet) {
+        const x = X(xs[i - 1] + (xs[i] - xs[i - 1]) / 2);
+        svgEl.append(s("line", { x1: x, x2: x, y1: padT, y2: H - padB, class: "pv-set-line" }));
+        // Labels sit right of the line, or left of it near the right edge.
+        const right = x > W - 260, tx = right ? x - 6 : x + 6, anchor = right ? "end" : "start";
+        svgEl.append(s("text", { x: tx, y: padT + 12, class: "pv-axis-text pv-set-text", "text-anchor": anchor }, `Set ${set}`));
+        if (rotating && lu !== prevLu) {
+          svgEl.append(s("text", { x: tx, y: padT + 27, class: "pv-axis-text", "text-anchor": anchor },
+            `New partners: ${["A", "B"].map((t) => pairName(match, rallyLineup(match, r)[t])).join(" vs ")}`));
+        }
+      }
+      if (set != null) prevSet = set;
+      prevLu = lu;
+    });
     // x ticks
     const nT = 6;
     for (let i = 0; i <= nT; i++) {
@@ -78,7 +101,11 @@ export default function momentumView() {
     const markers = s("g");
     pts.forEach((p, i) => {
       if (p.start) return;
-      markers.append(s("circle", { cx: X(xs[i]), cy: Y(p.diff), r: 4, fill: teamColour(p.winner), class: "pv-point" }));
+      const r = match.index.rallies.get(p.rally_id);
+      const unsure = isTentative(r);
+      markers.append(s("circle", unsure
+        ? { cx: X(xs[i]), cy: Y(p.diff), r: 3.4, fill: teamColour(p.winner), "fill-opacity": 0.2, color: teamColour(p.winner), class: "pv-point pv-point-unsure" }
+        : { cx: X(xs[i]), cy: Y(p.diff), r: 4, fill: teamColour(p.winner), class: "pv-point" }));
     });
     svgEl.append(markers);
     playhead = s("line", { x1: 0, x2: 0, y1: padT, y2: H - padB, class: "pv-playhead", visibility: "hidden" });
@@ -101,8 +128,10 @@ export default function momentumView() {
       const p = pts[i], x = X(xs[i]);
       for (const el of [cross]) { el.setAttribute("x1", x); el.setAttribute("x2", x); el.setAttribute("visibility", "visible"); }
       focus.setAttribute("cx", x); focus.setAttribute("cy", Y(p.diff)); focus.setAttribute("visibility", "visible");
-      showTip(evt, [`Rally ${p.index ?? "?"} · ${fmtTime(p.t)}`, `Won by ${teamName(match, p.winner)} (${END_REASON_LABELS[p.end_reason] ?? p.end_reason ?? "?"})`,
-                    `Differential ${p.diff > 0 ? "+" : ""}${p.diff}`, "Click to play"]);
+      const r = match.index.rallies.get(p.rally_id);
+      showTip(evt, [`Rally ${p.index ?? "?"} · ${fmtTime(p.t)}`, `Won by ${rallyTeamLabel(match, r, p.winner)} (${END_REASON_LABELS[p.end_reason] ?? p.end_reason ?? "?"})`,
+                    isTentative(r) ? `Unsure result (${confText(winnerConfidence(r))} sure)` : null,
+                    `Differential ${p.diff > 0 ? "+" : ""}${p.diff}`, "Click to play"].filter(Boolean));
     });
     hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); focus.setAttribute("visibility", "hidden"); hideTip(); });
     hit.addEventListener("click", (evt) => { const i = nearest(evt); if (i >= 0) play(ctx, [pts[i].clip], `Rally ${pts[i].index}`); });
@@ -110,8 +139,10 @@ export default function momentumView() {
 
     root.append(section("Point differential",
       h("div.pv-card", svgEl,
-        legend([{ colour: teamColour("A"), label: `${teamName(match, "A")} won the point` }, { colour: teamColour("B"), label: `${teamName(match, "B")} won the point` }]),
-        h("p.pv-note", `Up a step = ${teamName(match, "A")} won the point, down = ${teamName(match, "B")}. Lets and unknown winners are skipped. Hover for details, click to play the rally.${state.axis === "time" ? " The vertical line follows the video." : ""}`))));
+        legend([{ colour: teamColour("A"), label: `${teamName(match, "A")} won the point` }, { colour: teamColour("B"), label: `${teamName(match, "B")} won the point` },
+                { svg: s("svg", { viewBox: "-6 -6 12 12", width: 12, height: 12 }, s("circle", { r: 3.5, fill: "none", stroke: "currentColor", "stroke-width": 1.6 })), label: "unsure result" }]),
+        h("p.pv-note", `Up a step = ${teamName(match, "A")} won the point, down = ${teamName(match, "B")}. Lets and unknown winners are skipped. Hover for details, click to play the rally.${state.axis === "time" ? " The vertical line follows the video." : ""}`,
+          rotating ? ` Partners changed during the match: "${teamName(match, "A")}" is whichever pair is listed first in each set (see the set labels).` : ""))));
     updatePlayhead(ctx.player?.currentTime?.());
   }
 

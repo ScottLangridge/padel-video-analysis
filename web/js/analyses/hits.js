@@ -1,6 +1,7 @@
 // Hits per player and shot-type breakdown.
 import { settings } from "./settings.js";
-import { perPlayer, shots, shotClip, countStat, teamPlayers, mergeCount, TEAMS, ratio } from "./util.js";
+import { perPlayer, shots, shotClip, countStat, teamPlayers, mergeCount, TEAMS, ratio, rallyById, teamOf } from "./util.js";
+import { rallyTeamOf } from "../model.js";
 
 const TYPE_ORDER = ["serve", "forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob", "other", "unknown"];
 
@@ -30,9 +31,13 @@ export default {
     }));
     const total = all.length;
     const unattributed = all.filter((x) => !x.player || !players[x.player]).length;
-    // Share of the team's hits taken by each player (who carries the rally).
-    for (const [t, ids] of Object.entries(tp)) {
-      for (const p of ids) players[p].teamShare = { v: ratio(players[p].hits.v, teams[t].hits.v), num: players[p].hits.v, den: teams[t].hits.v };
+    // Share of the team's hits taken by each player (who carries the rally). The team is the
+    // player's pair in each rally (partners may rotate), so the denominator counts only the
+    // hits of whoever was their partner at the time.
+    for (const p of Object.keys(players)) {
+      const own = teamOf(match, p);
+      const den = all.filter((x) => x.team && x.team === rallyTeamOf(rallyById(match, x.rally_id), p, own)).length;
+      players[p].teamShare = { v: ratio(players[p].hits.v, den), num: players[p].hits.v, den };
     }
     return { types, players, teams, total, unattributed };
   },

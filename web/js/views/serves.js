@@ -4,9 +4,10 @@
 import { run } from "../analyses/index.js";
 import { COURT } from "../config.js";
 import {
-  h, s, clear, court, P, chips, section, empty, tip, play, playable, playerName, playerColour, playerTag,
+  h, s, clear, court, P, chips, section, empty, tip, play, playable, playerName, playerColour, playerTag, teamColour,
   fmtStat, fmtNum, fracText, fmtTime, legend, markerSwatch, marker, heatOpacity, heatLegend,
 } from "./common.js";
+import { teamColumns } from "../analyses/lineups.js";
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
@@ -132,7 +133,12 @@ export default function servesView() {
     const rowFor = (label, rec, name) => h("tr", h("th", { scope: "row" }, label),
       cols.map(([k, l, f]) => playable(h("td.pv-num", fmtStat(rec?.[k], f), f === "pct" && fracText(rec?.[k]) ? h("span.pv-frac", ` ${fracText(rec[k])}`) : null), ctx, rec?.[k]?.clips, `${name}: ${l}`)));
     for (const p of pids) sb.append(rowFor(playerTag(match, p), R.players[p], playerName(match, p)));
-    for (const t of ["A", "B"]) sb.append(rowFor(match.teams?.[t]?.name ?? `Team ${t}`, R.teams[t], match.teams?.[t]?.name ?? `Team ${t}`));
+    // Team rows: per team, or per partnership and line-up when partners rotate (lineups.js).
+    for (const c of teamColumns(match)) {
+      const res = c.slice === match ? R : run(c.slice, "serves");
+      const name = c.lineup && teamColumns(match).length > 2 ? `${c.label} (${c.sub})` : c.label;
+      sb.append(rowFor(h("span.pv-ptag", h("i.pv-dot.pv-dot-sq", { style: { background: teamColour(c.team) } }), name), res?.teams?.[c.team], name));
+    }
     st.append(sb);
     root.append(section("Serve summary", h("div.pv-table-wrap", st)));
   }
