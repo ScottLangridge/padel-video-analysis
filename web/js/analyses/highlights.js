@@ -65,10 +65,14 @@ export function comebackIn(game, minDeficit = 2, { golden = false } = {}) {
   let a = 0, b = 0, worst = 0, from = -1;
   pts.forEach((r, i) => {
     const deficit = winner === "A" ? b - a : a - b;
-    if (deficit > worst) { worst = deficit; from = i; }
+    if (i < pts.length - 1 && deficit > worst) { worst = deficit; from = i; }   // never the winning point itself
     if (r.winner_team === "A") a++; else b++;
   });
-  if (worst < minDeficit || (!tiebreak && worst > 3)) return null;
+  // The rally winners must add up to a won game: ahead by 2 (or by 1 at 3-3 with golden point,
+  // or by 2 at 7+ in a tie-break). Otherwise the rally winners and the grouping disagree.
+  const [w, l] = winner === "A" ? [a, b] : [b, a];
+  const done = tiebreak ? w >= 7 && w - l >= 2 : (w >= 4 && w - l >= 2) || (golden && w === 4 && l === 3);
+  if (!done || worst < minDeficit || (!tiebreak && worst > 3)) return null;
   return { team: winner, deficit: worst, rallies: pts.slice(from) };
 }
 
@@ -108,7 +112,10 @@ export default {
 
     const comebacks = [];
     for (const g of gamesOf(match)) {
-      const c = comebackIn(g, 2, { golden: !!match?.format?.golden_point });
+      const bySet = match?.format?.ext?.golden_point_by_set;
+      const set = g.key.split("|")[0];
+      const golden = bySet && set in bySet ? !!bySet[set] : !!match?.format?.golden_point;
+      const c = comebackIn(g, 2, { golden });
       if (c) comebacks.push({ ...c, game: g.key });
     }
     const cbItems = comebacks.flatMap((c) => c.rallies.map((r, i) => item(r, i === 0 ? `${c.deficit} points down (game ${c.game.split("|")[1]}, set ${c.game.split("|")[0]})` : i === c.rallies.length - 1 ? "wins the game" : "", c.deficit)));

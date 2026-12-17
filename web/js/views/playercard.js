@@ -177,7 +177,7 @@ export default function playerCardView() {
       return `with ${playerName(match, partner)}: ${fmtStat(p.winPct, "pct")} of points won (${fracText(p.winPct) || "n/a"})${p.sets?.length ? `, set${p.sets.length > 1 ? "s" : ""} ${p.sets.join(", ")}` : ""}`;
     });
 
-    const card = h("article.pv-pc-card", { style: { "--pc": playerColour(match, pid) } },
+    const card = h("article.pv-pc-card",
       h("header.pv-pc-head",
         avatar(match, pid),
         h("div.pv-pc-id",
@@ -199,6 +199,7 @@ export default function playerCardView() {
         h("section.pv-pc-block", h("h3.pv-h3", "Where they stand"), heatThumb(ctx, pid)),
         h("section.pv-pc-block", h("h3.pv-h3", "Serves"), serveThumb(ctx, pid)),
         h("section.pv-pc-block", h("h3.pv-h3", "Error map"), errorThumb(ctx, pid))));
+    card.style.setProperty("--pc", playerColour(match, pid));   // Object.assign ignores custom properties
     root.append(card);
   }
 

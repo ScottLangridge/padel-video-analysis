@@ -15,7 +15,6 @@ export default function highlightsView() {
   const state = { open: new Set(["best"]), current: null };
 
   function playReel(ctx, pl) {
-    ctx.state?.set?.("condensed", true);
     ctx.player.playlist(pl.rallyIds, { label: playlistLabel(ctx.match, pl), id: pl.id });
   }
 

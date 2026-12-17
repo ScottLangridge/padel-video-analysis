@@ -89,9 +89,9 @@ export default {
             const dxa = q.a.x - p.a.x, dxb = q.b.x - p.b.x, dya = q.a.y - p.a.y, dyb = q.b.y - p.b.y;
             if (Math.hypot(dxa, dya) / step > s.tracks.maxSpeed || Math.hypot(dxb, dyb) / step > s.tracks.maxSpeed) continue;
             A.dxa.push(dxa); A.dxb.push(dxb); A.dya.push(dya); A.dyb.push(dyb);
-            // A move up or back by either partner (counted once per partner): did the other follow?
-            for (const [m1, m2] of [[dya, dyb], [dyb, dya]]) {
-              if (Math.abs(m1) < c.moveMin) continue;
+            // A move up or back by the pair (once per step, by the partner who moved more): did the other follow?
+            const [m1, m2] = Math.abs(dya) >= Math.abs(dyb) ? [dya, dyb] : [dyb, dya];
+            if (Math.abs(m1) >= c.moveMin) {
               A.moves++;
               if (Math.sign(m2) === Math.sign(m1) && Math.abs(m2) >= c.followMin) A.follows++;
               else if (A.apart.length < 400) A.apart.push({ t: q.t, rally_id: anyWin.rally_id });

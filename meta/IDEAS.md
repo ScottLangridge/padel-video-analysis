@@ -8,10 +8,10 @@ Status: [ ] idea · [~] in progress · [x] shipped · [-] rejected (why)
 - [x] **Net-gaining** (shipped: `net-gaining`): after each lob, did the lobbing team take the net? How long did it take?
 - [x] **Shot-outcome chains** (shipped: `chains`): what happens after each shot type (e.g. after P1's bandeja, opponents' next-shot quality / winner %).
 - [x] **Pressure points** (shipped: `pressure`; needs confident scores): performance on break points / game points / deuce (from the score model).
-- [x] **Error map** (shipped: `error-map` data + rules; no court drawing yet): where on court each player makes errors from (contact position), and what kind.
-- [ ] **Return of serve** stats: return depth, return errors, points won when returning.
-- [~] **Movement** (shipped: distance per point, top speed, sprints; not yet reaction time / split step): sprint counts, top speed, reaction time after the opponent's hit, split-step proxy, distance per point.
-- [ ] **Partner coordination**: lateral spacing, "moving together" correlation, gap exposure (middle shots between partners).
+- [x] **Error map** (shipped: `error-map` data + rules, drawn on a court in the Player card): where on court each player makes errors from (contact position), and what kind.
+- [x] **Return of serve** (shipped: `returns` per serve side, depth from the bounce or the next contact, errors, points won by depth; 3 Insights rules) stats: return depth, return errors, points won when returning.
+- [~] **Movement** (shipped: distance per point, top speed validated and recomputed from raw 0.4 s displacements, sprints ≥ 3 m/s; not yet reaction time / split step): sprint counts, top speed, reaction time after the opponent's hit, split-step proxy, distance per point.
+- [x] **Partner coordination** (shipped: `coordination` + 4 Insights rules; middle winners wait for ball landing points): lateral spacing, "moving together" correlation, gap exposure (middle shots between partners).
 - [~] **Fatigue/trend over match** (shipped: set 1 vs last set running and error rate in Insights): per-set trends (speed, error rate, rally length).
 
 ## Views
@@ -19,9 +19,9 @@ Status: [ ] idea · [~] in progress · [x] shipped · [-] rejected (why)
 - [ ] **Shot explorer**: filter shots (player, type, zone, outcome), see all trajectories overlaid on the court, play them in sequence.
 - [ ] **Serve view** (exists): add per-serve video thumbnails / "play all".
 - [ ] **Compare players**: radar chart + side-by-side table (exists in part).
-- [ ] **Highlights reel**: auto playlist of the longest rallies, winners, best points (rally length × winner).
-- [ ] **Player card**: per player, a one-page summary with strengths/weaknesses.
-- [ ] **Export**: CSV of rallies/shots; share a clip link with timestamp (URL ?t=...&rally=...).
+- [x] **Highlights reel** (shipped: Highlights tab, also best points, winners per player, comebacks; one-click condensed reel): auto playlist of the longest rallies, winners, best points (rally length × winner).
+- [x] **Player card** (shipped: printable, stats vs match average, heatmap / serve / error map thumbnails): per player, a one-page summary with strengths/weaknesses.
+- [x] **Export** (shipped: CSV from Stats and Rallies; deep links `?match=&view=&t=&rally=&playlist=`, "Copy link to this moment"): CSV of rallies/shots; share a clip link with timestamp (URL ?t=...&rally=...).
 
 ## Data quality / workflow
 - [ ] Correction UI (shipped v1): extend to hitter fixes, shot type, end reason, bulk "confirm" mode; recompute the score client-side.

@@ -95,7 +95,7 @@ Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has 
 | `hits` | Hits per player (serves included) and team, a breakdown by shot type, and each player's share of the team's hits. |
 | `outcomes` | Rally shots only (no serves): % in, out left/right/back (from the hitter's view), net, winners, point-ending errors, and an **unforced-error proxy**: the incoming ball was not a smash/víbora/bandeja and arrived ≥ `unforced.minTime` s after the previous hit. Also forced errors, errors that can't be classified, double faults, and the winner/error ratio. |
 | `serves` | Per server and team: serves, service lets, 1st/2nd serve in %, faults (a let is not a fault), double faults, serve winners, points won on serve (overall, on 1st, on 2nd: by the `attempt` of the deciding serve), and return points won (team). Attempts come from the shot's `attempt` (SCHEMA.md §6): a let keeps the attempt it replays, so a let on the second serve is still a second serve. Every serve has a fault reason (if a fault), a contact and a bounce, both raw and normalised (server at the near end), a box: the box it had to land in, from the server's half (deuce = receiver's right / ad), with `wrongBox` when it landed in the other one, a direction (T / body / wide by the bounce's distance from the centre line) and a depth. Per server and box: % in, direction %, deep %, a 1σ ellipse and the RMS spread. |
-| `returns` | Return of serve per player and team, overall and per serve side (`sides.deuce` / `sides.ad`, the box the serve had to land in: `serves.js servingBox`): returns, % in, errors (out / net, or the return ended the point as the returner's error), points won and lost when returning, **depth** in metres from the net (the return's bounce when the ball tracker has one, else where the serving pair hit the next shot, `depthFromBounce` counts the former), depth classes by `ZONES` (net = the serving pair volleyed it inside 4.5 m, mid, back = deep) and points won by depth class (`wonByDepth`). `returns[]` lists every return. |
+| `returns` | Return of serve per player and team, overall and per serve side (`sides.deuce` / `sides.ad`, the box the serve had to land in: `serves.js servingBox`): returns, % in, errors (out / net, or the return ended the point as the returner's error), points won and lost when returning, **depth** in metres from the net (the return's bounce when the ball tracker has one, else where the serving pair hit the next shot, `depthFromBounce` counts the former), depth classes by `ZONES` (net = the next shot was played inside 4.5 m of the net: mostly where the incoming server stood, not proof of a volley; mid; back = deep) and points won by depth class (`wonByDepth`). `returns[]` lists every return. |
 | `rallies` | One row per rally (duration, length in shots without faulted or let serves (`rally.rally_length`; a double fault is 0), server, winner, end reason, score), histograms by shots and by seconds with win % per bucket for each team, the longest rallies, and a summary. |
 | `momentum` | Running point differential (A − B) after each decided rally, points won, the biggest lead per team, the longest run and the number of lead changes. |
 | `zones` | Seconds and share of tracked play time in each depth zone (net / no-man's land / back, from `ZONES`), per player and team. Boundaries: net < 4.5 m, no-man's land 4.5–7 m, back ≥ 7 m (behind the service line); see "Court-zone time" below. |
@@ -111,7 +111,8 @@ Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has 
 | `chains` | Shot-outcome chains per player and shot type: points won by the hitter's pair, shots that ended the point (winner / error), and the opponents' reply (error, winner against, kept in play). `rally` = all non-serve shots. Faulted and let serves are skipped. |
 | `pressure` | Points won on game points (serving), break points faced and on return, deuce (golden point: the deciding point counts as both), and tie-break set points, against the other points, per player and pair. Rallies whose `score_before` confidence is below `CONFIDENCE.score` are skipped and counted (`skipped`, `used`). |
 | `error-map` | Every point-ending error (net, out, unknown kind) with the contact position (raw and mirrored to the near end), zone, lane, kind and shot type; per player by zone (with the error rate: errors / rally shots from that zone), kind, type and lane. |
-| `coordination` | Partner coordination per pairing of the moment (`rally.teams`): lateral spacing (mean, median), **moving together**: correlation of the partners' sideways (`corrX`) and up/back (`corrY`) movement over 1 s steps, and `depthSync` = how often a move up or back by one partner (≥ 1 m in 1 s) is matched by the other moving the same way (≥ 0.5 m; clips = moments they moved apart; `moves` = a conservative count of independent moves for statistics), **middle gap**: share of play with the partners ≥ `gapMin` = 6 m apart laterally (`gapShare`, runs ≥ 1 s as clips, `gapRallies` = rallies with such a run), points won with the gap open or closed when the point-ending shot was hit (`gapOpenWon`, `gapClosedWon`), and the opponents' winners that landed in the middle lane of the pair's half (`middleWinnersAgainst`, only where the landing point is known). Tunables: `ANALYSIS.coordination` (`gapMin`, `lag`, `minRun`, `moveMin`, `followMin`). |
+| `coordination` | Partner coordination per pairing of the moment (`rally.teams`): lateral spacing (mean, median), **moving together**: correlation of the partners' sideways (`corrX`) and up/back (`corrY`) movement over 1 s steps, and `depthSync` = how often a move up or back by the pair (once per step, the partner who moved more: ≥ 1 m in 1 s) is matched by the other moving the same way (≥ 0.5 m; clips = moments they moved apart; `moves` = a conservative count of independent moves for statistics), **middle gap**: share of play with the partners ≥ `gapMin` = 6 m apart laterally (`gapShare`, runs ≥ 1 s as clips, `gapRallies` = rallies with such a run), points won with the gap open or closed when the point-ending shot was hit (`gapOpenWon`, `gapClosedWon`), and the opponents' winners that landed in the middle lane of the pair's half (`middleWinnersAgainst`, only where the landing point is known). Tunables: `ANALYSIS.coordination` (`gapMin`, `lag`, `minRun`, `moveMin`, `followMin`). |
+| `highlights` | Automatic reels (`playlists`, `byId`): `longest` (10 longest by duration), `most-hits` (10 with the most shots), `best` (10 best points: score = length / longest rally × winner confidence (manual = 1) × variety, variety = mean of distinct hitters / 4 and distinct named shot types / 4, floored at 0.25), `winners-<P>` (every rally the player ended with a winner) and `comebacks` (games won after trailing by ≥ 2 points, from the low point to the game-winning point; games are runs of the same `score_before` set and games, points come from the rally winners, which must add up to a won game (else skipped); the low point is never the game-winning point; golden point per set from `format.ext.golden_point_by_set`; a normal game with a deficit above 3, or more than 7 points with golden point, mixes games and is skipped). Each reel: `items` (rally, note, score), `rallyIds`, `clips`, `duration`. `playlistLabel(match, pl)` is the banner label. |
 
 ### Court-zone time: why the net zone ends at 4.5 m
 
@@ -147,7 +148,7 @@ The first version reported the 95th percentile of the speed after a 3-sample mov
   two glitches cannot set it (needs ≥ 10 rallies with speeds). Result: P1 4.7, P2 5.7, P3 3.9,
   P4 4.2 m/s (old: 1.9 / 2.3 / 1.5 / 1.9).
 * **Sprints** are now ≥ 3 m/s for ≥ 0.6 s on the 0.4 s speed (was ≥ 2.5 m/s on the smoothed
-  speed): 27 / 91 / 14 / 26 per player.
+  speed): 27 / 92 / 14 / 26 per player.
 * **Distance** still sums raw 0.2 s steps; jitter inflates it by about 5–10 % (summing the
   median-filtered 0.4 s displacements gives 1774 m vs 1937 m for P1).
 
@@ -155,21 +156,24 @@ The first version reported the 95th percentile of the speed after a 3-sample mov
 
 The partners' sideways movement is uncorrelated (`corrX` −0.17 to −0.01) and the up/back
 correlation is weak (0.03–0.13): each player mostly covers their own side. `depthSync` separates
-the pairings: P1+P2 25 %, P3+P4 22 %, P2+P3 20 %, P1+P4 14 %. The middle gap (≥ 6 m) is open 5–14 %
-of play. No winner against has a known landing point (the ball tracker covers few bounces), so
-"winners through the middle" is reported as a data note.
+the pairings: P1+P2 20 %, P3+P4 20 %, P2+P3 17 %, P1+P4 12 %. The middle gap (≥ 6 m) is open 5–14 %
+of play. Winners against with a known landing point are few (29 over the four pairings once the
+ball tracker's bounces are fused; only 5 of them through the middle lane), so "winners through the
+middle" fires only for a pairing with ≥ 10 located winners (P1+P2: 1/11).
 
 ## Catalogue: views
 
 | id | View |
 |---|---|
 | `insights` | The match report (first tab after the Viewer): score by set with the pairs of each set ("?" note when the score is low confidence), points won per pair, duration, rallies, the longest rally (▶), a data-confidence note, the key takeaways, a card per player (top 3 strengths, top 3 things to work on) and every finding ranked, filterable by player, type and category. Each finding has a ▶ that plays its clips. Findings come from the insights engine (below). |
-| `stats` | Partnerships (or Teams) table: points won per pairing with a won/lost bar, on serve, on return, unsure count. Comparison table (best value marked ▲, filterable by group, rows with no data hidden; team columns per partnership under a line-up header when partners rotate; "–" = not applicable, "n/a" = not in the data), a shot-mix table (player × shot type), and small multiples (one bar chart per metric). Every underlined number plays its clips. |
+| `stats` | Download CSV (player stats, rallies, shots). Partnerships (or Teams) table: points won per pairing with a won/lost bar, on serve, on return, unsure count. Comparison table (best value marked ▲, filterable by group, rows with no data hidden; team columns per partnership under a line-up header when partners rotate; "–" = not applicable, "n/a" = not in the data), a shot-mix table (player × shot type), and small multiples (one bar chart per metric). Every underlined number plays its clips. |
 | `serves` | All serves on one court, rotated so the server is at the near end (contact → bounce, × for faults), filterable by server and box, with 1σ ellipses and T/body/wide guides. Also a bounce-density map per server, a consistency table (in, T/body/wide, deep, spread) and a serve summary. Click a serve to play it. |
 | `heatmaps` | Position heatmap per player on a shared scale. Layouts: mirrored to one end (with the average position), split by end, or as filmed. Players can be toggled. Each map shows the zone-time split. |
 | `shots` | Shot placement map with markers coloured and shaped by outcome. Filters: hitter, shot type, outcome, serves. Optional contact → landing paths. Panels show outcome counts, depth and lane distributions, and a per-hitter depth table. Click a marker or use "Play these N shots". |
-| `rallies` | Summary tiles, length histograms (shots and seconds) with who won each length bucket, and a sortable, filterable table of every rally (winner as the pair's names when partners rotate, "?" for unsure winners and low-confidence scores, ✓ for results checked by hand; filter "Result: Unsure / Checked by you"). Click a row to play it. The rally currently playing is highlighted. |
+| `rallies` | Download CSV (rallies, shots). Summary tiles, length histograms (shots and seconds) with who won each length bucket, and a sortable, filterable table of every rally (winner as the pair's names when partners rotate, "?" for unsure winners and low-confidence scores, ✓ for results checked by hand; filter "Result: Unsure / Checked by you"). Click a row to play it. The rally currently playing is highlighted. |
 | `momentum` | Step chart of the point differential over match time or point number, with team-coloured point markers (hollow = unsure result), set dividers (with the new partners when they rotate), a crosshair tooltip, click-to-play, and a playhead that follows the video. Tiles show points, biggest leads, the longest run and lead changes. |
+| `highlights` | A card per reel (longest rallies, most hits, best points, comebacks; then winners per player): count and duration, "▶ Play reel" (the whole reel as a condensed playlist: rallies padded by the pre/post-roll, gaps skipped, in match order), "Copy link" (`?playlist=<id>`), and the list of rallies with their note (click to play one). The rally on screen is highlighted. |
+| `playercard` | One player (chips): avatar (initials on the player colour), pairings with points won, 16 key stats against the average of the four players (a bar of the difference, green / red where a direction is better, clickable values), strengths and things to work on from the insights engine (▶ plays the clips), and three thumbnails: position heatmap (mirrored, with the average spot), serve map (contacts from the near end, bounce lines where known, hollow = fault) and **error map** (contact point of each point-ending error by kind, mirrored to the near end; click to play). "Print" prints only the card (print CSS in `views.css`). |
 
 ## Insights engine
 
@@ -207,4 +211,13 @@ export default [{ id: "smash-finish", category: "Shots", needs: ["chains"], minN
 
 Tests: `node tests/analyses/insights.mjs` (synthetic, degraded and the real match; every finding
 respects its rule's minimum N).
+
+Rules on return of serve (`rules/returns.js`): `return-depth` (share of deep / short returns
+against the other returners), `return-side` (points won and errors, deuce against ad, per
+player), `return-depth-payoff` (points won after a deep against a short return). On partner
+coordination (`rules/coordination.js`): `pair-sync` (depth sync against the other pairs; the
+sample is `depthSync.moves`, not the overlapping 1 s steps), `middle-gap` (rallies with a gap
+≥ 6 m), `gap-points` (points won with the gap open against closed at the last shot),
+`middle-winners` (winners against through the middle lane against a third; a data note while
+fewer than 10 landing points are known).
 

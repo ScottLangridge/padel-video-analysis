@@ -19,7 +19,7 @@ const returnDepth = {
   title: "Return depth",
   evaluate({ returns: R }, match) {
     const out = [];
-    for (const [zone, good, what] of [["back", true, "deep (the serving pair had to play from behind the service line)"], ["net", false, "short (the serving pair volleyed it inside 4.5 m)"]]) {
+    for (const [zone, good, what] of [["back", true, "deep (the serving pair had to play from behind the service line)"], ["net", false, "short (the serving pair played the next shot inside 4.5 m of the net)"]]) {
       const stats = Object.fromEntries(Object.entries(R.players).map(([p, x]) => [p, x.depthZones[zone]]));
       for (const x of vsOthers(stats)) {
         if (!(x.a.n >= this.minN && x.b.n >= this.minN) || !separated(x.a, x.b)) continue;
@@ -27,7 +27,7 @@ const returnDepth = {
         out.push({
           polarity: more === good ? "strength" : "weakness", players: [x.pid], key: `return-depth|${x.pid}|${more === good ? "s" : "w"}`,
           headline: `${frac(x.a.k, x.a.n)} of ${name(match, x.pid)}'s returns were ${what}, vs ${pct(x.b.k / x.b.n)} for the other returners.`,
-          detail: more === good ? "Deep returns keep the servers back and buy time to take the net." : "Aim the return low at the feet of the incoming server or lob it deep; a floated return is a free volley.",
+          detail: more === good ? "Deep returns keep the servers back and buy time to take the net." : "Short returns let the serving pair attack from the net. Try a lob over the net player, or keep the return low at the incoming server's feet.",
           magnitude: Math.min(1, Math.abs(x.a.k / x.a.n - x.b.k / x.b.n) * 1.5), confidence: 0.6, n: Math.min(x.a.n, x.b.n),
           evidence: { a: x.a, b: x.b }, clips: x.st.clips ?? [], dataNote: DEPTH_NOTE,
         });

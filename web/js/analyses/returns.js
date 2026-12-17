@@ -15,7 +15,7 @@ import { endingShot } from "./moments.js";
 
 export const SIDES = [{ id: "deuce", label: "Deuce (right box)" }, { id: "ad", label: "Ad (left box)" }];
 export const RETURN_DEPTHS = [
-  { id: "net", label: "Short (taken at the net)" }, { id: "mid", label: "Mid" }, { id: "back", label: "Deep" },
+  { id: "net", label: "Short (next shot inside 4.5 m)" }, { id: "mid", label: "Mid" }, { id: "back", label: "Deep" },
 ];
 const ERR_OUTCOMES = ["net", "out_left", "out_right", "out_back"];
 const ok = (pt) => Array.isArray(pt) && isNum(pt[0]) && isNum(pt[1]);

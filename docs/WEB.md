@@ -13,8 +13,25 @@ The server binds to `127.0.0.1` by default.
 
 URL parameters: `?match=<id>` (default: the match opened last time if it still exists, else the
 first entry of `/api/matches`, real matches before synthetic), `?view=<id>` (open a tab),
-`?video=<url>` (play a different file; a dev aid) and `?video_offset=<s>` (match time of that
-file's first frame, so a short excerpt lines up with the data; a dev aid for headless QA).
+`?t=<s>` (seek to a match time), `?rally=<id>` (seek to a rally's start when there is no `t`),
+`?playlist=<id>` (install a named playlist, a Highlights reel such as `best` or `winners-P2`,
+paused), `?video=<url>` (play a different file; a dev aid) and `?video_offset=<s>` (match time of
+that file's first frame, so a short excerpt lines up with the data; a dev aid for headless QA).
+
+**Deep links** (`ui/urlstate.js`, pure: `parseUrlState`, `buildUrl`, `momentUrl`). `app.js`
+restores `playlist`, then `t` or `rally`, after the views mount; an unknown rally or playlist is a
+toast, and malformed values are ignored (ids must match `[\w.+:-]{1,80}`, `t` a number ≥ 0).
+Afterwards the address bar keeps `match` and `view`, plus `playlist` while that named playlist is
+installed (the Player keeps `custom.id`). "Copy link to this moment" (Viewer, rally panel) copies
+`match`, `t` (0.1 s), the rally on screen and the playlist playing; each Highlights reel has a
+"Copy link" too. Clipboard: `ui/share.js copyLink` (Clipboard API, else a hidden textarea, else
+the link in a toast).
+
+**CSV export** (`ui/csv.js`, pure; `ui/share.js download`). Stats: per-player stats (one row per
+comparison metric, a column per player and per team column, raw values with a unit column and
+num / den for percentages), rallies and shots; Rallies: rallies and shots. Values are raw
+(seconds, metres, fractions), names are the current ones, cells starting with `= + - @` get a `'`
+prefix (CSV injection), files are UTF-8 with a BOM, named `<match id>_<table>.csv`.
 
 The app opens on the Viewer in condensed mode at the first rally (condensed is remembered).
 
@@ -40,7 +57,9 @@ gets 403 unless `HOST` opts in to the LAN. This blocks DNS-rebinding pages. Writ
 also need a loopback client address, a loopback `Host`, an `Origin` (if sent) equal to that host,
 `Content-Type: application/json`, and a JSON object of at most 4 MB. Writes to one match are
 serialised under an in-process lock and use a unique temp file, so PATCHes never lose updates.
-Tests: `node tests/server/run.mjs` (server), `node tests/viewer/run.mjs` (playlist logic).
+Tests: `node tests/server/run.mjs` (server), `node tests/viewer/run.mjs` (playlist logic),
+`node tests/viewer/share.mjs` (URL state round trip, a named playlist through the Player and back,
+CSV).
 
 ## Architecture
 
@@ -138,7 +157,7 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
 | `web/js/viewer/controls.js` | transport bar, icons, speeds |
 | `web/js/viewer/keyboard.js` | global shortcuts |
 | `web/js/viewer/viewer.js` | Viewer tab: assembles the parts above plus the side panels |
-| `web/js/ui/*.js` | `dom` (h/svg/format helpers), `emitter`, `store`, `filters`, `scoreboard`, `players` (rename), `results` (correct a rally result), `names` (short names), `tooltip`, `toast` (with an optional action), `help` |
+| `web/js/ui/*.js` | `dom` (h/svg/format helpers), `emitter`, `store`, `filters`, `scoreboard`, `players` (rename), `results` (correct a rally result), `names` (short names), `tooltip`, `toast` (with an optional action), `help`, `urlstate` (deep links), `share` (clipboard, file download), `csv` (CSV tables) |
 | `web/js/views/*`, `web/js/analyses/*` | analysis views and pure stat functions (separate doc/owner) |
 
 ## Adding a view
@@ -160,7 +179,7 @@ dynamic and wrapped in a catch, so the app works without it. `ctx`:
 | `state` | the store: `get/set/patch/on`; `state.on("players", fn)` to react to renames |
 | `player.seek(t)`, `play()`, `pause()`, `toggle()`, `currentTime()`, `paused` | transport |
 | `player.on(evt, cb)` | `frame`(t), `rally`(rally or null), `playlist`, `play`, `pause`, `seek`, `rate`, `source`; returns an unsubscribe function (call it in `unmount`) |
-| `player.playlist(items, {label, autoplay = true, showViewer = true})` | play clips: rally ids (`["R003", "R017"]`, padded like condensed mode) or segments (`[{t0, t1, rally_id?}]`, played as given). Switches to the Viewer tab. |
+| `player.playlist(items, {label, autoplay = true, showViewer = true, id?})` | play clips: rally ids (`["R003", "R017"]`, padded like condensed mode) or segments (`[{t0, t1, rally_id?}]`, played as given). Switches to the Viewer tab. `id` names the playlist for deep links (`?playlist=`); only ids that `analyses/highlights.js` resolves are restorable. |
 | `player.clearPlaylist()`, `seekRally(id)`, `nextRally()`, `prevRally()`, `rallyNow()` | |
 
 The Viewer pauses when another tab opens.
