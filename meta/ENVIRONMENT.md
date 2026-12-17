@@ -108,3 +108,15 @@ Findings:
   Replace it with a proper homography when court calibration exists.
 - Faststart MP4s keep their moov atom only at the end of encoding: `ffprobe` fails on a partial file.
 - Thread oversubscription (see YOLO above) also applies to OpenCV and numpy when several jobs run at once.
+
+## Player tracking (pipeline/players.py, 2026-12-17)
+
+- `openvino==2026.5.1` is installed in .venv (uv) and listed in requirements.txt. The OpenVINO export of
+  yolo11n (`work/models/yolo11n_openvino_model`, `dynamic=True`, created on first use) is ~10x faster than
+  torch on this CPU: ~0.09 s for the far tile (800 px) and ~0.14 s for the near tile (768 px) per frame.
+- Ultralytics keeps the imgsz of a predictor's first call, so use one YOLO object per tile size.
+- OpenVINO sizes its thread pool to the CPU affinity mask: pin each worker with `os.sched_setaffinity`.
+- Full-match detection at 5 Hz: 97 min wall with 2 workers x 2 threads while other jobs held the load at
+  15 to 20 (4.6 frames/s). ffmpeg decoding of the 1080p source costs ~0.1 CPU-s per frame.
+- Detection cache contract (pipeline/ball.py reads it): `work/<match>/players/det/c*.npz`, key `det`,
+  columns t, x0, y0, x1, y1 (source px), conf, court x, court y, truncated.

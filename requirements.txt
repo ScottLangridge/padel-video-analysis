@@ -11,3 +11,5 @@ scipy==1.18.1
 pandas==3.1.2
 soundfile==0.14.0
 librosa==1.0.1
+# OpenVINO runtime: pipeline/players.py runs its YOLO export ~10x faster than torch on this CPU
+openvino==2026.5.1
