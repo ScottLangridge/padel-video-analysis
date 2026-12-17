@@ -1,0 +1,113 @@
+// Shot Explorer data (pure; no DOM): one record per shot with its filter keys, its ball flight
+// and a few measures, plus the filter and the summary.
+
+import { zoneOf, ZONES, COURT } from "../config.js";
+import { sideIn, toNear, shotClip } from "../analyses/util.js";
+import { outcomeGroup, OUTCOMES } from "./common.js";
+import { shotFlight, netCrossing, isConfident, ballSamples } from "../ballpath.js";
+
+export const PHASES = [
+  { id: "serve", label: "Serve" }, { id: "return", label: "Return" }, { id: "rally", label: "Rally" },
+];
+export { OUTCOMES, ZONES };
+
+const fin = Number.isFinite;
+const okPt = (p) => Array.isArray(p) && fin(p[0]) && fin(p[1]);
+const cache = new WeakMap();
+
+/** Rally phase of a shot: the serves, the first shot after the deciding serve, then the rest. */
+export function phaseOf(shot, rally) {
+  if (shot.type === "serve") return "serve";
+  const list = rally?.shots ?? [];
+  const before = list.filter((s) => s.index < shot.index);
+  const prev = before[before.length - 1];
+  return prev?.type === "serve" ? "return" : "rally";
+}
+
+/**
+ * One record per shot (cached per match object):
+ * { id, shot, rally, player, team, type, outcome, group, phase, zone (of contact), side, t,
+ *   path: [{t, x, y, z, conf}] the flight (mirrored with the hitter at the near end when
+ *   `norm` points are asked for, see pathOf), iBounce, bounce: {court, in, t} | null,
+ *   depth (m from the net, bounce in the opponents' half), netZ / netClear / netConfident
+ *   (height where the flight crossed the net, its clearance over the tape, seen or not), tracked (has a ball flight), clip: {t0, t1, rally_id} }
+ */
+export function shotRecords(match) {
+  if (cache.has(match)) return cache.get(match);
+  const out = [];
+  for (const r of match?.rallies ?? []) {
+    const list = (r.shots ?? []).filter(Boolean);
+    const rallyBall = fin(r.start_t) && fin(r.end_t) ? ballSamples(match, r.start_t - 1.5, r.end_t + 4.5) : null;
+    for (let i = 0; i < list.length; i++) {
+      const s = list[i];
+      if (!fin(s.t)) continue;
+      const next = list.slice(i + 1).find((x) => fin(x.t) && x.t > s.t);
+      const tEnd = next ? next.t : Math.min(fin(r.end_t) ? r.end_t : s.t + 3, s.t + 3.5);
+      const side = sideIn(match, r, s.player) ?? (okPt(s.contact_court) ? (s.contact_court[1] < 0 ? "near" : "far") : null);
+      const path = shotFlight(match, s.t, tEnd, rallyBall && s.t >= r.start_t - 1 && tEnd <= r.end_t + 4 ? rallyBall : null).map(({ t, x, y, z, conf }) => ({ t, x, y, z, conf }));
+      const bounce = okPt(s.bounce?.court) ? { court: s.bounce.court, in: s.bounce.in ?? null, t: s.bounce.t } : null;
+      // Split the path at the first bounce (the shot proper, then what happened after it).
+      let iBounce = -1;
+      if (bounce && fin(bounce.t)) iBounce = path.findIndex((p) => p.t >= bounce.t);
+      const nc = netCrossing(iBounce > 0 ? path.slice(0, iBounce + 1) : path);
+      const opp = side && bounce ? (side === "near" ? bounce.court[1] > 0 : bounce.court[1] < 0) : false;
+      // The clip: from 1 s before the hit to 1 s after the bounce (else the first contact, else
+      // the next hit).
+      const firstContact = (s.events ?? []).find((e) => e !== s.hit && fin(e.t) && e.t > s.t && ["bounce", "wall", "net", "out"].includes(e.type) && !e.pre_serve);
+      const tLand = bounce?.t ?? firstContact?.t ?? next?.t ?? s.t + 2;
+      out.push({
+        id: s.id, shot: s, rally: r, player: s.player ?? null, team: s.team ?? null,
+        type: s.type ?? "unknown", outcome: s.outcome ?? "unknown", group: outcomeGroup(s.outcome ?? "unknown"),
+        phase: phaseOf(s, r), zone: okPt(s.contact_court) ? zoneOf(s.contact_court) : null, side, t: s.t,
+        contact: okPt(s.contact_court) ? s.contact_court : null,
+        path, iBounce, bounce, tracked: path.length > 1,
+        depth: opp ? Math.abs(bounce.court[1]) : null,
+        netZ: nc && fin(nc.z) ? nc.z : null, netConfident: nc ? isConfident(nc) : false,
+        netClear: nc && fin(nc.z) && fin(nc.x) ? nc.z - netTape(nc.x) : null,
+        clip: { t0: Math.max(0, s.t - 1), t1: Math.max(s.t + 0.5, tLand + 1), rally_id: r.id,
+                label: shotClip(match, s)?.label },
+      });
+    }
+  }
+  cache.set(match, out);
+  return out;
+}
+
+/** Mirror a court point so the hitter is at the near end (far-side hitters are rotated 180°). */
+export function mirrored(rec, pt) {
+  if (!pt) return null;
+  return rec.side === "far" ? toNear(pt, "far") : pt;
+}
+
+/**
+ * Filter records. f: { players, types, zones, groups, phases } — each a Set of allowed ids, or
+ * null for "any". A record with no zone passes only when the zone filter is null.
+ */
+export function filterRecords(recs, f = {}) {
+  const ok = (set, v) => !set || set.has(v);
+  return recs.filter((r) => ok(f.players, r.player) && ok(f.types, r.type) && ok(f.groups, r.group)
+    && ok(f.phases, r.phase) && (!f.zones || (r.zone != null && f.zones.has(r.zone))));
+}
+
+/** Height of the net tape at court x (0.88 m at the centre, 0.92 m at the posts). */
+export const netTape = (x) => COURT.netHeightCentre + (COURT.netHeightPost - COURT.netHeightCentre) * Math.min(1, Math.abs(x) / COURT.halfWidth);
+
+const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
+
+/**
+ * Summary of a set: { n, nKnown, inShare (in or winner among known outcomes), avgDepth, nDepth,
+ * avgNetZ (height where the flight crossed the net), avgNetClear (that height minus the tape),
+ * nNetZ, nNetConfident (crossings between two seen samples), tracked }.
+ */
+export function summarise(recs) {
+  const known = recs.filter((r) => r.group !== "unknown");
+  const inn = known.filter((r) => r.group === "in" || r.group === "winner");
+  const depths = recs.map((r) => r.depth).filter(fin);
+  const nets = recs.filter((r) => fin(r.netZ));
+  return {
+    n: recs.length, nKnown: known.length, inShare: known.length ? inn.length / known.length : null,
+    avgDepth: mean(depths), nDepth: depths.length,
+    avgNetZ: mean(nets.map((r) => r.netZ)), avgNetClear: mean(nets.map((r) => r.netClear).filter(fin)), nNetZ: nets.length, nNetConfident: nets.filter((r) => r.netConfident).length,
+    tracked: recs.filter((r) => r.tracked).length,
+  };
+}

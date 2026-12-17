@@ -1,0 +1,197 @@
+// Rally Replay + Shot Explorer data and rendering, without a browser: every rally of the
+// synthetic match, degraded copies and the real match (when present) is drawn into a recording
+// 2D context from several camera presets; shot records, filters and summaries are checked.
+//   node tests/views/run.mjs
+import { readFileSync, existsSync } from "node:fs";
+import { fileURLToPath } from "node:url";
+import path from "node:path";
+import { buildModel } from "../../web/js/model.js";
+import { ballSamples, ballRuns, confidencePieces, netCrossing, shotFlight, CONFIDENT } from "../../web/js/ballpath.js";
+import { makeCamera, viewFromCalibration } from "../../web/js/views/camera3d.js";
+import { rallyScene, drawScene, sceneBall, shotAt } from "../../web/js/views/replayscene.js";
+import { PRESETS, presetView } from "../../web/js/views/replay.js";
+import { shotRecords, filterRecords, summarise, phaseOf, mirrored, netTape } from "../../web/js/views/shotdata.js";
+import { heightColour } from "../../web/js/views/explorer.js";
+import { rodrigues } from "../../web/js/geometry.js";
+
+const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
+let fails = 0, n = 0;
+const check = (c, msg) => { n++; if (!c) { fails++; console.error(`  FAIL ${msg}`); } };
+const fin = Number.isFinite;
+
+function load(id) {
+  const dir = path.join(root, "data", id);
+  if (!existsSync(path.join(dir, "match.json"))) return null;
+  const raw = JSON.parse(readFileSync(path.join(dir, "match.json"), "utf8"));
+  const tp = path.join(dir, raw.sidecars?.tracks ?? "tracks.json");
+  if (!raw.tracks && existsSync(tp)) raw.tracks = JSON.parse(readFileSync(tp, "utf8")).groups;
+  return raw;
+}
+
+/** A 2D context that accepts every call and records non-finite coordinates. */
+function recordingContext() {
+  const bad = [];
+  let calls = 0;
+  const grad = { addColorStop() {} };
+  const target = {
+    bad, get calls() { return calls; },
+    createLinearGradient: () => grad, createRadialGradient: () => grad,
+    measureText: (s) => ({ width: String(s).length * 7 }),
+  };
+  return new Proxy(target, {
+    get(t, k) {
+      if (k in t) return t[k];
+      return (...args) => {
+        calls++;
+        if (args.some((a) => typeof a === "number" && !fin(a))) bad.push(`${String(k)}(${args.join(",")})`);
+      };
+    },
+    set(t, k, v) { t[k] = v; return true; },
+  });
+}
+
+const VIEWS = (match) => PRESETS.map((p) => presetView(p.id, match)).filter(Boolean);
+
+/** Draw every rally at a few instants from every preset; returns stats. */
+function exercise(match, label) {
+  let frames = 0, withBall = 0;
+  const g = recordingContext();
+  const views = VIEWS(match);
+  const rallies = match.rallies ?? [];
+  const step = Math.max(1, Math.floor(rallies.length / 25));
+  for (let i = 0; i < rallies.length; i += step) {
+    const r = rallies[i];
+    let scene;
+    try { scene = rallyScene(match, r); } catch (e) { check(false, `${label} ${r.id}: rallyScene threw ${e.message}`); continue; }
+    for (const v of views) {
+      const cam = makeCamera(v, 960, 540);
+      for (const f of [-0.5, 0, 0.3, 0.5, 0.8, 1, 1.5]) {
+        const t = r.start_t + f * (r.end_t - r.start_t);
+        try {
+          const { ball } = drawScene(g, cam, scene, t, { match, fullPath: f !== 0.3, labels: true });
+          frames++; if (ball) withBall++;
+          shotAt(scene, t);
+        } catch (e) { check(false, `${label} ${r.id} t=${t.toFixed(2)}: drawScene threw ${e.stack}`); return {}; }
+      }
+    }
+  }
+  check(g.bad.length === 0, `${label}: no non-finite canvas coordinates (${g.bad.slice(0, 3).join(" ")})`);
+  let recs = [];
+  try { recs = shotRecords(match); } catch (e) { check(false, `${label}: shotRecords threw ${e.stack}`); }
+  try {
+    const S = summarise(recs);
+    check(S.n === recs.length, `${label}: summary count`);
+    check(S.inShare === null || (S.inShare >= 0 && S.inShare <= 1), `${label}: in share in [0, 1]`);
+    summarise(filterRecords(recs, { players: new Set(["nobody"]) }));
+  } catch (e) { check(false, `${label}: summarise threw ${e.stack}`); }
+  console.log(`  ${label}: ${frames} frames (${withBall} with a ball), ${recs.length} shot records, ${recs.filter((r) => r.tracked).length} with a flight`);
+  return { frames, withBall, recs };
+}
+
+// --- ballpath unit checks ------------------------------------------------------------
+{
+  const s = (t, y, conf, flight = 0, z = 1) => ({ t, x: 0, y, z, conf, flight });
+  const runs = ballRuns([s(0, -2, 1), s(0.04, -1, 1), s(0.08, 1, 0.3), s(0.3, 2, 1), s(0.34, 3, 1, 1)]);
+  check(runs.length === 3, `runs break at gaps and flight changes (${runs.length})`);
+  const pieces = confidencePieces(runs[0]);
+  check(pieces.length === 2 && pieces[0].confident && !pieces[1].confident, "confidence pieces split");
+  check(pieces[1].pts[0] === pieces[0].pts[pieces[0].pts.length - 1], "pieces share the boundary sample");
+  const nc = netCrossing(runs[0]);
+  check(nc && Math.abs(nc.t - 0.06) < 1e-9 && nc.conf === 0.3, "net crossing interpolated, lower conf");
+  check(netCrossing([s(0, 1, 1), s(0.04, 2, 1)]) === null, "no crossing -> null");
+  check(CONFIDENT === 0.5, "BALL.md threshold");
+  check(Math.abs(netTape(0) - 0.88) < 1e-9 && Math.abs(netTape(5) - 0.92) < 1e-9, "net tape height");
+  check(heightColour(0) !== heightColour(4) && heightColour(NaN) === "#8a8f8e" && /^#[0-9a-f]{6}$/.test(heightColour(2.2)), "height colours");
+}
+
+// --- synthetic ---------------------------------------------------------------------------
+console.log("synthetic");
+const raw = load("synthetic");
+const syn = buildModel(raw);
+const SY = exercise(syn, "synthetic");
+check(SY.withBall > 0, "synthetic: the ball is drawn");
+{
+  const recs = SY.recs;
+  check(recs.length === syn.shots.filter((s) => fin(s.t)).length, "a record per timed shot");
+  const serves = recs.filter((r) => r.phase === "serve"), returns = recs.filter((r) => r.phase === "return");
+  check(serves.length && serves.every((r) => r.type === "serve"), "serve phase = serve shots");
+  check(returns.length > 0 && returns.every((r) => phaseOf(r.shot, r.rally) === "return"), "returns found");
+  check(returns.length <= syn.rallies.length, "at most one return per rally");
+  check(recs.every((r) => r.clip.t1 > r.clip.t0 && Math.abs(r.clip.t0 - Math.max(0, r.t - 1)) < 1e-9), "clip starts 1 s before the hit");
+  check(recs.filter((r) => r.bounce).every((r) => r.clip.t1 >= r.bounce.t + 1 - 1e-9), "clip ends 1 s after the bounce");
+  check(recs.filter((r) => r.depth != null).every((r) => r.depth >= 0 && r.depth <= 10.5), "depth in metres from the net");
+  const f = filterRecords(recs, { players: new Set(["P1"]), phases: new Set(["rally"]) });
+  check(f.length > 0 && f.every((r) => r.player === "P1" && r.phase === "rally"), "filter by player and phase");
+  check(filterRecords(recs, { zones: new Set(["net"]) }).every((r) => r.zone === "net"), "filter by contact zone");
+  const far = recs.find((r) => r.side === "far" && r.bounce);
+  if (far) { const m = mirrored(far, far.bounce.court); check(m[0] === -far.bounce.court[0] && m[1] === -far.bounce.court[1], "far hitter mirrored"); }
+  const S = summarise(recs);
+  check(S.nNetZ > 0 && fin(S.avgNetZ) && S.avgNetZ > 0.5, `synthetic has net heights (${S.avgNetZ})`);
+  const tracked = recs.filter((r) => r.tracked);
+  check(tracked.length > recs.length * 0.5, "most synthetic shots have a flight");
+  check(tracked.every((r) => r.path.every((p, i) => !i || p.t > r.path[i - 1].t)), "flights are time ordered");
+}
+
+// --- degraded ------------------------------------------------------------------------------
+console.log("degraded");
+{
+  const deg = structuredClone(raw);
+  deg.tracks = null; deg.sidecars = {};
+  deg.events.forEach((ev, i) => {
+    if (i % 3 === 0) ev.court = null;
+    if (i % 4 === 0) ev.z = null;
+    if (ev.type === "hit" && i % 7 === 0) ev.player = null;
+    if (ev.type === "hit" && i % 11 === 0) ev.player = "P9";
+    if (i % 13 === 0) ev.t = null;
+  });
+  deg.shots.forEach((s, i) => { if (i % 4 === 0) s.outcome = null; if (i % 6 === 0) s.type = "unknown"; });
+  deg.rallies.forEach((r, i) => { if (i % 2) r.sides = null; });
+  const D = exercise(buildModel(deg), "no tracks + nulls");
+  check(D.withBall === 0, "no tracks: no ball drawn");
+  check(D.recs.every((r) => !r.tracked && r.netZ === null), "no tracks: no flights, no net heights");
+
+  // Gappy ball track, no z column, no conf, no flight column, a missing player.
+  const tr = structuredClone(raw.tracks);
+  for (const sp of tr.ball.spans) {
+    const b = sp.data.ball;
+    delete b.z; delete b.conf; delete b.flight;
+    for (let i = 0; i < b.x.length; i += 4) { b.x[i] = null; b.y[i] = null; }
+  }
+  for (const sp of tr.players.spans) delete sp.data.P4;
+  exercise(buildModel({ ...structuredClone(raw), tracks: tr }), "gappy ball, no z/conf");
+
+  const empty = { ...structuredClone(raw), rallies: [], shots: [], events: [], segments: [], tracks: null, sidecars: {} };
+  const E = exercise(buildModel(empty), "empty");
+  check(E.recs.length === 0, "empty: no records");
+  const nocal = { ...structuredClone(raw), calibration: null };
+  check(viewFromCalibration(null, rodrigues) === null && VIEWS(buildModel(nocal)).length === PRESETS.length - 1, "no calibration: no video-camera preset");
+  exercise(buildModel(nocal), "no calibration");
+}
+
+// --- real -------------------------------------------------------------------------------
+const realRaw = load("court7_2026-12-16");
+if (realRaw) {
+  console.log("court7_2026-12-16");
+  const real = buildModel(realRaw);
+  const R = exercise(real, "real");
+  if (real.tracks?.ball) {
+    check(R.withBall > 0, "real: the ball is drawn");
+    const recs = R.recs;
+    check(recs.filter((r) => r.tracked).length > recs.length * 0.8, "real: most shots have a flight");
+    // A flight starts at its hit: the first sample is within 0.5 s of the stored hit time.
+    check(recs.filter((r) => r.tracked).every((r) => Math.abs(r.path[0].t - r.t) <= 0.55), "real: flights start at their hit");
+    const S = summarise(recs);
+    check(S.nNetZ > 500 && S.avgNetZ > 0.9 && S.avgNetZ < 4, `real: plausible average net height (${S.avgNetZ?.toFixed(2)} m over ${S.nNetZ})`);
+    const r0 = real.rallies.find((r) => rallyScene(real, r).hasBall);
+    const sc = rallyScene(real, r0);
+    check(sc.confidentShare > 0 && sc.confidentShare <= 1, "real: confident share");
+    check(sc.runs.every(({ run }) => run.every((p, i) => !i || p.flight === run[i - 1].flight)), "real: a run is one flight");
+    const mid = sc.runs[0].run[Math.floor(sc.runs[0].run.length / 2)];
+    check(sceneBall(real, sc, mid.t) !== null, "real: ball inside a run");
+    const flight = shotFlight(real, r0.shots[1]?.t, r0.shots[2]?.t);
+    check(flight.length === 0 || new Set(flight.map((p) => p.flight)).size === 1, "real: shotFlight keeps one flight");
+  } else console.log("  (no ball track in the real tracks.json yet)");
+} else console.log("(real match not present; skipped)");
+
+console.log(`views: ${n - fails} passed, ${fails} failed`);
+process.exit(fails ? 1 : 0);

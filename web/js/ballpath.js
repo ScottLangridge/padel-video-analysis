@@ -98,10 +98,12 @@ export function netCrossing(samples) {
  * window on the stored times would catch the tail of the previous flight). Returns [] without
  * a track.
  */
-export function shotFlight(match, tHit, tEnd) {
+export function shotFlight(match, tHit, tEnd, samples = null) {
   if (!fin(tHit)) return [];
   const end = fin(tEnd) && tEnd > tHit ? tEnd : tHit + 3;
-  const win = ballSamples(match, tHit - 0.5, end + 0.5);
+  // `samples`: ballSamples of a window covering this one (e.g. the whole rally), to avoid
+  // re-reading the track for every shot.
+  const win = samples ? samples.filter((s) => s.t >= tHit - 0.5 && s.t <= end + 0.5) : ballSamples(match, tHit - 0.5, end + 0.5);
   if (!win.length) return [];
   if (win.every((s) => s.flight == null)) return win.filter((s) => s.t >= tHit && s.t <= end);
   // The flight that owns most of the first 0.3 s after the hit.
