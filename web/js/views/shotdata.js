@@ -4,7 +4,7 @@
 import { zoneOf, ZONES, COURT } from "../config.js";
 import { sideIn, toNear, shotClip, rallies } from "../analyses/util.js";
 import { onInvalidate } from "../analyses/index.js";
-import { outcomeGroup, OUTCOMES } from "./common.js";
+import { outcomeGroup, OUTCOMES } from "./kit/outcomes.js";
 import { shotFlight, netCrossing, isConfident, ballSamples } from "../ballpath.js";
 
 /** Zone id of a shot without a contact position. */

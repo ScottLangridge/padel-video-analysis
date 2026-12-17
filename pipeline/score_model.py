@@ -1,7 +1,7 @@
 """Probabilistic padel score model: an HMM over score states, one set at a time.
 
-Pure functions of per-rally observations (no file I/O); `fuse.py` builds the observations and
-writes the results. docs/PIPELINE.md "fuse" step 5 has the reasoning.
+Pure functions of per-rally observations (no file I/O); fuse (`fusion/score_fit.py`) builds the
+observations and writes the results. docs/PIPELINE.md "fuse" step 5 has the reasoning.
 
 Hidden state per set: (games A, games B, points A, points B) or DONE, plus the set's service
 order (one of the 8 orders of the 4 players, fixed for the set). Each Astra rally is one step:
@@ -24,7 +24,13 @@ from __future__ import annotations
 
 import itertools
 import math
+import os
+import sys
 from dataclasses import dataclass, field
+
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import score  # noqa: E402  (the padel scoring rules; standard library only)
 
 MAX_MISSED = 2          # missed points allowed in one gap
 PAUSE_S = 8.0           # median dead time between two points of a game (court7: 95 % < 15 s)
@@ -36,8 +42,7 @@ BROAD_W = 0.1           # weight of the broad component (long pauses)
 BROAD_SIGMA = 0.9
 P_MISSED = 0.05         # prior missed points per gap (Astra covered 99.6 % of the planned play)
 NEG = -1e18
-POINT_NAMES = ("0", "15", "30", "40")
-DONE = "DONE"
+DONE = score.DONE
 
 
 def lse(xs):
@@ -51,22 +56,20 @@ class Scoring:
     """Padel scoring for one set. State (gA, gB, pA, pB) or DONE. golden: at 40-40 the next point
     wins the game. Tie-break at 6-6 (first to 7, by 2). Deuce/advantage is stored as 3-3 / 4-3 and a
     long tie-break is shifted down by 4-4: both keep the parity of points played (serve side) and
-    the server phase (a tie-break past 10-10 is therefore labelled 4 points lower)."""
+    the server phase (a tie-break past 10-10 is therefore labelled 4 points lower).
+
+    The rules themselves live in score.py (shared with the deterministic tally and its JS port);
+    this class binds the set's format and memoises the point transition for the HMM."""
 
     def __init__(self, golden: bool):
         self.golden = golden
         self._pt = {}
 
-    @staticmethod
-    def tiebreak(s):
-        return s != DONE and s[0] == 6 and s[1] == 6
+    tiebreak = staticmethod(score.tiebreak)
 
     def server_index(self, s):
         """Index into the service order of the server of the next point."""
-        g = s[0] + s[1]
-        if self.tiebreak(s):
-            return (g + (s[2] + s[3] + 1) // 2) % 4
-        return g % 4
+        return score.server_index(s)
 
     @staticmethod
     def side(s):
@@ -77,45 +80,15 @@ class Scoring:
         key = (s, w)
         r = self._pt.get(key)
         if r is None:
-            r = self._pt[key] = self._point(s, w)
+            r = self._pt[key] = score.point(s, w, self.golden)
         return r
 
-    def _point(self, s, w):
-        gA, gB, pA, pB = s
-        pA, pB = (pA + 1, pB) if w == "A" else (pA, pB + 1)
-        if self.tiebreak(s):
-            if max(pA, pB) >= 7 and abs(pA - pB) >= 2:
-                return DONE
-            if pA >= 10 and pB >= 10:
-                pA, pB = pA - 4, pB - 4
-            return (gA, gB, pA, pB)
-        hi, lo = max(pA, pB), min(pA, pB)
-        if not (hi >= 4 and (hi - lo >= 2 or self.golden)):
-            if pA >= 3 and pB >= 3:
-                pA, pB = 3 + (pA > pB), 3 + (pB > pA)
-            return (gA, gB, pA, pB)
-        gA, gB = (gA + 1, gB) if pA > pB else (gA, gB + 1)
-        hi, lo = max(gA, gB), min(gA, gB)
-        if (hi >= 6 and hi - lo >= 2) or hi == 7:
-            return DONE
-        return (gA, gB, 0, 0)
-
     def label(self, s):
-        gA, gB, pA, pB = s
-        if self.tiebreak(s):
-            return [pA, pB]
-        if pA >= 3 and pB >= 3:
-            return ["AD", "40"] if pA > pB else ["40", "AD"] if pB > pA else ["40", "40"]
-        return [POINT_NAMES[pA], POINT_NAMES[pB]]
+        return score.label(s)
 
     def games_after(self, s, w):
         """Games of the set after point w is played from s (a set-winning point included)."""
-        s2 = self.point(s, w)
-        if s2 != DONE:
-            return [s2[0], s2[1]]
-        if self.tiebreak(s):
-            return [7, 6] if w == "A" else [6, 7]
-        return [s[0] + 1, s[1]] if w == "A" else [s[0], s[1] + 1]
+        return score.games_after(s, w, self.golden)
 
 
 def rotations(lineup: dict):

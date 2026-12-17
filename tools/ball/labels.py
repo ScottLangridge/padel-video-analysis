@@ -1,11 +1,12 @@
 """Blind, tracker-independent ball labels for the overlay benchmark (docs/BALL_BENCH.md).
 
-  ball_labels.py sample                 # random live-play frames, split by rally into tune/test
-  ball_labels.py sheets --split tune    # decode the proxy once, write proposal sheets
-  ball_labels.py refine [--ids ...]     # zoomed sheets for "unlisted" answers -> balllab/refine/
-  ball_labels.py zoom [--ids ...] [--status none]  # far/near zoom + motion sheets -> balllab/zoom/
-  ball_labels.py merge                  # labeller, adjudicator and human answers -> data/<m>/labels/ball_random.json
-  ball_labels.py strips [--ids ...] [--tracks P] [--out D]  # tracker-assisted adjudication strips
+  .venv/bin/python -m tools.ball.labels <cmd> [--match M]
+  sample                 # random live-play frames, split by rally into tune/test
+  sheets --split tune    # decode the proxy once, write proposal sheets
+  refine [--ids ...]     # zoomed sheets for "unlisted" answers -> balllab/refine/
+  zoom [--ids ...] [--status none]  # far/near zoom + motion sheets -> balllab/zoom/
+  merge                  # labeller, adjudicator and human answers -> data/<m>/labels/ball_random.json
+  strips [--ids ...] [--tracks P] [--out D]  # tracker-assisted adjudication strips
 
 Frames are uniform over live play (serve_t, or start_t without a serve, to end_t) in rallies
 that no earlier label set used. Proposals come from the proxy pictures only: positive temporal
@@ -26,14 +27,18 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-import config
+from tools.ball import ROOT
+from tools.ball.markers import viewer_markers
 
-ROOT = Path(__file__).resolve().parent.parent
+import config
+from ball_camera import apply_masks
+
 SEED = 20261217
 CROP = 32           # half window of the proposal crops, proxy px (64 x 64: shows the body or racket)
 ZOOM = 2
 PER_ROW = 3         # proposal crop triplets per row
 S_GAIN = 0.125      # top-hat score factor (its contrast is not a frame difference)
+SRC = 1.5           # proxy px -> source px (1280 x 720 proxy of the 1920 x 1080 source)
 
 
 def lab_dir(match):
@@ -112,17 +117,14 @@ class PlayerBoxes:
                 b = vals[0] or vals[1]
             else:
                 continue
-            x, y, w, h = (v / 1.5 for v in b)
+            x, y, w, h = (v / SRC for v in b)
             out.append((x, y, x + w, y + h))
         return out
 
 
-def logo_mask(h, w):
-    m = np.ones((h, w), bool)
-    m[int(h * .86):, :int(w * .14)] = False
-    m[int(h * .925):, int(w * .77):] = False
-    m[:int(h * .085), int(w * .875):] = False
-    return m
+def logo_mask(h, w, masks=()):
+    """True where proposals may lie: everywhere but the burned-in overlays (config.burned_in_masks)."""
+    return apply_masks(np.ones((h, w), bool), masks, False)
 
 
 def _components(d, gain, kind, thresh=9):
@@ -160,7 +162,7 @@ BODY = 0.4          # score factor inside a (10 % padded) player box
 BODY_SEP = 10       # proposals on one body closer than this are duplicates
 
 
-def proposals(a, b, c, k=SHOW, boxes=()):
+def proposals(a, b, c, k=SHOW, boxes=(), masks=()):
     """Tracker-independent ball proposals in frame b: [(x, y, score, kind)], proxy px, best first.
 
     m: brightness max(G, R) above both neighbouring frames (the ball on the dark court);
@@ -169,9 +171,10 @@ def proposals(a, b, c, k=SHOW, boxes=()):
     boxes: player boxes [(x0, y0, x1, y1)] proxy px; proposals inside one (padded 10 %) score
     x BODY and must be BODY_SEP apart on the same body. The scores of all kinds share one scale
     (the contrast of the blob, 0..255), so the best k are taken without quotas.
+    masks: burned-in overlays where no proposal may lie (config.burned_in_masks).
     """
     h, w = b.shape[:2]
-    valid = logo_mask(h, w)
+    valid = logo_mask(h, w, masks)
     lum = [np.maximum(f[..., 1], f[..., 2]).astype(np.int16) for f in (a, b, c)]
     yel = [np.clip(np.minimum(f[..., 1], f[..., 2]).astype(np.int16) - f[..., 0], 0, 255) for f in (a, b, c)]
     out = []
@@ -301,10 +304,11 @@ def sheets(match, split, rate=25, ids=None):
     out.mkdir(parents=True, exist_ok=True)
     frames.mkdir(parents=True, exist_ok=True)
     players = PlayerBoxes(match)
+    masks = config.burned_in_masks(match)
     props = {}
 
     def emit(s, a, b, c):
-        p = proposals(a, b, c, boxes=players.at(s["k"] / rate))
+        p = proposals(a, b, c, boxes=players.at(s["k"] / rate), masks=masks)
         props[s["id"]] = [[round(x, 1), round(y, 1), round(sc, 1), kind] for x, y, sc, kind in p]
         cv2.imwrite(str(out / f"{s['id']}_over.png"), sheet_over(b, p, s["id"]))
         cv2.imwrite(str(out / f"{s['id']}_crops.png"), sheet_crops(a, b, c, p, s["id"]))
@@ -615,9 +619,8 @@ def tracker_markers(match, times, tracks=None):
     if not times:
         return []
     tracks = tracks or ref_tracks(match)
-    p = subprocess.run(["node", str(ROOT / "scripts" / "ball-marker.mjs"), str(ROOT / "data" / match), str(tracks)],
-                       input=json.dumps(list(times)), capture_output=True, text=True, check=True, cwd=ROOT)
-    return [None if r["point"] is None else (r["point"][0] / SRC, r["point"][1] / SRC) for r in json.loads(p.stdout)]
+    return [None if r["point"] is None else (r["point"][0] / SRC, r["point"][1] / SRC)
+            for r in viewer_markers(ROOT / "data" / match, times, tracks)]
 
 
 # --- adjudication strips (tracker-assisted) --------------------------------------------------
@@ -741,7 +744,6 @@ def strips(match, ids=None, tracks=None, out=None, rate=25):
 
 # --- merge ---------------------------------------------------------------------------------
 AGREE_PX = 6        # two ball answers agree when within this many proxy px
-SRC = 1.5           # proxy px -> source px
 
 
 def labeller_of(path, entry):
@@ -1041,6 +1043,8 @@ def _override(row, status, xy, how):
     return ch
 
 
+# Written into ball_random.json by merge: frozen benchmark content (it still names the module's old
+# path, pipeline/ball_labels.py); changing the text changes that file.
 METHOD = ("Blind random frames for the video ball marker (pipeline/ball_labels.py, docs/BALL_BENCH.md). "
           "Sampling: NumPy default_rng seed {seed}; rallies split by rally into tune/test (about 40% of "
           "live seconds tune, random order); proxy frames k drawn uniformly without replacement from live "
@@ -1157,15 +1161,16 @@ def summary(out):
 
 
 def main(argv=None):
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["sample", "sheets", "refine", "zoom", "merge", "strips"])
-    ap.add_argument("--match", default="court7_2026-12-16")
+    ap.add_argument("--match", help="default: the only match (config.default_match)")
     ap.add_argument("--split", default="tune")
     ap.add_argument("--ids", nargs="*")
     ap.add_argument("--status", default="none", help="zoom: merged status to render (default none)")
     ap.add_argument("--tracks", help=f"strips: tracks sidecar (default tracks.json at {AUDIT_REV})")
     ap.add_argument("--out", help="strips: output directory (default balllab/strips)")
     a = ap.parse_args(argv)
+    a.match = a.match or config.default_match()
     if a.cmd == "sample":
         sample(a.match)
     elif a.cmd == "refine":

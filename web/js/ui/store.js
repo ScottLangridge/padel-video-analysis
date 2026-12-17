@@ -2,15 +2,13 @@
 // saved to localStorage (UI preferences survive reloads; match data never goes here).
 //
 //   state.get("condensed"); state.set("condensed", false); state.on("condensed", (v) => ...)
-//   state.on("*", (key, value) => ...)   // any change
 
 import { Emitter } from "./emitter.js";
 import { PLAYBACK } from "../config.js";
+import { DEFAULT_FILTERS } from "./rallyfilter.js";
 
 const STORAGE_KEY = "padel.ui.v1";
 const PERSIST = ["condensed", "rate", "layers", "padBefore", "padAfter", "muted"];
-
-export const DEFAULT_FILTERS = Object.freeze({ winner: "all", server: "all", endReason: "all", minShots: 0, confidence: "all" });
 
 const DEFAULTS = {
   condensed: true,            // skip non-play time
@@ -20,7 +18,6 @@ const DEFAULTS = {
   padAfter: PLAYBACK.padAfter,
   layers: {},                 // overlay layer id -> boolean (missing = layer default)
   filters: { ...DEFAULT_FILTERS },
-  view: "viewer",
 };
 
 export function createStore(initial = {}) {
@@ -39,13 +36,11 @@ export function createStore(initial = {}) {
       data[k] = v;
       if (PERSIST.includes(k)) persist();
       em.emit(k, v);
-      em.emit("*", k, v);
     },
     /** Shallow-merge into an object-valued key. */
     patch(k, partial) { this.set(k, { ...(data[k] ?? {}), ...partial }); },
     on: (k, cb) => em.on(k, cb),
     emit: (evt, ...a) => em.emit(evt, ...a),   // for app-level signals (e.g. "players")
-    snapshot: () => structuredClone(data),
   };
 }
 

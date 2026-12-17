@@ -1,0 +1,193 @@
+"""astra.ask end to end with a fake `codex` (zero credits): the paid path, the cache and the
+pay-safety rules, on a temporary match directory.
+
+Pinned on synthetic input: the cache-key recipe (a changed key re-pays every cached answer), the
+codex command line, the files a paid call writes and their format, cache hits (incl. the legacy
+key and a result rebuilt from answer.json), malformed and incomplete answers being cached, quota
+attempts not counting, and the MAX_ATTEMPTS refusal.
+
+Run: python3 tests/pipeline/test_astra_ask.py
+"""
+import contextlib
+import hashlib
+import io
+import json
+import subprocess
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "pipeline"))
+import astra  # noqa: E402
+
+# The exact invocation flags. They are hashed into every cache key: changing them (even dropping
+# the stale local-video flag) re-pays every answer that only ask()'s cache protects.
+FLAGS = ["-c", "skills.include_instructions=false", "-c", "include_permissions_instructions=false",
+         "-c", "include_environment_context=false", "-c", "mcp_servers.local-video.enabled=false",
+         "--disable", "code_mode_host_output_truncation", "-c", "tool_output_token_limit=200000",
+         "--sandbox", "read-only", "--skip-git-repo-check", "--json"]
+RESULT_KEYS = ["status", "delivery", "requests", "key", "tag", "purpose", "offset_s", "clip", "source",
+               "view", "effort", "usage", "answer", "answer_raw", "meta", "created", "cached"]
+SCHEMA = {"type": "object", "properties": {"n": {"type": "integer"}}}
+VIEW = {"start": 0.0, "end": 10, "fps": 1, "res": 240, "modalities": ["frames"]}
+
+
+def sha(*parts: bytes) -> str:
+    h = hashlib.sha256()
+    for p in parts:
+        h.update(hashlib.sha256(p).digest())
+    return h.hexdigest()[:16]
+
+
+def expected_keys(clip: Path, task: str, effort="low", view=VIEW) -> tuple[str, str]:
+    """The key recipe, written out independently of astra.py: (key, legacy_key)."""
+    parts = [clip.read_bytes(), task.encode(), json.dumps(SCHEMA, sort_keys=True).encode(),
+             json.dumps(view, sort_keys=True).encode(),
+             f"gpt-6.3-astra|{effort}|{' '.join(FLAGS)}".encode(),
+             astra._prompt("<CLIP>", "", view).encode()]
+    return sha(*parts, f"source={clip.name}".encode()), sha(*parts)   # source: relative to ROOT
+
+
+def event_log(frames: int, tokens: int) -> str:
+    page = {"type": "item.completed", "item": {
+        "type": "mcp_tool_call", "tool": "video_understanding_video_view", "status": "completed",
+        "result": {"content": [{"type": "text", "text": json.dumps({"frame_count": frames, "next_cursor": None})}]}}}
+    turn = {"type": "turn.completed", "usage": {"input_tokens": tokens, "cached_input_tokens": 0,
+                                                "output_tokens": 50, "reasoning_output_tokens": 10}}
+    return "\n".join(json.dumps(e) for e in (page, turn)) + "\npages=1"
+
+
+class FakeCodex:
+    """subprocess.run stand-in: ffprobe fails (default aspect); codex writes `answer` to its cwd."""
+
+    def __init__(self):
+        self.calls, self.answer, self.rc, self.stderr, self.tokens = [], '{"n": 3}', 0, "", 40000
+
+    def __call__(self, cmd, cwd=None, **kw):
+        if cmd[0] == "ffprobe":
+            raise OSError("no ffprobe in this test")
+        assert cmd[0] == "codex", cmd
+        self.calls.append(cmd)
+        if self.rc == 0:
+            (Path(cwd) / "answer.json").write_text(self.answer)
+        return subprocess.CompletedProcess(cmd, self.rc, event_log(10, self.tokens), self.stderr)
+
+
+def main() -> int:
+    with tempfile.TemporaryDirectory() as tmp:
+        t = Path(tmp).resolve()
+        (t / "meta").mkdir()
+        ledger = t / "meta/ASTRA_USAGE.md"
+        ledger.write_text("")
+        clip = t / "clip.mp4"
+        clip.write_bytes(b"not really a video")
+        fake = FakeCodex()
+        saved = astra.ROOT, astra.LEDGER, astra.subprocess.run
+        astra.ROOT, astra.LEDGER, astra.subprocess.run = t, ledger, fake
+        try:
+            with contextlib.redirect_stdout(io.StringIO()), contextlib.redirect_stderr(io.StringIO()):
+                run(t, clip, fake, ledger)
+        finally:
+            astra.ROOT, astra.LEDGER, astra.subprocess.run = saved
+    print("ok: test_astra_ask")
+    return 0
+
+
+def ask(clip, task="count", **kw):
+    return astra.ask("m", task, SCHEMA, start=0.0, dur=10, fps=1, res=240, clip=clip, payload_est=1.0, **kw)
+
+
+def run(t: Path, clip: Path, fake: FakeCodex, ledger: Path) -> None:
+    base = t / "work/m/astra"
+    key, legacy = expected_keys(clip, "count")
+    # 1. a paid call: the key recipe, the command line, every file it writes
+    r = ask(clip, tag="t1", purpose="p1", meta={"chunk": "c01"})
+    assert r["key"] == key, (r["key"], key)
+    assert len(fake.calls) == 1
+    cmd = fake.calls[0]
+    assert cmd[:-1] == ["codex", "exec", "-m", "gpt-6.3-astra", "-c", "model_reasoning_effort=low", *FLAGS,
+                        "--ephemeral", "--output-schema", "schema.json", "-o", "answer.json"], cmd
+    assert "TASK:\ncount\n" in cmd[-1] and '"path": ' not in cmd[-1] and "clip.mp4" in cmd[-1]
+    assert r["status"] == "ok" and r["answer"] == {"n": 3} and r["cached"] is False
+    assert list(r) == RESULT_KEYS, list(r)
+    cdir = base / "cache" / key
+    assert sorted(p.name for p in cdir.iterdir()) == ["answer.json", "attempts.json", "events.jsonl",
+                                                       "result.json", "stderr.txt"]
+    txt = (cdir / "result.json").read_text()
+    assert txt == json.dumps(json.loads(txt), indent=1) and json.loads(txt) == r
+    assert (base / "t1.json").read_text() == txt
+    assert (cdir / "answer.json").read_text() == '{"n": 3}'
+    att = json.loads((cdir / "attempts.json").read_text())
+    assert (cdir / "attempts.json").read_text() == json.dumps(att, indent=1)
+    assert [a["status"] for a in att] == ["ok"] and att[0]["input_tokens"] == 40000 and list(att[0]) == ["at", "status", "input_tokens"]
+    assert r["source"] == "clip.mp4" and r["clip"] == "clip.mp4" and r["meta"] == {"chunk": "c01"}
+    rows = ledger.read_text().splitlines()
+    assert len(rows) == 1 and rows[0].startswith("| ") and "| p1 | 10s @ 0s, view 0-10s, res 240, fps 1, frames |" in rows[0], rows
+    assert "in 40,000 (cached 0) / out 50 (reasoning 10) | ok (verdict: see ASTRA.md) |" in rows[0], rows
+    # 2. cached: no call, the same answer
+    r2 = ask(clip, tag="t1", purpose="p1")
+    assert len(fake.calls) == 1 and r2["cached"] is True and r2["answer"] == {"n": 3} and r2["key"] == key
+    # 3. dry run of a new question: the key, no call
+    d = ask(clip, task="other", dry_run=True)
+    assert d == {"key": expected_keys(clip, "other")[0], "dry_run": True} and len(fake.calls) == 1
+    # 4. the legacy key (made before the source path was hashed) is a cache hit too
+    (base / "cache" / expected_keys(clip, "legacy q")[1]).mkdir(parents=True)
+    (base / "cache" / expected_keys(clip, "legacy q")[1] / "result.json").write_text(json.dumps({"answer": {"n": 1}}))
+    r4 = ask(clip, task="legacy q")
+    assert r4 == {"answer": {"n": 1}, "status": "ok", "cached": True} and len(fake.calls) == 1
+    # 5. answer.json without result.json (died between the two writes): rebuilt, not re-paid
+    k5 = expected_keys(clip, "rebuild")[0]
+    (base / "cache" / k5).mkdir(parents=True)
+    (base / "cache" / k5 / "answer.json").write_text('{"n": 5}')
+    r5 = ask(clip, task="rebuild")
+    assert r5["rebuilt"] and r5["answer"] == {"n": 5} and r5["status"] == "ok" and r5["key"] == k5
+    assert len(fake.calls) == 1
+    # 6. malformed and incomplete answers are cached as such, never re-asked by ask()
+    fake.answer = "no json here"
+    r6 = ask(clip, task="malformed")
+    assert r6["status"] == "malformed" and r6["answer"] is None and r6["answer_raw"] == "no json here"
+    assert ask(clip, task="malformed")["cached"] and len(fake.calls) == 2
+    fake.answer, fake.tokens = '{"n": 7}', 20500
+    r7 = ask(clip, task="partial")
+    assert r7["status"] == "incomplete_delivery" and not r7["delivery"]["ok"], r7["delivery"]
+    assert "INCOMPLETE_DELIVERY: 10/10 frames, 1 pages, final page True (cached, not re-asked)" in ledger.read_text()
+    fake.tokens = 40000
+    # 7. quota errors raise AstraQuotaError and do not use up the key's attempts
+    fake.rc, fake.stderr = 1, "Error: usage limit reached (429)"
+    for _ in range(3):
+        try:
+            ask(clip, task="quota")
+            raise AssertionError("no quota error")
+        except astra.AstraQuotaError:
+            pass
+    kq = expected_keys(clip, "quota")[0]
+    assert [a["status"] for a in json.loads((base / "cache" / kq / "attempts.json").read_text())] == ["quota"] * 3
+    assert not (base / "cache" / kq / "answer.json").exists()
+    # 8. other failures: MAX_ATTEMPTS paid attempts, then AstraRefused without a call
+    fake.stderr = "boom"
+    for _ in range(astra.MAX_ATTEMPTS):
+        try:
+            ask(clip, task="fails")
+            raise AssertionError("no failure")
+        except RuntimeError as e:
+            assert not isinstance(e, astra.AstraQuotaError) and "codex exec failed rc=1" in str(e)
+    n = len(fake.calls)
+    try:
+        ask(clip, task="fails")
+        raise AssertionError("not refused")
+    except astra.AstraRefused as e:
+        assert "already failed 2 paid attempts" in str(e)
+    assert len(fake.calls) == n
+    kf = expected_keys(clip, "fails")[0]
+    assert [a["status"] for a in json.loads((base / "cache" / kf / "attempts.json").read_text())] == ["failed rc=1"] * 2
+    # 9. a sweep over the exec output cap is refused before anything else
+    try:
+        astra.ask("m", "big", SCHEMA, start=0.0, dur=10, fps=1, res=240, clip=clip, payload_est=61e6)
+        raise AssertionError("cap not enforced")
+    except ValueError as e:
+        assert "exceeds the exec output cap" in str(e)
+
+
+if __name__ == "__main__":
+    sys.exit(main())

@@ -212,7 +212,7 @@ Hit times were checked two ways. Stills were pulled at 10 fps around the claimed
 
 ## Full-match run (2026-12-17): recipe refinements
 
-Code: `pipeline/astra_annotate.py` (plan + resumable run loop), `pipeline/astra_merge.py` (deterministic merge from the cached answers, zero credits; regression test `tests/pipeline/test_merge.py`). Per-match paths, prompt descriptors and the canonical changeovers: `data/<m>/match_config.json` via `pipeline/config.py`; every script takes `--match`. Prompts and schemas: `data/court7_2026-12-16/astra/prompts/`. Output: `data/court7_2026-12-16/astra/{overview,chunks,annotations}.json`. Progress log: `work/court7_2026-12-16/astra/STATUS.md`.
+Code: `pipeline/astra_annotate.py` (plan + resumable run loop), `pipeline/astra_merge.py` (deterministic merge from the cached answers, zero credits; regression test `tests/pipeline/test_merge.py`). The chunk, endings and adjudication jobs share `pipeline/astra_job.py` (match paths, the answer index over the tag files, STATUS.md log, the run loop with its per-job stop rules) and the endings/adjudication clips come from `pipeline/astra_clips.py`. Zero-credit gates: `tests/pipeline/test_astra_ask.py` (ask with a fake codex), `test_astra_job.py` (run loops), `test_astra_cache.py` (every cached answer re-keyed through the run loops' call paths; no call, nothing written; `--record`/`--check` snapshot for refactors). Per-match paths, prompt descriptors and the canonical changeovers: `data/<m>/match_config.json` via `pipeline/config.py`; every script takes `--match`. Prompts and schemas: `data/court7_2026-12-16/astra/prompts/`. Output: `data/court7_2026-12-16/astra/{overview,chunks,annotations}.json`. Progress log: `work/court7_2026-12-16/astra/STATUS.md`.
 
 ### Paying safely (pipeline/astra.py, astra_annotate.py run)
 - Every paid answer is cached, also malformed ones (raw text in `answer.json`, `status: malformed`) and ones whose frames did not all arrive (`status: incomplete_delivery`). Nothing is paid twice by accident.
@@ -257,7 +257,7 @@ Code: `pipeline/astra_annotate.py` (plan + resumable run loop), `pipeline/astra_
 
 ## Rally-endings pass (2026-12-17): point winners from the source video
 
-Code: `pipeline/astra_endings.py` (plan, build, run, merge, stills; resumable). Prompts: `data/court7_2026-12-16/astra/prompts/endings_template_v{1,2}.txt` + `endings_schema_v{1,2}.json`. Output: `data/court7_2026-12-16/astra/endings.json`.
+Code: `pipeline/astra_endings.py` (plan, build, run, merge, stills; resumable; the clip builder is `pipeline/astra_clips.py`). Prompts: `data/court7_2026-12-16/astra/prompts/endings_template_v{1,2}.txt` + `endings_schema_v{1,2}.json`. Output: `data/court7_2026-12-16/astra/endings.json`.
 
 ### Recipe
 1. **Window per rally** from annotations.json: [last hit − 1.0 s, max(end_s, last hit + 1.0) + 1.5 s], ≤ 5.5 s, on the 0.25 s grid (e01 used +2.0 s / ≤ 6 s). Mean 4.3 s.
@@ -287,7 +287,7 @@ Code: `pipeline/astra_endings.py` (plan, build, run, merge, stills; resumable). 
 
 ## Targeted adjudication (2026-12-17): questions from fuse v2
 
-Code: `pipeline/astra_adjudicate.py` (questions in `QUESTIONS`, fusion rally ids). It reuses the endings clip builder, which now takes a per-batch fps. Prompt/schema: `prompts/adjudication_{template,schema}_v1`. Output: `data/court7_2026-12-16/astra/adjudication.json`.
+Code: `pipeline/astra_adjudicate.py` (questions in `QUESTIONS`, fusion rally ids; round 2 is a second configuration in `ROUNDS`). It uses the endings clip builder (`pipeline/astra_clips.py`) with a per-batch fps. Prompt/schema: `prompts/adjudication_{template,schema}_v1`. Output: `data/court7_2026-12-16/astra/adjudication.json`.
 - **3 calls, 177k input** (j1: 4 whole rallies at 3 fps, 144 frames, 55k; j2: 5 possible non-points at 3 fps, 163 frames, 59k; j3: 5 gap segments, 127 s at 1.25 fps, 163 frames, 62k).
 - Set 1, game 2: R009 A (0.77), R010 A (0.97), R011 B (0.82), R012 A (0.94). R009 agrees with the endings pass (far P4's ball lands behind the near pair).
 - Missing points: **none** in any gap (R126: both pieces around the set-2/3 changeover; R132, R140, R178; confidence 0.98–0.99). The gaps show ball collecting and feeding.

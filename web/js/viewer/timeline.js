@@ -10,7 +10,7 @@
 
 import { TEAM_COLOURS, END_REASON_LABELS } from "../config.js";
 import { h, fmtTime, fmtDuration, clamp } from "../ui/dom.js";
-import { rallyPasses, rallyLength } from "./playlist.js";
+import { rallyPasses, rallyLength } from "../ui/rallyfilter.js";
 import { tooltip } from "../ui/tooltip.js";
 import { isTentative, isCorrected, isVerified, winnerConfidence, winnerCandidates, candidatesDisagree, confText, scoreSure } from "../confidence.js";
 import { rallyTeamLabel } from "../analyses/lineups.js";

@@ -86,7 +86,7 @@ const mem = new Map();
 globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 const conf = await import("../../web/js/confidence.js");
 const corr = await import("../../web/js/corrections.js");
-const { rallyPasses, filtersActive } = await import("../../web/js/viewer/playlist.js");
+const { rallyPasses, filtersActive } = await import("../../web/js/ui/rallyfilter.js");
 const { hasBallTrack } = await import("../../web/js/viewer/balltrack.js");
 const { scoreLine, shortPair } = await import("../../web/js/ui/scoreboard.js");
 const { readLocalOverrides } = await import("../../web/js/model.js");
@@ -217,7 +217,7 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
 
 // Speed steps and slow motion (S): 0.25× and back to the rate it replaced.
 {
-  const { stepSpeed, toggleSlowMo, SLOW_MO } = await import("../../web/js/viewer/controls.js");
+  const { stepSpeed, toggleSlowMo, SLOW_MO } = await import("../../web/js/viewer/speed.js");
   const d = { rate: 1.5 }, st = { get: (k) => d[k], set: (k, v) => { d[k] = v; } };
   toggleSlowMo(st); const slow = d.rate; toggleSlowMo(st);
   check(slow === SLOW_MO && SLOW_MO === 0.25 && d.rate === 1.5, `slow motion toggles 1.5 -> ${slow} -> ${d.rate}`);

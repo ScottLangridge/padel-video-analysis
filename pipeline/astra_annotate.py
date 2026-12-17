@@ -35,16 +35,16 @@ import hashlib
 import json
 import math
 import sys
-from functools import lru_cache
 from pathlib import Path
 
 import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
+import astra_job as J  # noqa: E402
 import config as C  # noqa: E402
-
-ROOT = Path(__file__).resolve().parents[1]
+import jsonio  # noqa: E402
+from astra_job import other  # noqa: E402
 
 MAX_CHUNK = 180.0      # s; exec payload cap is ~200 s at fps 1, res 240, + audio
 MAX_LAST = 190.0       # s; a segment tail up to this long stays one chunk (no tiny last chunk)
@@ -52,7 +52,6 @@ MIN_CHUNK = 150.0      # cut searched in [start+MIN_CHUNK, start+MAX_CHUNK]
 OVERLAP = 8.0          # s shared by consecutive chunks; astra_merge.py matches rallies and hits across it
 VIEW = dict(fps=1.0, res=240, modalities=("frames", "audio"), effort="low")
 MAX_REJECTS = 1        # re-asks per chunk window after an answer with missing frames
-MAX_FAILS_IN_A_ROW = 2  # non-quota failures before `run` stops
 
 # Prompt versions: (template, schema, player rendering). All three are part of the version.
 #   fixed_teams: players listed by the overview's STARTING teams at whichever end the chunk had
@@ -71,17 +70,17 @@ OVERVIEW_MAX_PART = 2700.0
 OVERVIEW_PROMPTS = ("overview_first_v1.txt", "overview_next_v1.txt", "overview_schema.json")
 
 
-class Match:
-    """Per-match paths and facts (data/<m>/match_config.json via pipeline/config.py)."""
+class Match(J.AstraMatch):
+    """The chunk and overview jobs' view of a match: answers (tag files, STATUS.md) in `answers`
+    (work/<m>/astra), the activity table, and the clip source (match_config `astra.source`, the
+    360p proxy; resolved up front, so a match without one fails here)."""
 
     def __init__(self, match: str):
-        self.id = match
-        self.cfg = C.load(match)
-        self.data = C.data_dir(match) / "astra"
-        self.work = C.work_dir(match) / "astra"
+        super().__init__(match)
         self.activity = C.activity_paths(match)[0]
         self.source = astra.default_source(match)
-        self.players_cfg = self.cfg.get("players") or {}
+        self.index = J.AnswerIndex(self.answers)
+        self.log = J.StatusLog(self.answers)
 
     def starting_teams(self) -> dict:
         """The overview's teams at the start of play, {"A": [...], "B": [...]}."""
@@ -92,7 +91,8 @@ class Match:
         return {k: sorted(v) for k, v in teams.items()} or ov.get("teams") or {"A": ["P1", "P2"], "B": ["P3", "P4"]}
 
     def descriptor(self, pid: str) -> str:
-        """Prompt descriptor of a player: match_config (what was sent) else the overview's own."""
+        """Prompt descriptor of a player: match_config (what was sent) else the overview's own.
+        Hashed into the prompt: deliberately not astra_endings' rule (which falls back to the id)."""
         if pid in self.players_cfg and self.players_cfg[pid].get("prompt"):
             return self.players_cfg[pid]["prompt"]
         ov = C.overview(self.id) or {}
@@ -120,8 +120,8 @@ def run_overview(m: Match, dry_run: bool = False) -> int:
     prev = None
     for k, (a, b) in enumerate(parts, start=1):
         tag = f"overview_{k}"
-        done = m.work / f"{tag}.json"
-        if done.exists():
+        done = m.answers / f"{tag}.json"
+        if done.exists():        # any tag file counts as done, whatever its status (A-2, deliberately preserved)
             prev = json.loads(done.read_text())
             continue
         if k == 1:
@@ -133,7 +133,7 @@ def run_overview(m: Match, dry_run: bool = False) -> int:
                 print(f"overview: part {k} needs part {k - 1}'s answer first"
                       + (" (dry run stops here)" if dry_run else ""))
                 return 0 if dry_run else 4
-            p1 = json.loads((m.work / "overview_1.json").read_text())["answer"]
+            p1 = json.loads((m.answers / "overview_1.json").read_text())["answer"]
             block = "\n".join(f"- {p['id']} (team {p['team']}, started {p['start_end']}-{p['start_position']}): "
                               f"{p['descriptor']}" for p in sorted(p1["players"], key=lambda p: p["id"]))
             last = [q for q in prev["answer"]["periods"] if q["near_team"] in ("A", "B")]
@@ -148,20 +148,16 @@ def run_overview(m: Match, dry_run: bool = False) -> int:
                           purpose=f"overview part {k} ({a:.0f}-{b:.0f}s)", tag=tag, source=m.source,
                           dry_run=dry_run, **OVERVIEW_VIEW)
         except astra.AstraQuotaError as e:
-            status_line(m, f"overview STOPPED at part {k}: credits/rate limit ({str(e)[-200:]!r})")
+            m.log(f"overview STOPPED at part {k}: credits/rate limit ({str(e)[-200:]!r})")
             return 3
         if dry_run:
             continue
         if r.get("status") != "ok":
-            status_line(m, f"overview part {k}: {r.get('status')} (cached; not used). Check the answer by hand.")
+            m.log(f"overview part {k}: {r.get('status')} (cached; not used). Check the answer by hand.")
             return 4
-        status_line(m, f"overview part {k} {'cached' if r.get('cached') else 'ok'}: {r['answer']['notes'][:160]}")
+        m.log(f"overview part {k} {'cached' if r.get('cached') else 'ok'}: {r['answer']['notes'][:160]}")
         prev = r
     return 0
-
-
-def other(team: str) -> str:
-    return {"A": "B", "B": "A"}.get(team, "unknown")
 
 
 def quietness(act: pd.DataFrame) -> pd.Series:
@@ -195,8 +191,8 @@ def plan(m: Match) -> list[dict]:
                 print(f"plan: {start:.0f}-{end:.0f} s: players.json says team {lu['near']} is near, "
                       f"the overview says {seg['near_team']}; using players.json")
             if C.straddles(lus, start, end, cos):
-                raise SystemExit(f"plan: chunk {start:.1f}-{end:.1f} s straddles a line-up change or "
-                                 f"changeover; the overview play segments disagree with players.json")
+                raise J.PlanError(f"plan: chunk {start:.1f}-{end:.1f} s straddles a line-up change or "
+                                  f"changeover; the overview play segments disagree with players.json")
             chunks.append({"id": f"c{len(chunks) + 1:02d}", "start_s": round(start, 2),
                            "dur_s": round(end - start, 2), "near_team": near, "far_team": other(near)})
             if end >= b:
@@ -211,7 +207,7 @@ def plan(m: Match) -> list[dict]:
            "prompt_version": CURRENT,
            "prompts": {v: dict(zip(("template", "schema", "players"), f)) for v, f in PROMPTS.items()},
            "total_s": round(sum(c["dur_s"] for c in chunks), 1), "chunks": chunks}
-    (m.data / "chunks.json").write_text(json.dumps(doc, indent=1))
+    jsonio.write_json(m.data / "chunks.json", doc)
     return chunks
 
 
@@ -252,18 +248,12 @@ def _same(a: float, b: float) -> bool:
     return abs(float(a) - float(b)) < 1e-6
 
 
-@lru_cache(maxsize=None)
-def _tags(work: Path, version: str, rejected: bool = False) -> tuple:
-    pat = f"rejected/*/chunk_*_{version}.json" if rejected else f"chunk_*_{version}.json"
-    return tuple(sorted(work.glob(pat)))
-
-
 def answer_path(m: Match, c: dict, version: str) -> Path | None:
     """The tag file of this chunk's WINDOW for `version`: same start and duration (and, for answers
     that recorded it, the same near team and prompt), whatever the chunk id was when it was asked.
     The wrapper writes the tag file only after a paid call."""
-    for p in _tags(m.work, version):
-        r = json.loads(p.read_text())
+    for p in m.index.glob(f"chunk_*_{version}.json"):
+        r = m.index.read(p)
         if not _same(r.get("offset_s", -1), c["start_s"]):
             continue
         if not _same(r["view"]["end"] - r["view"]["start"], c["dur_s"]):
@@ -275,27 +265,16 @@ def answer_path(m: Match, c: dict, version: str) -> Path | None:
     return None
 
 
-def delivery_ok(m: Match, r: dict) -> dict:
-    """The result's delivery check; answers cached before the check existed are verified now from
-    their cached event log (no call)."""
-    if r.get("delivery"):
-        return r["delivery"]
-    ev = m.work / "cache" / r["key"] / "events.jsonl"
-    if not ev.exists():
-        return {"ok": True, "unverified": True}
-    return astra.verify_delivery(ev.read_text(), r["view"], r.get("usage"))
-
-
 def answer_status(m: Match, c: dict, version: str) -> str:
     """'missing' | 'ok' | 'incomplete' (frames missing: model says so or the log shows it) |
-    'malformed'."""
+    'malformed'. The chunk job's usable rule ('ok'); the other jobs' rules differ (A-3)."""
     p = answer_path(m, c, version)
     if not p:
         return "missing"
-    r = json.loads(p.read_text())
+    r = m.index.read(p)
     if r.get("status") == "malformed" or r.get("answer") is None:
         return "malformed"
-    if not delivery_ok(m, r)["ok"] or not r["answer"].get("frames_complete", True):
+    if not m.index.delivery(r)["ok"] or not r["answer"].get("frames_complete", True):
         return "incomplete"
     return "ok"
 
@@ -307,8 +286,8 @@ def best_version(m: Match, c: dict) -> str | None:
 
 def n_rejected(m: Match, c: dict, version: str) -> int:
     n = 0
-    for p in _tags(m.work, version, rejected=True):
-        r = json.loads(p.read_text())
+    for p in m.index.glob(f"rejected/*/chunk_*_{version}.json"):
+        r = m.index.read(p)
         if _same(r.get("offset_s", -1), c["start_s"]) and _same(r["view"]["end"] - r["view"]["start"], c["dur_s"]):
             n += 1
     return n
@@ -322,17 +301,17 @@ def reject(m: Match, c: dict, version: str, why: str) -> bool:
     if not p:
         return False
     if n_rejected(m, c, version) >= MAX_REJECTS:
-        status_line(m, f"{c['id']} {version}: answer unusable ({why}) and already re-asked "
-                       f"{MAX_REJECTS}x: kept, NOT re-asked (merge reports the gap)")
+        m.log(f"{c['id']} {version}: answer unusable ({why}) and already re-asked "
+              f"{MAX_REJECTS}x: kept, NOT re-asked (merge reports the gap)")
         return False
-    key = json.loads(p.read_text())["key"]
-    dst = m.work / "rejected" / f"{p.stem}_{key}"
+    key = m.index.read(p)["key"]
+    dst = m.answers / "rejected" / f"{p.stem}_{key}"
     dst.mkdir(parents=True, exist_ok=True)
-    if (m.work / "cache" / key).exists():
-        (m.work / "cache" / key).rename(dst / "cache")
+    if (m.answers / "cache" / key).exists():
+        (m.answers / "cache" / key).rename(dst / "cache")
     p.rename(dst / p.name)
-    _tags.cache_clear()
-    status_line(m, f"{c['id']} {version}: rejected cached answer {key} ({why}); will re-ask once")
+    m.index.refresh()
+    m.log(f"{c['id']} {version}: rejected cached answer {key} ({why}); will re-ask once")
     return True
 
 
@@ -347,13 +326,43 @@ def run_chunk(m: Match, c: dict, version: str) -> dict:
                      source=m.source, meta=meta, **VIEW)
 
 
-def status_line(m: Match, msg: str) -> None:
-    now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    with (m.work / "STATUS.md").open("a") as f:
-        f.write(f"- {now} {msg}\n")
-    print(msg, flush=True)
+class ChunkJob(J.AstraJob):
+    """The chunk run loop (prompt `version` for every chunk). Deliberately preserved (A-3): a
+    fresh answer counts as usable on its status alone; frames_complete and the re-checked
+    delivery (answer_status) only decide on the next run, which rejects and re-asks it once."""
+
+    def __init__(self, m: Match, version: str):
+        super().__init__(m.log, m.index)
+        self.m, self.version = m, version
+
+    def call(self, c: dict, dry_run: bool) -> dict:
+        return run_chunk(self.m, c, self.version)
+
+    def accept(self, c: dict, r: dict) -> bool:
+        return r.get("status", "ok") == "ok"
+
+    def report_ok(self, c: dict, r: dict) -> str:
+        ans, u = r["answer"], r["usage"]
+        return (f"{c['id']} {self.version} {'cached' if r['cached'] else 'ok'}: "
+                f"{len(ans['rallies'])} rallies, in {u['input_tokens']:,} / "
+                f"out {u['output_tokens']:,} | {ans['notes'][:160]}")
+
+    def report_unusable(self, c: dict, r: dict, fails: int) -> str:
+        d = r.get("delivery") or {}
+        return (f"{c['id']} {self.version} {r.get('status', 'ok').upper()} ({fails} in a row): "
+                f"{d.get('frames')}/{d.get('expected_frames')} frames; cached, re-asked at "
+                f"most once on a later run")
+
+    def report_quota(self, c: dict, e: Exception) -> str:
+        return (f"STOPPED at {c['id']}: credits/rate limit ({str(e)[-200:]!r}). "
+                f"Resume with `pipeline/astra_annotate.py run` after the refresh.")
+
+    def report_stop_failed(self, fails: int) -> str:
+        return (f"STOPPED: {fails} failures in a row (auth, codex upgrade, schema?). "
+                f"Fix the cause before running again.")
 
 
+@J.cli_errors
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["overview", "plan", "run", "status", "todo"])
@@ -366,7 +375,7 @@ def main() -> int:
     a = ap.parse_args()
     m = Match(a.match or C.default_match())
     if a.cmd == "overview":
-        m.work.mkdir(parents=True, exist_ok=True)
+        m.answers.mkdir(parents=True, exist_ok=True)
         return run_overview(m, a.dry_run)
     if a.cmd == "plan":
         cs = plan(m)
@@ -381,6 +390,9 @@ def main() -> int:
             print(c["id"], c["start_s"], best_version(m, c) or "todo",
                   {v: answer_status(m, c, v) for v in PROMPTS})
         return 0
+    # `todo` counts what is not usable now; `run` first rejects unusable answers (once per window)
+    # and then asks the missing ones, so `todo` can count a call `run` will not make (A-9,
+    # deliberately preserved).
     if a.cmd == "todo":     # the paid calls `run` would make now (pipeline/run.py confirms them)
         ids = [c["id"] for c in chunks if answer_status(m, c, a.version) != "ok"
                and (a.upgrade or best_version(m, c) is None)]
@@ -396,42 +408,7 @@ def main() -> int:
     if skipped:
         print(f"not re-asking {len(skipped)} chunks answered by an older version (use --upgrade): {skipped}")
     todo.sort(key=lambda c: best_version(m, c) is not None)
-    fails = 0
-    for c in todo:
-        try:
-            r = run_chunk(m, c, a.version)
-        except astra.AstraQuotaError as e:
-            status_line(m, f"STOPPED at {c['id']}: credits/rate limit ({str(e)[-200:]!r}). "
-                           f"Resume with `pipeline/astra_annotate.py run` after the refresh.")
-            return 3
-        except astra.AstraRefused as e:
-            status_line(m, f"STOPPED at {c['id']}: {e}")
-            return 4
-        except Exception as e:  # noqa: BLE001
-            fails += 1
-            status_line(m, f"{c['id']} FAILED ({fails} in a row): {str(e)[-300:]!r}")
-            if fails >= MAX_FAILS_IN_A_ROW:
-                status_line(m, f"STOPPED: {fails} failures in a row (auth, codex upgrade, schema?). "
-                               f"Fix the cause before running again.")
-                return 4
-            continue
-        _tags.cache_clear()
-        ans, u, st = r["answer"], r["usage"], r.get("status", "ok")
-        if st != "ok":
-            fails += 1
-            d = r.get("delivery") or {}
-            status_line(m, f"{c['id']} {a.version} {st.upper()} ({fails} in a row): "
-                           f"{d.get('frames')}/{d.get('expected_frames')} frames; cached, re-asked at "
-                           f"most once on a later run")
-            if fails >= MAX_FAILS_IN_A_ROW:
-                status_line(m, f"STOPPED: {fails} unusable answers in a row.")
-                return 4
-            continue
-        fails = 0
-        status_line(m, f"{c['id']} {a.version} {'cached' if r['cached'] else 'ok'}: "
-                       f"{len(ans['rallies'])} rallies, in {u['input_tokens']:,} / "
-                       f"out {u['output_tokens']:,} | {ans['notes'][:160]}")
-    return 0
+    return ChunkJob(m, a.version).run(todo)
 
 
 if __name__ == "__main__":

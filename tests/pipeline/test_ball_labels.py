@@ -1,4 +1,4 @@
-"""ball_labels.merge_labels on synthetic fixtures: single labels, double-label agreement and
+"""tools/ball/labels.py merge_labels on synthetic fixtures: single labels, double-label agreement and
 disagreement, unlisted -> refined / unlabelled, the zoom pass over "none", the newest-file rule
 invalid proposals, the tracker-assisted adjudication and multiple human files; proposals and the refine / zoom sheets on synthetic frames.
 
@@ -12,8 +12,8 @@ import cv2
 import numpy as np
 
 ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
-import ball_labels as B  # noqa: E402
+sys.path.insert(0, str(ROOT))
+from tools.ball import labels as B  # noqa: E402
 
 IDS = ["tu0000", "tu0001", "tu0002", "tu0003", "tu0004", "te0005", "te0006"]
 INFO = {"seed": 7, "split": {"R1": "tune", "R2": "test"},

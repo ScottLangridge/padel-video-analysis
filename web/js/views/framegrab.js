@@ -23,9 +23,6 @@ export function cropRect(px, src, aspect = 16 / 9, zoom = 2.5) {
   return { x, y, w, h };
 }
 
-/** Number of cached (or pending) frames. */
-export const cachedFrames = () => cache.size;
-
 export function grabFrame(url, t, opts = {}) {
   if (!url || !Number.isFinite(t) || typeof document === "undefined") return Promise.resolve(null);
   const key = `${url}|${t.toFixed(2)}|${JSON.stringify(opts.crop ?? null)}|${opts.w ?? 192}`;

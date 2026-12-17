@@ -4,7 +4,8 @@ Port of web/js/score.js (same algorithm, same outputs; tests/model/score.mjs che
 tests/pipeline/test_score.py checks that it reproduces fuse's score). docs/SCHEMA.md §5
 "Recomputed score" has the rules. In short:
 
-* Padel scoring like score_model.Scoring (golden point per set, tie-break at 6-6).
+* Padel scoring (golden point per set, tie-break at 6-6): `point`, `games_after`, `server_index`
+  and `label` are the one Python implementation of the rules; score_model.Scoring delegates here.
 * fuse's games are fixed boundaries; the points inside each game are recounted. A game fuse
   finished that the counted points do not finish goes to the pair ahead on points, else to fuse's
   winner; a game finished early lets the rest of fuse's game count as a new game only if it is
@@ -52,7 +53,8 @@ def golden_for_set(fmt, set_no) -> bool:
     return v if isinstance(v, bool) else bool(fmt.get("golden_point"))
 
 
-def _tiebreak(s):
+def tiebreak(s):
+    """A tie-break state (6-6 in games)?"""
     return s != DONE and s[0] == 6 and s[1] == 6
 
 
@@ -72,7 +74,7 @@ def point(s, w, golden):
         pA += 1
     else:
         pB += 1
-    if _tiebreak(s):
+    if tiebreak(s):
         if max(pA, pB) >= 7 and abs(pA - pB) >= 2:
             return DONE
         if pA >= 10 and pB >= 10:
@@ -96,12 +98,12 @@ def games_after(s, w, golden):
 
 def server_index(s):
     g = s[0] + s[1]
-    return (g + (s[2] + s[3] + 1) // 2) % 4 if _tiebreak(s) else g % 4
+    return (g + (s[2] + s[3] + 1) // 2) % 4 if tiebreak(s) else g % 4
 
 
 def label(s):
     _, _, pA, pB = s
-    if _tiebreak(s):
+    if tiebreak(s):
         return [pA, pB]
     if pA >= 3 and pB >= 3:
         return ["AD", "40"] if pA > pB else ["40", "AD"] if pB > pA else ["40", "40"]

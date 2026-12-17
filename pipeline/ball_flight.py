@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Ball flights between hits: a piecewise 3D ballistic path fitted to the 2D candidates (ball v2).
+"""Ball flights between hits: a piecewise 3D ballistic path fitted to the 2D candidates (docs/BALL.md).
 
 A *flight* is the ball's path from one racket contact (hit) to the next hit, or to the end of the
 rally. In between, the ball is a projectile (gravity + air drag) that changes velocity only at
@@ -7,7 +7,7 @@ rally. In between, the ball is a projectile (gravity + air drag) that changes ve
 (x = +-5), and the net (y = 0). The path is continuous: each piece starts where the previous one
 ended.
 
-The linear trick (same as v1 segments, docs/BALL.md): with linear drag a = g - c v, a piece that
+The linear trick (as for the seed segments, ball_seeds.py): with linear drag a = g - c v, a piece that
 starts at P_k at time T_k with velocity v_k is X(t) = P_k + v_k phi(t - T_k) + g psi(t - T_k). The
 start of the next piece is P_{k+1} = X(T_{k+1}), affine in (P_k, v_k). So for fixed contact times
 and kinds, every position on the whole flight is AFFINE in theta = (P_0, v_0, v_1, ..., v_K), and so
@@ -23,7 +23,7 @@ nonlinear parts, contact times and data association, are searched around it: a g
 descent on the times, nearest-candidate association with a truncated quadratic cost (robust to
 clutter), and model selection over a short list of contact sequences.
 
-Public API: Path, Fitter (fit_flight), outcome_of, constants. Driver: pipeline/ball.py (v2).
+Public API: Path, Fitter (fit_flight), refine, Chain, outcome_of. Driver: pipeline/ball_rally.py.
 """
 
 from __future__ import annotations
@@ -32,12 +32,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-G = np.array([0.0, 0.0, -9.81])
-# quadratic drag constant k = 0.5 rho Cd A / m (padel ball 57 g, 6.5 cm, Cd ~ 0.55); c = k |v|
-K_DRAG = 0.5 * 1.2 * 0.55 * (np.pi * 0.0325 ** 2) / 0.057
-HW, HL = 5.0, 10.0
-NET_H = 0.90
-SERVICE = 6.95
+from court import G, HL, HW, K_DRAG, NET_H_FLAT as NET_H, SERVICE_LINE as SERVICE
 
 # contact kinds
 HIT, END, FLOOR, BACK_NEAR, BACK_FAR, LEFT, RIGHT, NET = "hit", "end", "F", "BN", "BF", "L", "R", "N"
@@ -151,11 +146,6 @@ class Prior:
     sigma: float
 
 
-def pos_priors(path: Path, t: float, mean, sigma) -> list:
-    A, b = path.affine([t])
-    return [Prior(A[0, a], mean[a] - b[0, a], sigma[a]) for a in range(3) if sigma[a] is not None]
-
-
 def boundary_priors(path: Path, k: int, mean, sigma) -> list:
     """Position prior at boundary k (0 = start, -1 = end): X(T_k) = M_k theta + m_k."""
     k = k % (path.np_ + 1)
@@ -250,13 +240,13 @@ def prior_chi2(priors, theta):
 # Physical validity (penalty rows)
 # ---------------------------------------------------------------------------
 
-CAMERA_C = None        # camera centre (court metres), set by Fitter
 MIN_CAM_DIST = 3.0     # m: no ball in play is nearer the lens (and the linear fit degenerates there)
 
 
-def violations(path: Path, theta, net_ok=False, dt=0.02):
+def violations(path: Path, theta, net_ok=False, dt=0.02, cam_c=None):
     """Penalty priors for the worst violation per piece: below the floor, through a wall below the
-    enclosure height, through the net below the tape. Returns (priors, total violation in m)."""
+    enclosure height, through the net below the tape, and (with the camera centre cam_c) nearer the
+    lens than MIN_CAM_DIST. Returns (priors, total violation in m)."""
     ts, pk = [], []
     for k in range(path.np_):
         a, b = path.T[k], path.T[k + 1]
@@ -287,15 +277,15 @@ def violations(path: Path, theta, net_ok=False, dt=0.02):
             tot += vv[i]
             val = 0.0 if target is None else np.sign(X[i, ax]) * target
             out.append(Prior(A[i, ax], val - bb[i, ax], 0.03))
-    if CAMERA_C is not None:
-        d = X - CAMERA_C
+    if cam_c is not None:
+        d = X - cam_c
         dist = np.linalg.norm(d, axis=1)
         for k in np.unique(pk[dist < MIN_CAM_DIST]):
             m = np.nonzero((dist < MIN_CAM_DIST) & (pk == k))[0]
             i = m[np.argmin(dist[m])]
             u = d[i] / max(dist[i], 1e-6)
             tot += MIN_CAM_DIST - dist[i]
-            out.append(Prior(u @ A[i], u @ CAMERA_C + MIN_CAM_DIST - u @ bb[i], 0.05))
+            out.append(Prior(u @ A[i], u @ cam_c + MIN_CAM_DIST - u @ bb[i], 0.05))
     if not net_ok:
         y = X[:, 1]
         cross = np.nonzero((np.sign(y[:-1]) * np.sign(y[1:]) < 0) & (pk[:-1] == pk[1:]))[0]
@@ -438,12 +428,11 @@ class Fitter:
     """Fits flights to a window's candidates."""
 
     def __init__(self, cam, C: WindowCands, prm=P2):
-        global CAMERA_C
         self.cam, self.C, self.prm = cam, C, prm
         self.f = cam.f
         self.n_fits = 0
         self.trusted = np.zeros(len(C.t), bool)     # candidates of verified pieces (no penalties)
-        CAMERA_C = np.asarray(cam.C, float)
+        self.cam_c = np.asarray(cam.C, float)     # camera centre: no ball path passes this near the lens
 
     # -- association ------------------------------------------------------
     def associate(self, path, theta, t0, t1, gate_scale=1.0):
@@ -563,11 +552,11 @@ class Fitter:
             if it < rounds - 1:
                 # penalty rows for what the latest solution violates (replaced each round: they act
                 # as equalities, so stale ones would pin the path to a bound it has left)
-                extra, _ = violations(path, theta, net_ok, dt=0.04)
+                extra, _ = violations(path, theta, net_ok, dt=0.04, cam_c=self.cam_c)
         rh = np.array([abs(p.row @ theta - p.rhs) / p.sigma for p in priors_fn(path)])
         pc = float(np.sum(np.where(rh <= 2, rh ** 2, 4 * rh - 4)))
         pc += prior_chi2(contact_priors(path, theta) + virtual_priors(path) + reg_priors(path), theta)
-        _, viol = violations(path, theta, net_ok, dt=0.04)
+        _, viol = violations(path, theta, net_ok, dt=0.04, cam_c=self.cam_c)
         sv = contact_sign_violation(path, theta)
         if fixed_obs is None:
             inl, res, oc, nfr = self.associate(path, theta, lo, hi)
@@ -706,7 +695,11 @@ class Fitter:
 def contact_grid(kinds, t_start, t_end, cands, max_combos=30, rng=np.random.default_rng(0)):
     """Initial contact times for a contact sequence: per contact, the times where a trusted piece
     of flight extrapolates into that contact's surface (`cands[kind]`), plus a coarse even grid;
-    all increasing combinations (sub-sampled to max_combos)."""
+    all increasing combinations (sub-sampled to max_combos).
+
+    Known issue, kept on purpose (meta/reviews/2026-12-17-tidy, B-2): the default `rng` is created
+    once at import and shared by every call in the process, so a flight's sub-sample depends on
+    the flights fitted before it in that worker. Changing it changes every `track` output."""
     K = len(kinds)
     if K == 0:
         return [[]]
@@ -866,6 +859,7 @@ def refine(cam, C: WindowCands, res: FitResult, start_prior, end_prior, sigma_px
     idx = res.inl_idx if idx is None else idx
     to, no = C.t[idx], C.n[idx]
     f = cam.f
+    cam_c = np.asarray(cam.C, float)
     net_ok = NET in kinds
     if init is not None:
         x0 = np.r_[init.p0, init.v.ravel(), T[1:-1]]
@@ -919,8 +913,7 @@ def refine(cam, C: WindowCands, res: FitResult, start_prior, end_prior, sigma_px
         pen = [np.maximum(0, -X[:, 2]),
                np.maximum(0, (np.abs(X[:, 0]) - HW) * (X[:, 2] < enclosure_h(X[:, 1]))),
                np.maximum(0, (np.abs(X[:, 1]) - HL) * (X[:, 2] < 4.0)),
-               np.maximum(0, MIN_CAM_DIST - np.linalg.norm(X - CAMERA_C, axis=1)) if CAMERA_C is not None
-               else np.zeros(len(X))]
+               np.maximum(0, MIN_CAM_DIST - np.linalg.norm(X - cam_c, axis=1))]
         if end_prior is not None:
             # the point went on (a next hit): the ball stayed inside the court volume at any height
             pen += [np.maximum(0, np.abs(X[:, 0]) - (HW + 0.3)), np.maximum(0, np.abs(X[:, 1]) - (HL + 0.3))]

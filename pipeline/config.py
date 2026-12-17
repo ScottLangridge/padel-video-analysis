@@ -16,7 +16,7 @@ Usage from a stage:
     import config as C
     cfg = C.load(match)                       # dict, {} parts when absent
     C.lineups(match) -> [{"from_s", "to_s", "teams", "near", "evidence"}]
-    C.lineup_at(lus, t), C.team_of(lus, "P2", t)
+    C.lineup_at(lus, t), C.team_of(lus, "P2", t), C.team_in(teams, "P2")
     C.phases(match) -> [{"kind", "t0", "t1", ...}] | None;  C.phase_at(phs, t)
 
 CLI:
@@ -32,9 +32,10 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+from schema import PHASE_KINDS  # match_config phases use the schema's kinds (pipeline/schema.py)
+
 ROOT = Path(__file__).resolve().parents[1]
 CHANGEOVER_TOL_S = 2.0      # config record vs players.json: warn above this difference
-PHASE_KINDS = ("warmup", "match", "practice")
 
 
 def config_path(match: str) -> Path:
@@ -59,6 +60,16 @@ def load(match: str) -> dict:
     if cfg.get("match_id", match) != match:
         raise SystemExit(f"{p}: match_id {cfg['match_id']!r} != {match!r}")
     return {"match_id": match, **cfg}
+
+
+def save(match: str, cfg: dict) -> Path:
+    """Write data/<match>/match_config.json (indent 1) and drop load()'s cached copy, so this
+    process reads what was written. Every writer of the config goes through here. The folder must
+    exist (run.py new creates it; sync-changeovers never did)."""
+    p = config_path(match)
+    p.write_text(json.dumps(cfg, indent=1) + "\n")
+    load.cache_clear()
+    return p
 
 
 def path(match: str, key: str, default: str | None = None) -> Path | None:
@@ -100,16 +111,47 @@ def work_dir(match: str) -> Path:
     return ROOT / "work" / match
 
 
+# Stage outputs shared between stages: name -> repo-relative path ({m} = the match id). The
+# producing stage is in the comment; run.py's stage table and fuse read their paths from here.
+ARTEFACTS = {
+    "calibration_guides": "data/{m}/calibration_guides.json",  # calib_setup (or the clicks)
+    "calibration_points": "data/{m}/calibration_points.json",  # web/calibrate.html
+    "calibration": "data/{m}/calibration.json",                # calibrate
+    "overview": "data/{m}/astra/overview.json",                # astra_merge overview
+    "chunks": "data/{m}/astra/chunks.json",                    # astra_annotate plan
+    "annotations": "data/{m}/astra/annotations.json",          # astra_merge all
+    "endings": "data/{m}/astra/endings.json",                  # astra_endings merge
+    "adjudication": "data/{m}/astra/adjudication.json",        # astra_adjudicate merge
+    "match": "data/{m}/match.json",                            # fuse
+    "tracks": "data/{m}/tracks.json",                          # fuse
+    "players": "work/{m}/players.json",                        # players
+    "rallies_local": "work/{m}/rallies_local.json",            # rallies_local
+    "ball": "work/{m}/ball.json",                              # ball
+    "shots": "work/{m}/shots.json",                            # shots
+    "fuse_report": "work/{m}/fuse_report.md",                  # fuse
+}
+
+
+def artefact_rel(match: str, name: str) -> str:
+    """The repo-relative path of a stage output (ARTEFACTS), e.g. "work/<m>/players.json"."""
+    return ARTEFACTS[name].format(m=match)
+
+
+def artefact(match: str, name: str) -> Path:
+    """The absolute path of a stage output (ARTEFACTS)."""
+    return ROOT / artefact_rel(match, name)
+
+
 def _read(p: Path) -> dict | None:
     return json.loads(p.read_text()) if p.exists() else None
 
 
 def overview(match: str) -> dict | None:
-    return _read(data_dir(match) / "astra" / "overview.json")
+    return _read(artefact(match, "overview"))
 
 
 def players_json(match: str) -> dict | None:
-    return _read(work_dir(match) / "players.json")
+    return _read(artefact(match, "players"))
 
 
 def warmup_end_s(match: str) -> float | None:
@@ -192,6 +234,15 @@ def changeovers(match: str, warn=print) -> list[dict]:
     return det or []
 
 
+def set_break_changeovers(cos: list[dict], unknown_is_break: bool) -> list[dict]:
+    """The changeovers of `cos` that are set breaks: `set_break` true always, unknown (None) only
+    with unknown_is_break, false never. (fuse's score path counts unknown as a break, its no-Astra
+    rally source does not: see meta/reviews/2026-12-17-tidy/PLAN.md, deferred P-6.)"""
+    if unknown_is_break:
+        return [c for c in cos if c.get("set_break") is not False]
+    return [c for c in cos if c.get("set_break")]
+
+
 def lineups(match: str) -> list[dict]:
     """Who partners whom and which team is near, per stretch of the match:
     [{"from_s", "to_s", "teams": {"A": [..], "B": [..]}, "near": "A"|"B"|None, "evidence"}].
@@ -227,8 +278,13 @@ def lineup_at(lus: list[dict], t: float) -> dict:
     return [x for x in lus if t >= x["from_s"]][-1] if t >= lus[0]["from_s"] else lus[0]
 
 
+def team_in(teams: dict, player: str | None) -> str | None:
+    """The team of a line-up {"A": [pid, pid], "B": [...]} that holds player, or None."""
+    return next((k for k, ps in teams.items() if player in ps), None)
+
+
 def team_of(lus: list[dict], player: str, t: float) -> str:
-    return next((k for k, ps in lineup_at(lus, t)["teams"].items() if player in ps), "unknown")
+    return team_in(lineup_at(lus, t)["teams"], player) or "unknown"
 
 
 def straddles(lus: list[dict], t0: float, t1: float, cos: list[dict] | None = None) -> bool:
@@ -272,10 +328,23 @@ def main(argv=None) -> int:
         sb = c["set_break"] if c["set_break"] is not None else (prev or {}).get("set_break")
         new.append({**c, "set_break": sb, "source": "players.json changeovers (sync-changeovers)"})
     cfg["changeovers"] = new
-    p.write_text(json.dumps(cfg, indent=1) + "\n")
-    load.cache_clear()
+    save(m, cfg)
     print(json.dumps(new, indent=1))
     return 0
+
+
+# --------------------------------------------------------------------------- ball stage facts
+def burned_in_masks(match: str) -> list[tuple[float, float, float, float]]:
+    """Overlays burnt into the source video (broadcaster logos), where the ball tracker must not look:
+    match_config `ball.burned_in_masks`, boxes [x0, y0, x1, y1] as fractions of the frame width and
+    height. None configured: no mask."""
+    return [tuple(b) for b in (load(match).get("ball") or {}).get("burned_in_masks") or []]
+
+
+def ball_verifier_holdout(match: str) -> tuple[str, ...]:
+    """Rally ids the ball verifier never trains or validates on (its eye-check rallies): match_config
+    `ball.verifier_holdout_rallies`."""
+    return tuple((load(match).get("ball") or {}).get("verifier_holdout_rallies") or ())
 
 
 if __name__ == "__main__":

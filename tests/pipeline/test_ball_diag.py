@@ -1,12 +1,12 @@
-"""Geometry helpers of pipeline/ball_diag.py on synthetic values."""
+"""Geometry helpers of tools/ball/diag.py on synthetic values."""
 import sys
 import unittest
 from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pipeline"))
-from ball_diag import along_across, velocity, hint
+sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from tools.ball.diag import along_across, velocity, hint
 
 
 class AlongAcross(unittest.TestCase):

@@ -1,8 +1,8 @@
 """Diagnose video ball-marker errors against labelled stills (docs/BALL_BENCH.md).
 
-  .venv/bin/python pipeline/ball_diag.py --labels data/<m>/labels/<file>.json [--ids ...]
+  .venv/bin/python -m tools.ball.diag --labels data/<m>/labels/<file>.json [--ids ...]
         [--limit-px 12] [--out work/<m>/balldiag/<name>]
-  .venv/bin/python pipeline/ball_diag.py --labels ... --bias
+  .venv/bin/python -m tools.ball.diag --labels ... --bias
 
 The marker is computed by the viewer's own code (scripts/ball-marker.mjs, the same path as
 scripts/ball-bench.mjs) from data/<m>/match.json + tracks.json. For each labelled sample whose
@@ -15,7 +15,7 @@ Record fields (source px unless stated; proxy frame k = round(t*25) = source fra
   timing           marker distance to the label when the marker is taken 1 and 2 proxy frames
                    earlier/later (-2..+2): small at +-1 means a timing (sync/phase) error
   label_cand       nearest tracker candidate to the label at source frames 2k-1..2k+1:
-                   frame, dist, score (verifier; null = NaN, window edge), static (ball.mark_static)
+                   frame, dist, score (verifier; null = NaN, window edge), static (Cands.mark_static)
   marker_cand      the same for the marker
   label_cand_by_frame, marker_cand_by_frame
                    the same per source frame 2k-1, 2k, 2k+1 (which half-frame phase each sits on)
@@ -35,19 +35,20 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import os
-import subprocess
-import sys
 from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import config  # noqa: E402
+from tools.ball import ROOT
+from tools.ball.markers import viewer_markers
 
-ROOT = config.ROOT
+import config
+from ball_cache import BallCache, load_calibration, window_tag
+from ball_camera import Camera
+from ball_detect import Cands
+from ball_image import VERIFIER_CUT
+
 PROXY_FPS = 25.0
-VERIFIER_CUT = 0.44            # ball_image.image_samples
 SPEED_BINS = (0, 10, 30, 60, math.inf)   # source px per proxy frame (40 ms)
 
 
@@ -141,7 +142,7 @@ def run_extent(s, i):
 
 
 class Window:
-    """Candidates + verifier scores + static flags of one rally window (ball.overlay_samples)."""
+    """Candidates + verifier scores + static flags of one rally window (ball_export.overlay_samples)."""
     _cache: dict = {}
 
     @classmethod
@@ -151,8 +152,7 @@ class Window:
         return cls._cache[rally_id]
 
     def __init__(self, match, rally_id):
-        import ball
-        d = Path(ball._paths(match)["ball"])
+        d = Path(BallCache(match).root)
         self.ok = False
         rp = d / "rallies" / f"{rally_id}.json"
         if not rp.exists():
@@ -160,7 +160,7 @@ class Window:
         rec = json.load(open(rp))
         if "error" in rec:
             return
-        tag = ball.window_tag(rec["t0"], rec["t1"])
+        tag = window_tag(rec["t0"], rec["t1"])
         cp, vp = d / "cands" / f"cands_{tag}.npz", d / "verif" / f"verif_{tag}.npy"
         if not cp.exists() or not vp.exists():
             return
@@ -168,8 +168,8 @@ class Window:
             arr = z["cands"].astype(np.float64)
         self.score = np.load(vp).astype(float)
         self.frame, self.uv = arr[:, 0].astype(np.int64), arr[:, 1:3]
-        cam = ball.Camera(json.load(open(ball._paths(match)["cal"])))
-        c = ball.Cands(arr.astype(np.float32), cam, rec["fps"])
+        cam = Camera(load_calibration(match))
+        c = Cands(arr.astype(np.float32), cam, rec["fps"])
         c.mark_static()
         self.static = np.zeros(len(arr), bool)
         self.static[c.order] = c.static
@@ -192,9 +192,7 @@ class Window:
 
 
 def markers(match_dir, times):
-    p = subprocess.run(["node", str(ROOT / "scripts" / "ball-marker.mjs"), str(match_dir)],
-                       input=json.dumps(times), capture_output=True, text=True, check=True, cwd=ROOT)
-    return {round(r["t"], 4): r for r in json.loads(p.stdout)}
+    return {round(r["t"], 4): r for r in viewer_markers(match_dir, times)}
 
 
 def load_samples(path):
@@ -280,7 +278,7 @@ def bias(records):
         print(f"  {name:<14} n {len(rows):4d}  mean du {mean[0]:+6.2f} dv {mean[1]:+6.2f} along {mean[2]:+6.2f} "
               f"across {mean[3]:+6.2f} | median du {med[0]:+6.2f} dv {med[1]:+6.2f} along {med[2]:+6.2f} across {med[3]:+6.2f}")
     rows = [r for r in records if r.get("du") is not None]
-    print(f"Signed offset marker - label (source px). along/across the track velocity; across > 0 = right of motion on screen.")
+    print("Signed offset marker - label (source px). along/across the track velocity; across > 0 = right of motion on screen.")
     for name, sub in (("all", rows), ("d <= 24 px", [r for r in rows if r["d"] <= 24])):
         print(name)
         stats(sub, "all speeds")
@@ -451,7 +449,8 @@ def main(argv=None):
     for r in recs:
         counts[r["hint"]] = counts.get(r["hint"], 0) + 1
     print("hints:", ", ".join(f"{k} {v}" for k, v in sorted(counts.items(), key=lambda kv: -kv[1])))
-    json.dump({"labels": str(lp), "limit_px": a.limit_px, "records": recs}, open(out / "summary.json", "w"), indent=1)
+    with open(out / "summary.json", "w") as fh:
+        json.dump({"labels": str(lp), "limit_px": a.limit_px, "records": recs}, fh, indent=1)
 
 
 if __name__ == "__main__":

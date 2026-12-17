@@ -9,14 +9,18 @@
 // to the preset. Keys while this tab is open: Space/K play-pause, N/P next/previous rally,
 // ←/→ ±2 s, , / . ±1 frame, 1-4 camera presets, ↑/↓ speed, S slow motion (0.25×), V video inset.
 
-import { h, clear, empty, chips, listen, fmtTime, playerName } from "./common.js";
+import { hAttr, clear } from "./kit/dom.js";
+import { fmtTime } from "./kit/format.js";
+import { playerName } from "./kit/labels.js";
+import { empty, chips } from "./kit/controls.js";
+import { listen } from "./kit/lifecycle.js";
 import { makeCamera, viewFromCalibration, clampPitch } from "./camera3d.js";
 import { rallyScene, drawScene, sceneBall, shotAt, COLOURS } from "./replayscene.js";
 import { CONFIDENT, isConfident } from "../ballpath.js";
 import { rodrigues } from "../geometry.js";
-import { isTyping } from "../ui/dom.js";
+import { ignoreKey, keyName, runShortcut } from "../ui/keys.js";
 import { helpOpen } from "../ui/help.js";
-import { SPEEDS, stepSpeed, toggleSlowMo } from "../viewer/controls.js";
+import { SPEEDS, stepSpeed, toggleSlowMo } from "../viewer/speed.js";
 import { createVideoInset } from "./videoinset.js";
 
 const DEG = Math.PI / 180;
@@ -40,7 +44,7 @@ export default function replayView() {
 
   function mount(el, ctx) {
     const { match } = ctx;
-    const root = h("div.pv-view.pv-replay");
+    const root = hAttr("div.pv-view.pv-replay");
     el.append(root);
     const rallies = match.index?.ralliesSorted ?? [];
     if (!rallies.length) { root.append(empty("No rallies in this match yet, so there is nothing to replay.")); teardown = () => root.remove(); return; }
@@ -53,43 +57,43 @@ export default function replayView() {
     const font = getComputedStyle(document.body).getPropertyValue("--font-ui").trim() || "sans-serif";
 
     // --- DOM ---------------------------------------------------------------------
-    const rallySel = h("select.pv-select", { "aria-label": "Rally" },
-      rallies.map((r) => h("option", { value: r.id }, `Rally ${r.index ?? r.id} · ${fmtTime(r.start_t)} · ${r.rally_length ?? r.n_shots ?? 0} shots${r.winner_team ? ` · ${r.winner_team} won` : ""}`)));
-    const prevBtn = h("button.pv-btn.pv-btn-icon", { type: "button", title: "Previous rally (P)", "aria-label": "Previous rally" }, "◀");
-    const nextBtn = h("button.pv-btn.pv-btn-icon", { type: "button", title: "Next rally (N)", "aria-label": "Next rally" }, "▶");
+    const rallySel = hAttr("select.pv-select", { "aria-label": "Rally" },
+      rallies.map((r) => hAttr("option", { value: r.id }, `Rally ${r.index ?? r.id} · ${fmtTime(r.start_t)} · ${r.rally_length ?? r.n_shots ?? 0} shots${r.winner_team ? ` · ${r.winner_team} won` : ""}`)));
+    const prevBtn = hAttr("button.pv-btn.pv-btn-icon", { type: "button", title: "Previous rally (P)", "aria-label": "Previous rally" }, "◀");
+    const nextBtn = hAttr("button.pv-btn.pv-btn-icon", { type: "button", title: "Next rally (N)", "aria-label": "Next rally" }, "▶");
     const presetChips = () => chips("View", PRESETS.filter((p) => p.id !== "camera" || camView).map((p) => ({ id: p.id, label: p.label })), opts.preset,
       (id) => setPreset(id));
     let presetEl = presetChips();
-    const toggle = (label, key, title) => h("label.pv-check", { title }, h("input", { type: "checkbox", checked: opts[key] || null,
+    const toggle = (label, key, title) => hAttr("label.pv-check", { title }, hAttr("input", { type: "checkbox", checked: opts[key] || null,
       on: { change: (e) => { opts[key] = e.target.checked; dirty = true; } } }), label);
-    const insetBox = h("input", { type: "checkbox", checked: opts.inset || null });
-    const insetToggle = h("label.pv-check", { title: "A small picture of the real footage, in sync with the replay (V)" }, insetBox, "Video inset");
+    const insetBox = hAttr("input", { type: "checkbox", checked: opts.inset || null });
+    const insetToggle = hAttr("label.pv-check", { title: "A small picture of the real footage, in sync with the replay (V)" }, insetBox, "Video inset");
     const speedEl = chips("Speed", SPEEDS.map((s) => ({ id: String(s), label: `${s}×` })), String(ctx.state?.get?.("rate") ?? 1),
       (v) => ctx.state?.set?.("rate", Number(v)));
 
-    const canvas = h("canvas.pv-replay-canvas", { tabIndex: 0, "aria-label": "3D replay of the rally. Drag to orbit, shift-drag to pan, wheel to zoom." });
-    const stage = h("div.pv-replay-stage", canvas);
-    const hud = h("div.pv-replay-hud");
-    const ballChip = h("div.pv-replay-ball");
+    const canvas = hAttr("canvas.pv-replay-canvas", { tabIndex: 0, "aria-label": "3D replay of the rally. Drag to orbit, shift-drag to pan, wheel to zoom." });
+    const stage = hAttr("div.pv-replay-stage", canvas);
+    const hud = hAttr("div.pv-replay-hud");
+    const ballChip = hAttr("div.pv-replay-ball");
     stage.append(hud, ballChip);
 
-    const playBtn = h("button.pv-btn.pv-replay-play", { type: "button", title: "Play / pause the video (Space)", "aria-label": "Play" }, "▶");
-    const timeEl = h("span.pv-replay-time", "");
-    const scrub = h("canvas.pv-replay-scrub", { "aria-label": "Rally timeline: click or drag to seek the video", role: "slider", tabIndex: 0 });
-    const transport = h("div.pv-replay-transport", playBtn, timeEl, h("div.pv-replay-scrubwrap", scrub));
+    const playBtn = hAttr("button.pv-btn.pv-replay-play", { type: "button", title: "Play / pause the video (Space)", "aria-label": "Play" }, "▶");
+    const timeEl = hAttr("span.pv-replay-time", "");
+    const scrub = hAttr("canvas.pv-replay-scrub", { "aria-label": "Rally timeline: click or drag to seek the video", role: "slider", tabIndex: 0 });
+    const transport = hAttr("div.pv-replay-transport", playBtn, timeEl, hAttr("div.pv-replay-scrubwrap", scrub));
 
-    const legendEl = h("div.pv-legend.pv-replay-legend",
-      legendItem(h("i.pv-lg-line"), "Ball, tracked (conf ≥ 0.5)"),
-      legendItem(h("i.pv-lg-line.pv-lg-dash"), "Ball, physics fill (not seen)"),
-      legendItem(h("i.pv-dot", { style: { background: COLOURS.in } }), "Bounce in"),
-      legendItem(h("i.pv-dot", { style: { background: COLOURS.out } }), "Bounce out"),
-      legendItem(h("i.pv-dot", { style: { background: COLOURS.unknown } }), "Bounce, in/out not known"),
-      legendItem(h("i.pv-dot", { style: { background: COLOURS.wall } }), "Glass / fence"),
-      legendItem(h("i.pv-dot", { style: { background: COLOURS.netHit } }), "Net"));
-    const note = h("p.pv-note", "");
+    const legendEl = hAttr("div.pv-legend.pv-replay-legend",
+      legendItem(hAttr("i.pv-lg-line"), "Ball, tracked (conf ≥ 0.5)"),
+      legendItem(hAttr("i.pv-lg-line.pv-lg-dash"), "Ball, physics fill (not seen)"),
+      legendItem(hAttr("i.pv-dot", { style: { background: COLOURS.in } }), "Bounce in"),
+      legendItem(hAttr("i.pv-dot", { style: { background: COLOURS.out } }), "Bounce out"),
+      legendItem(hAttr("i.pv-dot", { style: { background: COLOURS.unknown } }), "Bounce, in/out not known"),
+      legendItem(hAttr("i.pv-dot", { style: { background: COLOURS.wall } }), "Glass / fence"),
+      legendItem(hAttr("i.pv-dot", { style: { background: COLOURS.netHit } }), "Net"));
+    const note = hAttr("p.pv-note", "");
 
     root.append(
-      h("div.pv-toolbar", h("div.pv-replay-rally", prevBtn, rallySel, nextBtn), presetEl,
+      hAttr("div.pv-toolbar", hAttr("div.pv-replay-rally", prevBtn, rallySel, nextBtn), presetEl,
         toggle("Whole path", "fullPath", "Show the rest of the rally's ball path, faint"),
         toggle("Names", "labels", "Player name labels"), insetToggle, speedEl),
       stage, transport, legendEl, note);
@@ -207,10 +211,10 @@ export default function replayView() {
       const inside = t >= scene.t0 && t <= scene.t1;
       const cur = inside ? shotAt(scene, t) : null;
       clear(hud).append(...[
-        h("div.pv-replay-hud-title", `Rally ${r.index ?? r.id}`),
-        h("div", inside ? `${fmtTime(Math.max(0, t - r.start_t), true)} of ${fmtTime(r.end_t - r.start_t, true)}`
+        hAttr("div.pv-replay-hud-title", `Rally ${r.index ?? r.id}`),
+        hAttr("div", inside ? `${fmtTime(Math.max(0, t - r.start_t), true)} of ${fmtTime(r.end_t - r.start_t, true)}`
           : `Video at ${fmtTime(t)}, ${t < scene.t0 ? "before" : "after"} this rally`),
-        cur ? h("div.pv-replay-hud-shot", h("i.pv-dot", { style: { background: match.index.players.get(cur.player)?.colour ?? "#999" } }),
+        cur ? hAttr("div.pv-replay-hud-shot", hAttr("i.pv-dot", { style: { background: match.index.players.get(cur.player)?.colour ?? "#999" } }),
           `Shot ${cur.shot.index}: ${playerName(match, cur.player)}${cur.type && cur.type !== "unknown" ? `, ${cur.type}` : ""}`) : null,
       ].filter(Boolean));
       const b = ball ?? (inside ? sceneBall(match, scene, t) : null);
@@ -313,8 +317,8 @@ export default function replayView() {
     playBtn.addEventListener("click", () => ctx.player?.toggle?.());
 
     const onKey = (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || helpOpen()) return;
-      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (ignoreKey(e) || helpOpen()) return;
+      const k = keyName(e);
       const p = ctx.player;
       const t = p?.currentTime?.() ?? 0;
       const preset = PRESETS.find((x) => x.key === e.key && (x.id !== "camera" || camView));
@@ -328,9 +332,7 @@ export default function replayView() {
       };
       const fn = actions[k] ?? (preset ? () => { setPreset(preset.id); rebuildPresetChips(); } : null);
       if (!fn) return;
-      e.preventDefault();
-      if (document.activeElement?.tagName === "BUTTON") document.activeElement.blur();
-      fn();
+      runShortcut(e, fn);
     };
     window.addEventListener("keydown", onKey);
     function rebuildPresetChips() { const next = presetChips(); presetEl.replaceWith(next); presetEl = next; }
@@ -341,10 +343,7 @@ export default function replayView() {
       listen(ctx, "play", () => { dirty = true; kick(); }),
       listen(ctx, "pause", () => { dirty = true; kick(); }),
     ];
-    const syncSpeed = () => {
-      const v = String(ctx.state.get("rate"));
-      for (const b of speedEl.querySelectorAll("button")) { b.classList.toggle("on", b.dataset.id === v); b.setAttribute("aria-pressed", b.dataset.id === v); }
-    };
+    const syncSpeed = () => speedEl.setValue(String(ctx.state.get("rate")));
     const stateOn = (k, fn) => { const off = ctx.state?.on?.(k, fn); if (typeof off === "function") offs.push(off); };
     stateOn("rate", syncSpeed);
     stateOn("players", () => { dirty = true; kick(); });
@@ -381,4 +380,4 @@ export default function replayView() {
   };
 }
 
-function legendItem(sw, label) { return h("span.pv-legend-item", sw, label); }
+function legendItem(sw, label) { return hAttr("span.pv-legend-item", sw, label); }

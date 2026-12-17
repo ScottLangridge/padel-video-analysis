@@ -10,6 +10,10 @@
         hitter and a row around the partner; the ball track (conf >= 0.5) as a thin cyan ring; the
         tile nearest the ball tracker's refined time framed red; other Astra hits in the window
         listed in the header.
+  .venv/bin/python pipeline/hits_audit.py collect answers.jsonl... [--match M] [--set-name S]
+        merge labelling answers (JSON lines) into data/<m>/labels/hits_audit.json
+  .venv/bin/python pipeline/hits_audit.py fit [--match M]
+        fit the phantom score on the labels; prints the model for fuse.PHANTOM_MODEL
   .venv/bin/python pipeline/hits_audit.py eval [--match M]
         phantom rate, timing errors (Astra / ball-refined vs truth), hitter accuracy, and the
         fuse phantom filter's precision / recall against data/<m>/labels/hits_audit.json.
@@ -30,9 +34,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 import model  # noqa: E402
 
-ROOT = C.ROOT
 OFFS = [round(-0.8 + 0.1 * i, 2) for i in range(17)]
 
 
@@ -41,24 +45,30 @@ def key_of(astra_rally, t_astra):
 
 
 def load_docs(match):
-    data, work = ROOT / "data" / match, C.work_dir(match)
+    data, work = C.data_dir(match), C.work_dir(match)
     m = json.loads((data / "match.json").read_text())
     b = json.loads((work / "ball.json").read_text())
     p = json.loads((work / "players.json").read_text())
     return m, b, p
 
 
-def fused_hits(m):
-    """Every hit of match.json with its Astra rally id and Astra time (the event t is Astra's
-    unless fuse moved it; prov.time.astra_t keeps the original)."""
+def hit_records(m):
+    """(hit event, its rally, Astra time, key) for every hit of match.json. The event t is
+    Astra's unless fuse moved it; prov.time.astra_t keeps the original."""
     rally = {r["id"]: r for r in m["rallies"]}
-    out = []
     for e in m["events"]:
         if e["type"] != "hit":
             continue
         r = rally[e["rally_id"]]
         ta = ((e.get("prov") or {}).get("time") or {}).get("astra_t", e["t"])
-        out.append({"key": key_of(r["ext"]["astra_id"], ta), "astra_rally": r["ext"]["astra_id"],
+        yield e, r, ta, key_of(r["ext"]["astra_id"], ta)
+
+
+def fused_hits(m):
+    """Every hit of match.json with its Astra rally id and Astra time."""
+    out = []
+    for e, r, ta, key in hit_records(m):
+        out.append({"key": key, "astra_rally": r["ext"]["astra_id"],
                     "t_astra": ta, "rally_id": e["rally_id"], "shot_id": e["shot_id"],
                     "player": e["player"], "astra_player": ((e.get("prov") or {}).get("player") or {}).get("astra_player")})
     return out
@@ -75,7 +85,7 @@ def cmd_sample(a):
     rng = random.Random(a.seed)
     rand = sorted(rng.sample(hits, a.n), key=lambda h: h["t_astra"])
     # the shot-type labeller's "unclear" hits (ids = ball flight ids)
-    lab = json.loads((ROOT / "data" / a.match / "labels" / "shot_types.json").read_text())
+    lab = json.loads((C.data_dir(a.match) / "labels" / "shot_types.json").read_text())
     fl = {f["id"]: f for f in b["flights"]}
     by_key = {h["key"]: h for h in hits}
     flagged = []
@@ -92,7 +102,7 @@ def cmd_sample(a):
     out.mkdir(parents=True, exist_ok=True)
     doc = {"seed": a.seed, "n": a.n, "random": rand, "flagged": flagged,
            "overlap": sorted({h["key"] for h in rand} & {h["key"] for h in flagged})}
-    (out / "sample.json").write_text(json.dumps(doc, indent=1))
+    jsonio.write_json(out / "sample.json", doc)
     print(f"{len(rand)} random, {len(flagged)} flagged, overlap {len(doc['overlap'])} -> {out / 'sample.json'}")
 
 
@@ -115,7 +125,7 @@ def player_box(p, pid, t):
     return None
 
 
-def crop_rect(box, W, H, ball_pts):
+def crop_rect(box, W, H):
     bx, by, bw, bh = box
     cx, cy = bx + bw / 2, by + bh / 2
     hh = max(bh * 2.0, 160)
@@ -158,7 +168,7 @@ def cmd_sheets(a):
     video = str(C.video(a.match))
     fl = flight_index(b)
     lus = C.lineups(a.match)
-    ann = json.loads((ROOT / "data" / a.match / "astra" / "annotations.json").read_text())
+    ann = json.loads((C.data_dir(a.match) / "astra" / "annotations.json").read_text())
     ahits = sorted((h["t"], h["player"], h["shot_type"], r["id"]) for r in ann["rallies"] for h in r["hits"])
     outd = C.work_dir(a.match) / "hits_audit"
     for k in keys:
@@ -179,7 +189,7 @@ def cmd_sheets(a):
             box = player_box(p, pid, t)
             if not box:
                 continue
-            x0, y0, x1, y1 = crop_rect(box, W, H, [])
+            x0, y0, x1, y1 = crop_rect(box, W, H)
             tiles = []
             for o, i in zip(OFFS, idx):
                 im = frames[i][y0:y1, x0:x1].copy()
@@ -227,7 +237,7 @@ FEATURES = ("astra_conf", "ball_quality", "to_end_s", "post_endings")
 
 
 def labels_path(match):
-    return ROOT / "data" / match / "labels" / LABELS
+    return C.data_dir(match) / "labels" / LABELS
 
 
 def cmd_collect(a):
@@ -274,25 +284,19 @@ def cmd_collect(a):
                   "post_endings = hits after the endings pass's last hit, chosen to test that rule (not random). "
                   "Labelled by eye in independent passes over shuffled sheets, blind to the set."),
         "labelled_at": "2026-12-17", "labels": sorted(by_key.values(), key=lambda l: (l["set"], l["key"]))})
-    path.write_text(json.dumps(doc, indent=1) + "\n")
+    jsonio.write_json(path, doc, newline=True)
     print(f"{len(doc['labels'])} labels -> {path}")
 
 
 def audit_rows(match):
     """Labels joined with fuse's output: [(label, record or None)]; record = {kept, t, phantom,
     dropped} (dropped: phantom | post_point_trim | dead_ball)."""
-    m = json.loads((ROOT / "data" / match / "match.json").read_text())
+    m = json.loads((C.data_dir(match) / "match.json").read_text())
     lab = json.loads(labels_path(match).read_text())["labels"]
     rec = {}
     shots = {s["id"]: s for s in m["shots"]}
-    rally = {r["id"]: r for r in m["rallies"]}
-    for e in m["events"]:
-        if e["type"] != "hit":
-            continue
-        r = rally[e["rally_id"]]
-        ta = ((e.get("prov") or {}).get("time") or {}).get("astra_t", e["t"])
-        rec[key_of(r["ext"]["astra_id"], ta)] = {"kept": True, "t": e["t"],
-                                                  "phantom": shots[e["shot_id"]]["ext"].get("phantom")}
+    for e, _, _, key in hit_records(m):
+        rec[key] = {"kept": True, "t": e["t"], "phantom": shots[e["shot_id"]]["ext"].get("phantom")}
     for r in m["rallies"]:
         aid = r["ext"]["astra_id"]
         for d in r["ext"].get("dropped_hits") or []:
@@ -335,11 +339,12 @@ def cmd_fit(a):
     rnd = [l for l in lab if l["set"] == "random" and l["verdict"] != "unclear"]
     rate = sum(l["verdict"] == "no_hit" for l in rnd) / max(1, len(rnd))
     shift = math.log(rate / (1 - rate)) - math.log(y.mean() / (1 - y.mean()))
-    model = {"mu": dict(zip(FEATURES, np.round(mu, 3).tolist())), "sd": dict(zip(FEATURES, np.round(sd, 3).tolist())),
-             "w": dict(zip(FEATURES, np.round(w[:-1], 3).tolist())), "bias": round(float(w[-1] + shift), 3),
-             "fit": {"n": len(y), "phantoms": int(y.sum()), "loo_auc": round(auc, 3),
-                     "random_set_phantom_rate": round(rate, 3)}}
-    print(json.dumps(model))
+    phantom_model = {"mu": dict(zip(FEATURES, np.round(mu, 3).tolist())),
+                     "sd": dict(zip(FEATURES, np.round(sd, 3).tolist())),
+                     "w": dict(zip(FEATURES, np.round(w[:-1], 3).tolist())), "bias": round(float(w[-1] + shift), 3),
+                     "fit": {"n": len(y), "phantoms": int(y.sum()), "loo_auc": round(auc, 3),
+                             "random_set_phantom_rate": round(rate, 3)}}
+    print(json.dumps(phantom_model))
 
 
 def wilson(k, n, z=1.96):
