@@ -56,6 +56,29 @@ def test_tiebreak_and_set_end():
     assert [S.server_index((6, 6, n, 0)) for n in range(5)] == [0, 1, 1, 2, 2]
 
 
+def test_phantom_points():
+    """Same synthetic fuse-style scores as tests/model/score.mjs: jumps are replayed as phantoms."""
+    def sb(games, points, st):
+        return {"sets": [], "games": games, "points": points, "serving_team": st}
+    items = [
+        {"id": "P1", "act": "A", "score_before": sb([0, 0], ["0", "0"], "A")},
+        {"id": "P2", "act": "A", "score_before": sb([0, 0], ["30", "0"], "A")},
+        {"id": "P3", "act": "A", "score_before": sb([0, 0], ["40", "0"], "A")},
+        {"id": "P4", "act": "B", "score_before": sb([1, 0], ["0", "15"], "B")},
+        {"id": "P5", "act": "B", "score_before": sb([1, 0], ["0", "30"], "B")},
+        {"id": "P6", "act": "A", "score_before": sb([1, 0], ["30", "40"], "B")},
+        {"id": "P7", "act": "B", "score_before": sb([3, 0], ["0", "0"], "B")},
+    ]
+    plan = S.build_plan(items, {"golden_point": False})
+    ph = "".join(p["phantom"] for ps in plan for g in ps["segments"] for p in g["points"] if "phantom" in p)
+    assert ph == "ABAA", ph
+    t = S.tally(plan, [{"id": x["id"], "act": x["act"]} for x in items])
+    assert all(t["rallies"][x["id"]]["score_before"] == x["score_before"] for x in items)
+    assert t["rallies"]["P7"]["reanchored"] and not t["rallies"]["P6"]["reanchored"]
+    t2 = S.tally(plan, [{"id": x["id"], "act": "A" if x["id"] == "P5" else x["act"]} for x in items])
+    assert t2["rallies"]["P6"]["score_before"]["points"] == ["40", "30"]
+
+
 def test_reproduces_fuse():
     for p in (REAL, SYN):
         m = raw(p)

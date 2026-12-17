@@ -70,6 +70,34 @@ console.log("tally");
   check(eq(t.rallies.get("X4").score_after.games, [1, 0]), "score_after of a game point");
 }
 
+// --- phantom points: fuse-style scores that jump over points nobody saw (synthetic; the real
+// match has none since the adjudication pass)
+console.log("phantom points");
+{
+  const sb = (sets, games, points, st) => ({ sets, games, points, serving_team: st });
+  const items = [
+    { id: "P1", act: "A", score_before: sb([], [0, 0], ["0", "0"], "A") },
+    { id: "P2", act: "A", score_before: sb([], [0, 0], ["30", "0"], "A") },     // 1 phantom (A) before
+    { id: "P3", act: "A", score_before: sb([], [0, 0], ["40", "0"], "A") },
+    { id: "P4", act: "B", score_before: sb([], [1, 0], ["0", "15"], "B") },     // after P3's game: 1 phantom (B) in the new game
+    { id: "P5", act: "B", score_before: sb([], [1, 0], ["0", "30"], "B") },
+    { id: "P6", act: "A", score_before: sb([], [1, 0], ["30", "40"], "B") },    // 2 phantoms (A, A)
+    { id: "P7", act: "B", score_before: sb([], [3, 0], ["0", "0"], "B") },      // unexplained jump: re-anchor
+  ];
+  const plan = S.buildPlan(items, { format: { golden_point: false } });
+  const ph = plan.flatMap((p) => p.segments.flatMap((g) => g.points.filter((x) => x.phantom).map((x) => x.phantom))).join("");
+  check(ph === "ABAA", `phantom winners replayed from the score jumps (${ph})`);
+  const t = S.tally(plan, items.map((x) => ({ id: x.id, act: x.act })));
+  check(items.every((x) => eq(t.rallies.get(x.id).score_before, x.score_before)), "tally with phantoms reproduces the scores");
+  check(t.rallies.get("P7").reanchored && !t.rallies.get("P6").reanchored, "an unexplained jump re-anchors");
+  // a correction before phantoms keeps them: P5 to A -> 15-30, then the 2 phantoms -> 40-30 at P6
+  const t2 = S.tally(plan, items.map((x) => ({ id: x.id, act: x.id === "P5" ? "A" : x.act })));
+  check(eq(t2.rallies.get("P6").score_before.points, ["40", "30"]), `phantoms stay counted after a correction (${JSON.stringify(t2.rallies.get("P6").score_before.points)})`);
+  // points missed after a set's last rally: from setFinals
+  const fin = S.buildPlan(items.slice(0, 2), { format: { golden_point: false }, setFinals: [[1, 0]] });
+  check(fin[0].segments.flatMap((g) => g.points).filter((x) => x.phantom).map((x) => x.phantom).join("") === "AA", "set-end phantoms from the set's final games");
+}
+
 // --- fuse's score is reproduced exactly without corrections
 console.log("reproduces fuse");
 for (const [id, m] of [[REAL, real], ["synthetic", syn]]) {
@@ -86,8 +114,6 @@ for (const [id, m] of [[REAL, real], ["synthetic", syn]]) {
   const snap = S.pipelineSnapshot(real);
   const t = S.tally(S.buildPlan(snap.rallies, { format: real.format, setFinals: snap.setFinals }), snap.rallies);
   check(eq(t.sets.map((s) => s.games), fs), `set results equal fuse's (${JSON.stringify(t.sets.map((s) => s.games))})`);
-  const phantoms = S.buildPlan(snap.rallies, { format: real.format }).flatMap((p) => p.segments.flatMap((g) => g.points.filter((x) => x.phantom)));
-  check(phantoms.length === 4, `fuse's 4 suspected missing points are replayed as phantom points (${phantoms.length})`);
   // the legacy place of the per-set format gives the same plan
   const legacy = { ...real.format, golden_point_by_set: undefined, ext: { golden_point_by_set: real.format.golden_point_by_set } };
   check(eq(S.buildPlan(snap.rallies, { format: legacy, setFinals: snap.setFinals }), S.buildPlan(snap.rallies, { format: real.format, setFinals: snap.setFinals })), "format.ext.golden_point_by_set still read");
@@ -133,10 +159,15 @@ const R = (m, id) => m.rallies.find((r) => r.id === id);
   check(eq(R(m, "R009").score_before.games, [1, 0]), "an unfinished overflow game does not count");
 }
 {
-  // advantage set (3): R138 at AD-40 to A; fuse gave B the point. A wins the game at once.
-  const m = withLayer(real, { rallies: { R138: { winner_team: "A" } } });
-  check(eq(R(m, "R139").score_before.games, [1, 1]), `advantage game won at AD (R139 ${JSON.stringify(R(m, "R139").score_before)})`);
-  check(eq(R(m, "R140").score_before.games, [2, 1]) || eq(R(m, "R140").score_before.games, [1, 1]), "phantom point before R140 replayed after the correction");
+  // advantage set (3): R193 at AD-40 to A; fuse gave B the point (deuce). A wins the game at once.
+  check(eq(R(real, "R193").score_before.points, ["AD", "40"]) && R(real, "R193").winner_team === "B", "fixture: R193 at AD-40, B won it");
+  const m = withLayer(real, { rallies: { R193: { winner_team: "A" } } });
+  check(eq(R(m, "R194").score_before.games, [4, 5]) && eq(R(m, "R194").score_before.points, ["0", "0"]), `advantage game won at AD (R194 ${JSON.stringify(R(m, "R194").score_before)})`);
+  // and the point at AD going the other way is deuce, not a game (advantage, unlike golden point)
+  const d = withLayer(real, { rallies: { R168: { winner_team: "B" } } });
+  check(eq(R(real, "R168").score_before.points, ["AD", "40"]) && eq(R(d, "R169").score_before.games, [2, 4])
+    && R(d, "R168").prov.score_before.confidence <= S.RECONCILED_CONFIDENCE && R(d, "R169").prov.score_before.source === "fused",
+    "AD-40 lost is deuce: the game is unfinished at the boundary and reconciled");
 }
 {
   // not a point / let, deleted and added rallies
@@ -146,8 +177,9 @@ const R = (m, id) => m.rallies.find((r) => r.id === id);
   check(eq(R(del, "R003").score_before.points, ["0", "0"]) && del.rallies.length === real.rallies.length - 1, "a deleted rally's point is gone");
   const add = withLayer(real, { rallies: { R900: { start_t: R(real, "R002").end_t + 0.5, end_t: R(real, "R002").end_t + 1, winner_team: "B", end_reason: "winner" } } });
   check(eq(R(add, "R900").score_before.points, ["15", "0"]) && eq(R(add, "R003").score_before.points, ["15", "15"]), "an added rally joins its game");
+  check(R(real, "R134").ext.score.map_not_a_point && eq(R(real, "R135").score_before.points, ["30", "0"]), "fixture: R134 is a non-point at 30-0");
   const nap = withLayer(real, { rallies: { R134: { winner_team: "B" } } });
-  check(eq(R(nap, "R135").score_before.points, ["40", "30"]), "a manual winner on a suspected non-point counts it");
+  check(eq(R(nap, "R135").score_before.points, ["30", "15"]), "a manual winner on a non-point counts it");
 }
 
 // --- Python / JS parity
@@ -158,7 +190,7 @@ console.log("parity: python vs js");
     { name: "real, game flip", match: REAL, layers: [{ rallies: { R008: { winner_team: "A" } } }] },
     { name: "real, reconciled", match: REAL, layers: [{ rallies: { R012: { winner_team: "B" } } }] },
     { name: "real, confirm map-differing winner", match: REAL, layers: [{ rallies: { R051: { winner_team: "A" } } }] },
-    { name: "real, phantoms and not-a-point", match: REAL, layers: [{ rallies: { R126: { winner_team: "A" }, R134: { winner_team: "A" }, R139: { winner_team: "B" } } }] },
+    { name: "real, set 3 non-points and flips", match: REAL, layers: [{ rallies: { R126: { winner_team: "A" }, R134: { winner_team: "A" }, R139: { winner_team: "B" } } }] },
     { name: "real, delete and add", match: REAL, layers: [{ rallies: { R002: null, R900: { start_t: 600, end_t: 601, winner_team: "A" } } }] },
     { name: "synthetic, deuce flip", match: "synthetic", layers: [{ rallies: { R014: { winner_team: "B" } } }] },
     { name: "synthetic, revert to null", match: "synthetic", layers: [{ rallies: { R001: { winner_team: "A" } } }, { rallies: { R001: { winner_team: null } } }] },
