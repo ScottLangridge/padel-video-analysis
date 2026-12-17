@@ -13,13 +13,16 @@ import os
 import cv2
 import numpy as np
 
-from tools.ball import ROOT
+from tools.pipeline_path import add_pipeline_to_path
 
-import match_cli
-from ball_cache import BallCache, find_video, load_calibration
-from ball_camera import Camera
-from ball_detect import SOURCE_FPS_DEFAULT, iter_frames
-from ball_export import _event_conf, flight_events, rally_samples
+add_pipeline_to_path()   # before the first pipeline import
+from artefacts import ROOT  # noqa: E402
+
+import match_cli  # noqa: E402
+from ball_cache import BallCache, find_video, load_calibration  # noqa: E402
+from ball_camera import Camera  # noqa: E402
+from ball_detect import SOURCE_FPS_DEFAULT, iter_frames  # noqa: E402
+from ball_export import _event_conf, flight_events, rally_samples  # noqa: E402
 
 
 def window_frames(video: str, t0: float, t1: float, labels) -> dict:

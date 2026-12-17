@@ -5,7 +5,10 @@ from __future__ import annotations
 import json
 import subprocess
 
-from tools.ball import ROOT
+from tools.pipeline_path import add_pipeline_to_path
+
+add_pipeline_to_path()   # before the first pipeline import
+from artefacts import ROOT  # noqa: E402
 
 
 def viewer_markers(match_dir, times, tracks=None) -> list[dict]:

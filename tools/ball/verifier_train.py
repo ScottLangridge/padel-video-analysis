@@ -22,17 +22,20 @@ import time
 
 import numpy as np
 
-from tools.ball import ROOT
+from tools.pipeline_path import add_pipeline_to_path
 
-import ball_flight as bf
-import ball_config
-import match_cli
-from ball_cache import BallCache, find_video, load_calibration, load_person_boxes
-from ball_camera import Camera
-from ball_detect import SOURCE_FPS_DEFAULT, Cands, iter_frames, quality_prior
-from ball_verify import (HALF, MODEL_PATH, NCH, _torch, cand_features, frame_crops, load_scores, make_net,
-                         predict)
-from tools.ball.check import crop_sheet
+add_pipeline_to_path()   # before the first pipeline import
+from artefacts import ROOT  # noqa: E402
+
+import ball_flight as bf  # noqa: E402
+import ball_config  # noqa: E402
+import match_cli  # noqa: E402
+from ball_cache import BallCache, find_video, load_calibration, load_person_boxes  # noqa: E402
+from ball_camera import Camera  # noqa: E402
+from ball_detect import SOURCE_FPS_DEFAULT, Cands, iter_frames, quality_prior  # noqa: E402
+from ball_verify import (HALF, MODEL_PATH, NCH, _torch, cand_features, frame_crops, load_scores, make_net,  # noqa: E402
+                         predict)  # noqa: E402
+from tools.ball.check import crop_sheet  # noqa: E402
 
 
 # ---------------------------------------------------------------------------

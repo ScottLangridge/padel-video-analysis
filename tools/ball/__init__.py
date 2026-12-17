@@ -6,13 +6,5 @@
   .venv/bin/python -m tools.ball.labels sample|sheets|refine|zoom|merge|strips
   .venv/bin/python -m tools.ball.diag --labels data/<m>/labels/<file>.json
 
-Importing this package puts pipeline/ on sys.path: the pipeline modules import each other by bare
-name (`import config`).
+Each tool puts pipeline/ on sys.path itself (tools/pipeline_path.py) before its pipeline imports.
 """
-import sys
-from pathlib import Path
-
-ROOT = Path(__file__).resolve().parents[2]
-_PIPELINE = str(ROOT / "pipeline")
-if _PIPELINE not in sys.path:
-    sys.path.insert(0, _PIPELINE)

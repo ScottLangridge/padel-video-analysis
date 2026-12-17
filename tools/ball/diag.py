@@ -39,14 +39,17 @@ from pathlib import Path
 
 import numpy as np
 
-from tools.ball import ROOT
-from tools.ball.markers import viewer_markers
+from tools.pipeline_path import add_pipeline_to_path
 
-import config
-from ball_cache import BallCache, load_calibration, window_tag
-from ball_camera import Camera
-from ball_detect import Cands
-from ball_image import VERIFIER_CUT
+add_pipeline_to_path()   # before the first pipeline import
+from artefacts import ROOT  # noqa: E402
+from tools.ball.markers import viewer_markers  # noqa: E402
+
+import config  # noqa: E402
+from ball_cache import BallCache, load_calibration, window_tag  # noqa: E402
+from ball_camera import Camera  # noqa: E402
+from ball_detect import Cands  # noqa: E402
+from ball_image import VERIFIER_CUT  # noqa: E402
 
 PROXY_FPS = 25.0
 SPEED_BINS = (0, 10, 30, 60, math.inf)   # source px per proxy frame (40 ms)

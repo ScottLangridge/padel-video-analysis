@@ -27,16 +27,19 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-from tools.ball import ROOT
-from tools.ball.markers import viewer_markers
+from tools.pipeline_path import add_pipeline_to_path
 
-import ball_config
-from ball_config import BURNED_IN_MASKS
-import config
-import artefacts
-import match_cli
-import jsonio
-from ball_camera import apply_masks
+add_pipeline_to_path()   # before the first pipeline import
+from artefacts import ROOT  # noqa: E402
+from tools.ball.markers import viewer_markers  # noqa: E402
+
+import ball_config  # noqa: E402
+from ball_config import BURNED_IN_MASKS  # noqa: E402
+import config  # noqa: E402
+import artefacts  # noqa: E402
+import match_cli  # noqa: E402
+import jsonio  # noqa: E402
+from ball_camera import apply_masks  # noqa: E402
 
 SEED = 20261217
 CROP = 32           # half window of the proposal crops, proxy px (64 x 64: shows the body or racket)
