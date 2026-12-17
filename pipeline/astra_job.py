@@ -199,7 +199,7 @@ class AstraJob:
                     raise
                 fails += 1
                 self.log(self.report_failed(it, e, fails))
-                if fails >= self.max_fails:
+                if self.max_fails is not None and fails >= self.max_fails:
                     self.log(self.report_stop_failed(fails))
                     return 4
                 continue
