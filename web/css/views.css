@@ -344,4 +344,5 @@ tr.pv-play { text-decoration: none; }
 .pv-explorer-kv span:last-child { text-align: right; }
 .pv-explorer-list { max-height: 420px; overflow-y: auto; }
 .pv-explorer-more { padding: 8px 10px; }
+.pv-explorer-breakdown { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; align-items: start; }
 .pv-table tr.pv-row-hl td { background: var(--pv-surface-2); color: var(--pv-text); }

@@ -19,6 +19,7 @@ import { Player } from "./viewer/player.js";
 import { Viewer } from "./viewer/viewer.js";
 import { bindKeys } from "./viewer/keyboard.js";
 import { parseUrlState, buildUrl } from "./ui/urlstate.js";
+import { createTabs } from "./ui/tabs.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("app");
@@ -34,11 +35,11 @@ async function listMatches() {
 async function loadViews() {
   try {
     const mod = await import("./views/registry.js");
-    return (mod.views ?? mod.default ?? []).filter((v) => v && v.id && v.mount);
+    return { list: (mod.views ?? mod.default ?? []).filter((v) => v && v.id && v.mount), aliases: mod.viewAliases ?? {}, groupStarts: mod.tabGroupStarts ?? [] };
   } catch (err) {
     // Missing registry is normal early on; a broken one is worth a console line.
     if (!/Failed to fetch|Importing a module script failed|404/.test(String(err))) console.warn("views/registry.js:", err);
-    return [];
+    return { list: [], aliases: {}, groupStarts: [] };
   }
 }
 
@@ -111,12 +112,14 @@ async function main() {
   // --- views ------------------------------------------------------------------------
   const app = { showView };
   const ctx = { match, player: player.facade(app), config, state };
-  const views = [{ id: "viewer", title: "Viewer", builtin: true }, ...(await viewsP)];
+  const { list: viewList, aliases: viewAliases, groupStarts } = await viewsP;
+  const views = [{ id: "viewer", title: "Viewer", builtin: true }, ...viewList];
   const panes = new Map([["viewer", viewerPane]]);
   let active = null;
+  let tabs = null;
 
   function showView(vid) {
-    const v = views.find((x) => x.id === vid) ?? views[0];
+    const v = views.find((x) => x.id === (viewAliases[vid] ?? vid)) ?? views[0];
     if (active?.id === v.id) return;
     if (active && !active.builtin) {
       try { active.unmount?.(); } catch (err) { console.error(err); }
@@ -135,16 +138,14 @@ async function main() {
     }
     viewer.setHidden(!v.builtin);
     active = v;
-    for (const b of tabsEl.children) b.setAttribute("aria-selected", String(b.dataset.id === v.id));
+    tabs?.select(v.id);
     state.set("view", v.id);
     const u = new URL(location.href);
     if (v.id === "viewer") u.searchParams.delete("view"); else u.searchParams.set("view", v.id);
     history.replaceState(null, "", u);
   }
 
-  tabsEl.append(...views.map((v) => h("button.tab", {
-    role: "tab", dataset: { id: v.id }, "aria-controls": `pane-${v.id}`, on: { click: () => showView(v.id) },
-  }, v.title)));
+  tabs = createTabs(tabsEl, views, { onSelect: showView, groupStarts: new Set(groupStarts) });
   if (views.length < 2) { tabsEl.classList.add("single"); document.body.classList.add("one-view"); }
   showView(params.get("view") ?? "viewer");
 

@@ -164,6 +164,7 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
 | `web/js/views/pipeline.js` | Pipeline tab: stage states, coverage, Astra usage, calibration, fuse report counts (`/api/status`) |
 | `web/css/app.css` | all shell + viewer styles; design tokens at the top (`--team-a`, `--ball`, ...) |
 | `web/js/app.js` | boot: match list, load, header (match picker, tabs, scoreboard), view registry, ctx |
+| `web/js/ui/tabs.js` | tab bar: groups, overflow into a "More" menu |
 | `web/js/model.js`, `config.js` | data model loader and central config (owned by the data model, see SCHEMA.md) |
 | `web/js/viewer/clock.js` | `MediaClock`: video or simulated time; play/pause/seek/rate/step |
 | `web/js/viewer/player.js` | `Player`: rAF loop, playlist enforcement, rally navigation, `facade()` for views |
@@ -220,17 +221,19 @@ drawn on a canvas with a hand-rolled perspective camera (`camera3d.js`; no 3D li
 * **Keys** (only while the tab is open; the Viewer's shortcuts are off then): Space / K play-pause,
   N / P next / previous rally, ← / → ±2 s, , / . ±1 frame (pauses), ↑ / ↓ speed, S slow motion, 1–4 presets.
 
-**Shot Explorer** (`?view=explorer`) filters the shots and draws every matching ball flight on a
-top-down court.
+**Shot Explorer** (`?view=explorer`; the retired `?view=shots` opens it too) filters the shots and
+draws every matching ball flight on a top-down court. It replaced the Shots (placement) tab.
 
 * **Filters** (chips, multi-select): hitter, phase (serve = every serve attempt; return = the
   first shot after the deciding serve; rally = the rest), zone of contact (the depth zone of the
-  hitter's position at the hit, `ZONES`; "No position" when the hit has none), shot type, outcome group (as the Shots view: in play,
+  hitter's position at the hit, `ZONES`; "No position" when the hit has none), shot type, outcome group (in play,
   winner, out / fault, net, unknown).
 * **Flights**: the ball samples of the shot's own flight (the tracker's `flight` that starts
   nearest the stored hit time and goes on at least 0.2 s past it, so never the incoming ball;
   without a flight column, hit to next hit), up to the first bounce
-  ("After the bounce" adds the rest, faint). Coloured by hitter, or by height (0–5 m ramp). Seen
+  ("After the bounce" adds the rest, faint). Colour (chips): by hitter, by height (0–5 m ramp), or
+  by outcome: the flight in the outcome colour and the landing point (the first bounce, or for a
+  direct out the first glass / fence contact) with the outcome's shape and colour. Seen
   segments are solid, physics-filled ones paler. A shot without a flight is a dashed straight
   line from the contact to the bounce. Bounce points: green in, red out, grey unknown. "Hitter at
   near end" rotates far-end shots by 180° so every shot travels up the court.
@@ -244,6 +247,10 @@ top-down court.
   opponents' half that are not called out; over the net = average height where the flight crosses y = 0 before its first
   bounce and its clearance over the tape (0.88–0.92 m), with how many crossings lie between two
   seen samples.
+* **Breakdown** (under the court, for the filtered shots; `shotdata.js breakdown`, the numbers of
+  the `placement` analysis): outcome counts and shares, depth (`ZONES`) and lane (left / middle /
+  right thirds, hitter's view) of the rally shots (not serves) that bounced in the opponents' half
+  and were not called out, and depth per hitter. Every count plays its shots.
 * Cost on the real match (1323 shots): building the records takes ~0.2 s once per match (cached).
 
 ## Adding a view
@@ -256,7 +263,17 @@ export const views = [{ id: "serves", title: "Serves", mount(el, ctx) { ... }, u
 
 The shell adds a tab per entry, creates a pane for it, and calls `mount(el, ctx)` when the tab
 opens and `unmount()` when it closes (the pane is emptied afterwards). The registry import is
-dynamic and wrapped in a catch, so the app works without it. `ctx`:
+dynamic and wrapped in a catch, so the app works without it.
+
+**Tab order and groups.** The registry's order is the tab order: Viewer (built in) | Insights,
+Stats, Player card | Rally replay, Shot explorer, Serves, Heatmaps | Rallies, Momentum,
+Highlights | Pipeline. `tabGroupStarts` marks the first tab of each group (a thin divider), and
+`viewAliases` maps retired ids to their replacement (`shots` -> `explorer`), so old `?view=`
+links still open. `ui/tabs.js` fits the row: when it is too narrow (all twelve tabs fit at
+1280 px; below about 1150 px they do not) the last tabs move into a "More ▾" menu, whose button
+shows the active tab's title when that tab is in the menu.
+
+`ctx`:
 
 | Key | What |
 |---|---|

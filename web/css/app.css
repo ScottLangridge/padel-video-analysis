@@ -75,7 +75,7 @@ body.one-view { --head-h: 54px; }
 .match-picker option { background: var(--panel); }
 .badge { font-size: 12px; padding: 1px 8px; border-radius: 99px; color: var(--ball); border: 1px solid rgba(228, 242, 92, .35); white-space: nowrap; }
 
-.tabs { order: 10; flex: 1 0 100%; display: flex; gap: 2px; height: 36px; margin: 4px 0 0 -14px; overflow-x: auto; scrollbar-width: none; }
+.tabs { order: 10; flex: 1 0 100%; display: flex; gap: 2px; height: 36px; margin: 4px 0 0 -14px; overflow: hidden; }
 .tabs.single { display: none; }
 .tab {
   border: 0; background: none; padding: 0 14px; color: var(--muted); font-weight: 500;
@@ -83,6 +83,14 @@ body.one-view { --head-h: 54px; }
 }
 .tab:hover { color: var(--text); }
 .tab[aria-selected="true"] { color: var(--text); border-bottom-color: var(--text); }
+.tab.group-start { margin-left: 10px; position: relative; }
+.tab.group-start::before { content: ""; position: absolute; left: -6px; top: 11px; bottom: 11px; border-left: 1px solid var(--line); }
+.tab-more { margin-left: auto; }
+.tab-menu { position: fixed; z-index: 60; min-width: 170px; padding: 4px; display: flex; flex-direction: column;
+  background: var(--panel); border: 1px solid var(--line); border-radius: 8px; box-shadow: 0 8px 24px rgba(0,0,0,.45); }
+.tab-menu-item { border: 0; background: none; color: var(--muted); text-align: left; padding: 7px 12px; border-radius: 5px; font: inherit; white-space: nowrap; }
+.tab-menu-item:hover, .tab-menu-item:focus-visible { background: rgba(255,255,255,.06); color: var(--text); }
+.tab-menu-item[aria-current="page"] { color: var(--text); font-weight: 600; }
 
 /* scoreboard: a small broadcast-style score bug. Muted with a "?" when the score is a guess. */
 .scoreboard { margin-left: auto; flex: none; display: flex; align-items: center; gap: 10px; }

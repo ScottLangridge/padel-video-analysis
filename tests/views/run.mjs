@@ -10,7 +10,8 @@ import { ballSamples, ballRuns, confidencePieces, netCrossing, shotFlight, isCon
 import { makeCamera, viewFromCalibration } from "../../web/js/views/camera3d.js";
 import { rallyScene, drawScene, sceneBall, shotAt } from "../../web/js/views/replayscene.js";
 import { PRESETS, presetView } from "../../web/js/views/replay.js";
-import { shotRecords, filterRecords, summarise, phaseOf, mirrored, netTape } from "../../web/js/views/shotdata.js";
+import { shotRecords, filterRecords, summarise, phaseOf, mirrored, netTape, breakdown } from "../../web/js/views/shotdata.js";
+import { run as runAnalysis } from "../../web/js/analyses/index.js";
 import { heightColour } from "../../web/js/views/explorer.js";
 import { rodrigues } from "../../web/js/geometry.js";
 
@@ -18,6 +19,7 @@ const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..")
 let fails = 0, n = 0;
 const check = (c, msg) => { n++; if (!c) { fails++; console.error(`  FAIL ${msg}`); } };
 const fin = Number.isFinite;
+const ZONE_IDS = ["net", "mid", "back"];
 
 function load(id) {
   const dir = path.join(root, "data", id);
@@ -222,6 +224,19 @@ if (realRaw) {
   check(ok, "ballWindow: rally window plus post-roll, nothing between rallies");
   check(agree, "replay ball never shown outside the ball window");
   check(ballWindow(syn, NaN) === null && ballWindow({ index: {} }, 1) === null, "ballWindow: no rallies / bad t");
+}
+
+// The Shot explorer's Breakdown (it replaced the Shots tab) agrees with the placement analysis.
+for (const [label, m] of [["synthetic", syn], ...(realRaw ? [["real", buildModel(realRaw)]] : [])]) {
+  const P = runAnalysis(m, "placement"), B = breakdown(shotRecords(m));
+  const rally = P.bounces.filter((b) => b.landing === "bounce" && b.type !== "serve" && b.norm && b.norm[1] > 0 && b.in !== false);
+  const same = (xs, key) => xs.every((x) => x.recs.length === rally.filter((b) => b[key] === x.id).length);
+  check(B.rally.length === rally.length && same(B.depth, "zone") && same(B.lanes, "lane"),
+    `${label}: explorer breakdown = placement (${B.rally.length} vs ${rally.length} rally shots)`);
+  check(shotRecords(m).filter((r) => r.landing).length === P.bounces.length, `${label}: a landing for every placement point`);
+  const pids = Object.keys(P.players);
+  check(B.hitters.every((x) => !pids.includes(x.player) || ZONE_IDS.every((z) => Math.abs((x.depth[z].f ?? 0) - (P.players[x.player].zones[z]?.v ?? 0)) < 1e-9)),
+    `${label}: per-hitter depth = placement`);
 }
 
 console.log(`views: ${n - fails} passed, ${fails} failed`);

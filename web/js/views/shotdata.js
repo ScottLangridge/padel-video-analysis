@@ -14,6 +14,10 @@ export const PHASES = [
 ];
 export { OUTCOMES, ZONES };
 
+/** Lanes of the landing point across the court, from the hitter's view (three equal lanes). */
+export const LANES = [{ id: "left", label: "Left" }, { id: "middle", label: "Middle" }, { id: "right", label: "Right" }];
+const LANE_EDGE = COURT.halfWidth / 3;
+
 const fin = Number.isFinite;
 const okPt = (p) => Array.isArray(p) && fin(p[0]) && fin(p[1]);
 const cache = new WeakMap();
@@ -33,7 +37,10 @@ export function phaseOf(shot, rally) {
  *   path: [{t, x, y, z, conf}] the flight (mirrored with the hitter at the near end when
  *   `norm` points are asked for, see pathOf), iBounce, bounce: {court, in, t} | null,
  *   depth (m from the net, a bounce not called out in the opponents' half), netZ / netClear / netConfident
- *   (height where the flight crossed the net, its clearance over the tape, seen or not), tracked (has a ball flight), clip: {t0, t1, rally_id} }
+ *   (height where the flight crossed the net, its clearance over the tape, seen or not), tracked (has a ball flight),
+ *   landing: {court, kind} where the ball first landed: the bounce, else (a direct out) the first
+ *   wall / out / net contact, or null; landZone (depth zone of a rally shot that landed in the
+ *   opponents' half, else null), lane (of that landing, hitter's view), clip: {t0, t1, rally_id} }
  */
 export function shotRecords(match) {
   if (cache.has(match)) return cache.get(match);
@@ -58,13 +65,19 @@ export function shotRecords(match) {
       // the next hit).
       const firstContact = (s.events ?? []).find((e) => e !== s.hit && fin(e.t) && e.t > s.t && ["bounce", "wall", "net", "out"].includes(e.type) && !e.pre_serve);
       const tLand = bounce?.t ?? firstContact?.t ?? next?.t ?? s.t + 2;
+      const landing = bounce ? { court: bounce.court, kind: "bounce" }
+        : firstContact && firstContact.type !== "bounce" && okPt(firstContact.court) ? { court: firstContact.court, kind: firstContact.type } : null;
+      const depth = opp ? Math.abs(bounce.court[1]) : null;
+      const rallyIn = depth != null && s.type !== "serve";
+      const landX = rallyIn ? (side === "far" ? -bounce.court[0] : bounce.court[0]) : null;
       out.push({
         id: s.id, shot: s, rally: r, player: s.player ?? null, team: s.team ?? null,
         type: s.type ?? "unknown", outcome: s.outcome ?? "unknown", group: outcomeGroup(s.outcome ?? "unknown"),
         phase: phaseOf(s, r), zone: okPt(s.contact_court) ? zoneOf(s.contact_court) : NO_ZONE, side, t: s.t,
         contact: okPt(s.contact_court) ? s.contact_court : null,
         path, iBounce, bounce, tracked: path.length > 1,
-        depth: opp ? Math.abs(bounce.court[1]) : null,
+        depth, landing, landZone: rallyIn ? zoneOf(bounce.court) : null,
+        lane: rallyIn ? (landX < -LANE_EDGE ? "left" : landX > LANE_EDGE ? "right" : "middle") : null,
         netZ: nc && fin(nc.z) ? nc.z : null, netConfident: nc ? isConfident(nc) : false,
         netClear: nc && fin(nc.z) && fin(nc.x) ? nc.z - netTape(nc.x) : null,
         clip: { t0: Math.max(0, s.t - 1), t1: Math.max(s.t + 0.5, tLand + 1), rally_id: r.id,
@@ -112,5 +125,29 @@ export function summarise(recs) {
     avgDepth: mean(depths), nDepth: depths.length,
     avgNetZ: mean(nets.map((r) => r.netZ)), avgNetClear: mean(nets.map((r) => r.netClear).filter(fin)), nNetZ: nets.length, nNetConfident: nets.filter((r) => r.netConfident).length,
     tracked: recs.filter((r) => r.tracked).length,
+  };
+}
+
+/**
+ * The placement breakdown of a set (what the old Shots tab showed), each bucket with its records
+ * so a view can play them:
+ *   outcomes: [{...OUTCOMES[i], recs}]
+ *   rally: the rally shots (not serves) that bounced in the opponents' half, not called out;
+ *   depth: [{id, label, recs, f}] by ZONES of that bounce; lanes: [{id, label, recs, f}];
+ *   hitters: [{player, n, depth: {zoneId: {recs, f}}}] (sorted by player id).
+ */
+export function breakdown(recs) {
+  const rally = recs.filter((r) => r.landZone != null);
+  const share = (m, of) => ({ recs: m, f: of.length ? m.length / of.length : null });
+  const players = [...new Set(recs.map((r) => r.player).filter(Boolean))].sort();
+  return {
+    outcomes: OUTCOMES.map((o) => ({ ...o, recs: recs.filter((r) => r.group === o.id) })),
+    rally,
+    depth: ZONES.map((z) => ({ id: z.id, label: z.label, ...share(rally.filter((r) => r.landZone === z.id), rally) })),
+    lanes: LANES.map((l) => ({ ...l, ...share(rally.filter((r) => r.lane === l.id), rally) })),
+    hitters: players.map((p) => {
+      const mine = rally.filter((r) => r.player === p);
+      return { player: p, n: mine.length, depth: Object.fromEntries(ZONES.map((z) => [z.id, share(mine.filter((r) => r.landZone === z.id), mine)])) };
+    }),
   };
 }
