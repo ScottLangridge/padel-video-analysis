@@ -97,10 +97,12 @@ class Sandbox:
 
     def move(self, src, dst):
         s, d = self.key(src), self.key(dst)
-        self.ops.append(["move", norm(s), norm(d)])
-        if s in self.files:
+        if s in self.files:      # write + rename (an atomic write) is logged as a write of the target
             self.files[d] = self.files.pop(s)
+            self.ops.remove(["write", norm(s)])
+            self.ops.append(["write", norm(d)])
         else:
+            self.ops.append(["move", norm(s), norm(d)])
             self.redirect[d] = self.redirect.pop(s, s)
         self.deleted.add(s)
         self.deleted.discard(d)

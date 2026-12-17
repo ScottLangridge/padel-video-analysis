@@ -27,6 +27,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
 import astra_endings as E  # noqa: E402
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "v1"
@@ -91,8 +92,8 @@ def plan(m: Match) -> list[dict]:
         out.append({"id": bid, "kind": kind, "fps": fps, "dur_s": round(t, 3),
                     "frames": int(round(t * fps)), "endings": endings})
     m.work.mkdir(parents=True, exist_ok=True)
-    (m.work / "plan.json").write_text(json.dumps({"made": dt.datetime.now().isoformat(timespec="seconds"),
-                                                  "batches": out}, indent=1))
+    jsonio.write_json(m.work / "plan.json", {"made": dt.datetime.now().isoformat(timespec="seconds"),
+                                            "batches": out})
     return out
 
 
@@ -171,7 +172,7 @@ def merge(m: Match, batches: list[dict]) -> dict:
     path = m.data / "adjudication.json"
     prev = json.loads(path.read_text()) if path.exists() else {}
     doc = {**prev, **doc}            # later rounds (round2, ...) are kept
-    path.write_text(json.dumps(doc, indent=1))
+    jsonio.write_json(path, doc)
     return doc
 
 
@@ -214,7 +215,7 @@ def round2_targets(m: Match) -> list[dict]:
             "confidence_before": m.fused[k].get("confidence"), "start_t": m.fused[k]["start_t"],
             "end_t": m.fused[k]["end_t"]} for k in ids if k in why and k not in done]
     m.work.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(out, indent=1))
+    jsonio.write_json(p, out)
     return out
 
 
@@ -243,7 +244,7 @@ def plan_round2(m: Match) -> list[dict]:
             t += e["frames"] / R2_FPS
         out.append({"id": f"k{i + 1:02d}", "kind": "round2", "fps": R2_FPS, "dur_s": round(t, 3),
                     "frames": int(round(t * R2_FPS)), "endings": b})
-    (m.work / "plan_round2.json").write_text(json.dumps(out, indent=1))
+    jsonio.write_json(m.work / "plan_round2.json", out)
     return out
 
 
@@ -323,7 +324,7 @@ def merge_round2(m: Match, batches: list[dict]) -> dict:
                                      "flipped": "winner_team differs from match.json's winner when asked (winner_before)",
                                      "t_end": "match seconds"},
                      "summary": summary, "calls": calls, "rallies": rallies}
-    path.write_text(json.dumps(doc, indent=1))
+    jsonio.write_json(path, doc)
     return doc["round2"]
 
 

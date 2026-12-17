@@ -43,6 +43,7 @@ import pandas as pd
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
@@ -211,7 +212,7 @@ def plan(m: Match) -> list[dict]:
            "prompt_version": CURRENT,
            "prompts": {v: dict(zip(("template", "schema", "players"), f)) for v, f in PROMPTS.items()},
            "total_s": round(sum(c["dur_s"] for c in chunks), 1), "chunks": chunks}
-    (m.data / "chunks.json").write_text(json.dumps(doc, indent=1))
+    jsonio.write_json(m.data / "chunks.json", doc)
     return chunks
 
 

@@ -55,6 +55,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 import model as M  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -187,7 +188,7 @@ def plan(m: Match) -> dict:
     doc = {"match": m.id, "made": dt.datetime.now().isoformat(timespec="seconds"),
            "method": method(), "source": str(m.source.relative_to(ROOT)), "batches": out}
     m.work.mkdir(parents=True, exist_ok=True)
-    (m.work / "plan.json").write_text(json.dumps(doc, indent=1))
+    jsonio.write_json(m.work / "plan.json", doc)
     return doc
 
 
@@ -251,7 +252,7 @@ def plan_redo(m: Match, rids: list[str]) -> dict:
                                "endings": b, "redo": True, "version": REDO_VERSION,
                                "method": (f"redo: {REDO_WIN_S:g} s ending {REDO_OVERLAP_S:g} s into the first window, or "
                                           f"from {REDO_PRE_S:g} s before a ball-track point-ending flight (redo_window)")})
-    (m.work / "plan.json").write_text(json.dumps(doc, indent=1))
+    jsonio.write_json(m.work / "plan.json", doc)
     return doc
 
 
@@ -560,7 +561,7 @@ def merge(m: Match) -> dict:
                "raw_ref": "cache key: work/<m>/astra/cache/<raw_ref>/ (answer.json, events.jsonl)",
                "old": "the full-match pass (annotations.json) for comparison"},
            "summary": summary, "batches": batches, "rallies": dict(sorted(rallies.items()))}
-    (m.data / "endings.json").write_text(json.dumps(out, indent=1))
+    jsonio.write_json(m.data / "endings.json", out)
     return out
 
 

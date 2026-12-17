@@ -30,6 +30,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 import model  # noqa: E402
 
 ROOT = C.ROOT
@@ -92,7 +93,7 @@ def cmd_sample(a):
     out.mkdir(parents=True, exist_ok=True)
     doc = {"seed": a.seed, "n": a.n, "random": rand, "flagged": flagged,
            "overlap": sorted({h["key"] for h in rand} & {h["key"] for h in flagged})}
-    (out / "sample.json").write_text(json.dumps(doc, indent=1))
+    jsonio.write_json(out / "sample.json", doc)
     print(f"{len(rand)} random, {len(flagged)} flagged, overlap {len(doc['overlap'])} -> {out / 'sample.json'}")
 
 
@@ -274,7 +275,7 @@ def cmd_collect(a):
                   "post_endings = hits after the endings pass's last hit, chosen to test that rule (not random). "
                   "Labelled by eye in independent passes over shuffled sheets, blind to the set."),
         "labelled_at": "2026-12-17", "labels": sorted(by_key.values(), key=lambda l: (l["set"], l["key"]))})
-    path.write_text(json.dumps(doc, indent=1) + "\n")
+    jsonio.write_json(path, doc, newline=True)
     print(f"{len(doc['labels'])} labels -> {path}")
 
 

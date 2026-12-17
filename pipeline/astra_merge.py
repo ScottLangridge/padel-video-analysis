@@ -37,6 +37,7 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra_annotate as annotate  # noqa: E402
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 
 OVERVIEW_STEP = 12.5     # s between overview frames (fps 0.08): pad play segments by one step
 
@@ -114,7 +115,7 @@ def merge_overview(m: annotate.Match, write: bool = True) -> dict:
         "notes": notes,
     }
     if write:
-        (m.data / "overview.json").write_text(json.dumps(doc, indent=1))
+        jsonio.write_json(m.data / "overview.json", doc)
     return doc
 
 
@@ -705,7 +706,7 @@ def merge_annotations(m: annotate.Match, write: bool = True, previous: dict | No
         "chunk_notes": {c["id"]: c["answer"]["notes"] for c in chunks},
     }
     if write:
-        (m.data / "annotations.json").write_text(json.dumps(doc, indent=1))
+        jsonio.write_json(m.data / "annotations.json", doc)
     return doc
 
 

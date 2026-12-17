@@ -44,6 +44,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 
 LEDGER = ROOT / "meta/ASTRA_USAGE.md"
 MODEL = "gpt-6.3-astra"
@@ -301,7 +302,7 @@ def _attempts(cdir: Path) -> list:
 def _record_attempt(cdir: Path, status: str, usage: dict) -> None:
     att = _attempts(cdir) + [{"at": dt.datetime.now().isoformat(timespec="seconds"), "status": status,
                               "input_tokens": usage.get("input_tokens", 0)}]
-    (cdir / "attempts.json").write_text(json.dumps(att, indent=1))
+    jsonio.write_json(cdir / "attempts.json", att)
 
 
 def _cached(cdir: Path) -> dict | None:
@@ -424,8 +425,8 @@ def _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, f
         answer_txt = (tmpd / "answer.json").read_text() if (tmpd / "answer.json").exists() else ""
 
     cdir.mkdir(parents=True, exist_ok=True)
-    (cdir / "events.jsonl").write_text(_strip_media(out))
-    (cdir / "stderr.txt").write_text(err)
+    jsonio.write_text(cdir / "events.jsonl", _strip_media(out))
+    jsonio.write_text(cdir / "stderr.txt", err)
     usage = parse_usage(out)
     clip_desc = (f"{dur:g}s @ {start:g}s, view {view['start']:g}-{view['end']:g}s, "
                  f"res {res}, fps {fps:g}, {'+'.join(modalities)}")
@@ -441,7 +442,7 @@ def _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, f
         raise RuntimeError(f"codex exec failed rc={rc}: {blob[-800:]}")
 
     # Paid for: cache it whatever it is. Raw text first, so a parse error loses nothing.
-    (cdir / "answer.json").write_text(answer_txt)
+    jsonio.write_text(cdir / "answer.json", answer_txt)
     try:
         answer = json.loads(answer_txt)
     except json.JSONDecodeError:
@@ -454,10 +455,10 @@ def _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, f
               "view": view, "effort": effort, "usage": usage, "answer": answer,
               "answer_raw": answer_txt if answer is None else None, "meta": meta,
               "created": dt.datetime.now().isoformat(timespec="seconds"), "cached": False}
-    (cdir / "result.json").write_text(json.dumps(result, indent=1))
+    jsonio.write_json(cdir / "result.json", result)
     _record_attempt(cdir, status, usage)
     if tag:
-        (base / f"{tag}.json").write_text(json.dumps(result, indent=1))
+        jsonio.write_json(base / f"{tag}.json", result)
     verdict = "ok (verdict: see ASTRA.md)" if status == "ok" else (
         f"{status.upper()}: {delivery['frames']}/{delivery['expected_frames']} frames, "
         f"{delivery['pages']} pages, final page {delivery['last_page_final']} (cached, not re-asked)")
