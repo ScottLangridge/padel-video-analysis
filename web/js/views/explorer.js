@@ -10,7 +10,7 @@
 
 import { hAttr, clear, onActivateKey } from "./kit/dom.js";
 import { fmtTime, fmtNum } from "./kit/format.js";
-import { playerName, playerColour, playerTag } from "./kit/labels.js";
+import { playerLabel, playerColour, playerTag } from "./kit/labels.js";
 import { play, playable } from "./kit/play.js";
 import { chips, section, empty, tile, legend } from "./kit/controls.js";
 import { markerSwatch } from "./kit/court.js";
@@ -78,7 +78,7 @@ export default function explorerView() {
       on: { change: (e) => { opt[key] = e.target.checked; renderAll(); } } }), label);
     root.append(
       hAttr("div.pv-toolbar",
-        chips("Hitter", pids.map((p) => ({ id: p, label: playerName(match, p), colour: playerColour(match, p) })), f.players, (v) => { f.players = v; rerender(); }, { multi: true }),
+        chips("Hitter", pids.map((p) => ({ id: p, label: playerLabel(match, p), colour: playerColour(match, p) })), f.players, (v) => { f.players = v; rerender(); }, { multi: true }),
         chips("Phase", PHASES, f.phases, (v) => { f.phases = v; rerender(); }, { multi: true }),
         chips("Contact", zoneOpts, f.zones, (v) => { f.zones = v; rerender(); }, { multi: true })),
       hAttr("div.pv-toolbar",
@@ -251,7 +251,7 @@ export default function explorerView() {
       const hitters = hAttr("table.pv-table.pv-compact",
         hAttr("thead", hAttr("tr", hAttr("th", { scope: "col" }, "Hitter (shots)"), ZONES.map((z) => hAttr("th.pv-num", { scope: "col" }, z.label)))),
         hAttr("tbody", B.hitters.map((x) => hAttr("tr", hAttr("th", { scope: "row" }, playerTag(match, x.player), hAttr("span.pv-muted", ` (${x.n})`)),
-          ZONES.map((z) => { const st = x.depth[z.id]; return playable(hAttr("td.pv-num", fmtNum(st.f, "pct")), ctx, st.recs.map((r) => r.clip), `${playerName(match, x.player)}: landed in ${z.label}`); })))));
+          ZONES.map((z) => { const st = x.depth[z.id]; return playable(hAttr("td.pv-num", fmtNum(st.f, "pct")), ctx, st.recs.map((r) => r.clip), `${playerLabel(match, x.player)}: landed in ${z.label}`); })))));
       clear(breakdownEl).append(
         hAttr("div.pv-card", hAttr("div.pv-card-title", "Outcome"), outcomeRows),
         hAttr("div.pv-card", dist("Depth of rally shots in the opponents' half", B.depth),
@@ -266,7 +266,7 @@ export default function explorerView() {
       if (!r) { detail.append(hAttr("div.pv-card-title", "Hover a flight"), hAttr("p.pv-note", "Hover a path on the court, or a row of the list, for the shot's details. Click to play it.")); return; }
       const row = (k, v) => hAttr("div.pv-explorer-kv", hAttr("span", k), hAttr("span", v));
       detail.append(
-        hAttr("div.pv-card-title", hAttr("i.pv-dot", { style: { background: playerColour(match, r.player) } }), ` ${playerName(match, r.player)}: ${r.type}`),
+        hAttr("div.pv-card-title", hAttr("i.pv-dot", { style: { background: playerColour(match, r.player) } }), ` ${playerLabel(match, r.player)}: ${r.type}`),
         row("Rally", `${r.rally.index ?? r.rally.id}, shot ${r.shot.index} at ${fmtTime(r.t)}`),
         row("Phase", PHASES.find((p) => p.id === r.phase)?.label ?? r.phase),
         row("Contact", ZONES.find((z) => z.id === r.zone)?.label ?? "no position"),
@@ -287,7 +287,7 @@ export default function explorerView() {
       for (const r of sorted) {
         const tr = hAttr("tr.pv-play", { tabIndex: 0, title: "Play this shot" },
           hAttr("td", String(r.rally.index ?? r.rally.id)), hAttr("td", fmtTime(r.t)),
-          hAttr("td", hAttr("span.pv-ptag", hAttr("i.pv-dot", { style: { background: playerColour(match, r.player) } }), playerName(match, r.player))),
+          hAttr("td", hAttr("span.pv-ptag", hAttr("i.pv-dot", { style: { background: playerColour(match, r.player) } }), playerLabel(match, r.player))),
           hAttr("td", r.type), hAttr("td", r.phase), hAttr("td", ZONES.find((z) => z.id === r.zone)?.label ?? "no position"),
           hAttr("td", OUTCOME_LABELS[r.outcome] ?? r.outcome),
           hAttr("td.pv-num", r.depth != null ? `${r.depth.toFixed(1)} m` : "n/a"),
@@ -311,7 +311,7 @@ export default function explorerView() {
       rowsById.get(r?.id)?.classList.add("pv-row-hl");
       drawOver(); renderDetail();
     }
-    const playRec = (r) => play(ctx, [r.clip], `${playerName(match, r.player)} ${r.type} (rally ${r.rally.index ?? r.rally.id})`);
+    const playRec = (r) => play(ctx, [r.clip], `${playerLabel(match, r.player)} ${r.type} (rally ${r.rally.index ?? r.rally.id})`);
 
     function renderAll() {
       if (hover && !shown.includes(hover)) hover = null;

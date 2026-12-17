@@ -1,7 +1,7 @@
 // Error rules: where errors come from (court zone), what kind they are (net / long) and
 // the winners-to-errors balance against the other players.
 import { ZONES } from "../../config.js";
-import { name, pct, frac, clipsConfidence, CLIP_BLEND, blendConfidence, bothBig, versus } from "../util.js";
+import { nameOrId, pct, frac, clipsConfidence, CLIP_BLEND, blendConfidence, bothBig, versus } from "../util.js";
 import { rate } from "../../analyses/common/stats.js";
 
 const ZONE_TEXT = (() => {
@@ -30,7 +30,7 @@ const errorZone = {
       if (a.k < cfg.minK || !(rest.n >= cfg.minN)) continue;
       out.push({
         polarity: "weakness", players: [pid],
-        headline: `${name(match, pid)} made a point-ending error on ${frac(a.k, a.n)} shots from ${ZONE_TEXT[zid] ?? zid}, vs ${pct(rest.k / rest.n)} from elsewhere.`,
+        headline: `${nameOrId(match, pid)} made a point-ending error on ${frac(a.k, a.n)} shots from ${ZONE_TEXT[zid] ?? zid}, vs ${pct(rest.k / rest.n)} from elsewhere.`,
         detail: `Contact position of the shot (the hitter's feet). Clips: those errors.`,
         magnitude: Math.min(1, (a.k / a.n - rest.k / rest.n) * 2.5), confidence: blendConfidence(CLIP_BLEND.zone, clipsConfidence(match, z.errors.clips)),
         ...versus(a, rest), clips: z.errors.clips,
@@ -54,7 +54,7 @@ const errorKind = {
         if (!bothBig(a, b, cfg.minN) || rate(a) <= rate(b)) continue;
         out.push({
           polarity: "weakness", players: [pid], key: `error-kind|${pid}|${kind}`,
-          headline: `${a.k} of ${name(match, pid)}'s ${a.n} errors (${pct(a.k / a.n)}) ${KIND_TEXT[kind]}, vs ${pct(b.k / b.n)} for the other players.`,
+          headline: `${a.k} of ${nameOrId(match, pid)}'s ${a.n} errors (${pct(a.k / a.n)}) ${KIND_TEXT[kind]}, vs ${pct(b.k / b.n)} for the other players.`,
           detail: kind === "net" ? "More height over the net: in padel the glass forgives a deep ball, the net never does." : "Less pace or more spin: let the ball die before the back glass.",
           magnitude: Math.min(1, (a.k / a.n - b.k / b.n) * 2), confidence: blendConfidence(CLIP_BLEND.errors, clipsConfidence(match, p.byKind[kind].clips)),
           ...versus(a, b), clips: p.byKind[kind].clips,
@@ -81,7 +81,7 @@ const balance = {
       const W = (b.k / others.length).toFixed(0), Er = ((b.n - b.k) / others.length).toFixed(0);
       out.push({
         polarity: good ? "strength" : "weakness", players: [pid],
-        headline: `${name(match, pid)} hit ${p.winners.v} winners for ${p.errors.v} errors; the other players averaged ${W} winners for ${Er} errors.`,
+        headline: `${nameOrId(match, pid)} hit ${p.winners.v} winners for ${p.errors.v} errors; the other players averaged ${W} winners for ${Er} errors.`,
         detail: good ? "They finish points without giving many away." : "Too many points given away for the ones won outright: build the point before going for it.",
         magnitude: Math.abs(a.k / a.n - b.k / b.n) * 1.5, confidence: blendConfidence(CLIP_BLEND.errors, clipsConfidence(match, [...p.winners.clips, ...p.errors.clips])),
         ...versus(a, b), clips: good ? p.winners.clips : p.errors.clips,

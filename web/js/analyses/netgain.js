@@ -5,7 +5,8 @@
 import { settings } from "./settings.js";
 import { zoneOf } from "../config.js";
 import { upperBound } from "../model.js";
-import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, hasTracks, decided, nextShot, typeConfidence } from "./util.js";
+import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, hasTracks, decided } from "./util.js";
+import { nextShot, typeConfidence } from "./common/shots.js";
 import { pairId } from "./lineups.js";
 import { positionAt, formationAt } from "./common/formation.js";
 import { rallyPair } from "./common/teams.js";

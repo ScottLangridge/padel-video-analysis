@@ -428,7 +428,7 @@ dialog.help dd { margin: 0; color: var(--muted); }
 .reset-local { margin-top: 8px; padding-left: 0; font-size: 12px; }
 .roster-lineups { margin: 6px 0 0; display: grid; gap: 2px; }
 
-/* A view while it computes on first open (app.js showView). */
+/* A view while it computes on first open (ui/viewhost.js show). */
 .view-loading { display: flex; align-items: center; gap: 10px; padding: 32px; color: var(--muted, #8a93a3); font-size: 14px; }
 .view-spinner { width: 16px; height: 16px; border-radius: 50%; border: 2px solid currentColor; border-right-color: transparent; animation: view-spin 0.8s linear infinite; }
 @keyframes view-spin { to { transform: rotate(360deg); } }

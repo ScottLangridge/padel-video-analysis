@@ -353,6 +353,7 @@ export function needsRescore(m, snap) {
 }
 
 const sameScore = (a, b) => JSON.stringify(a ?? null) === JSON.stringify(b ?? null);
+// Private copy of analyses/common/num.js isNum: the core modules never import the analyses.
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 /**

@@ -11,16 +11,17 @@
 
 import { hAttr, clear } from "./kit/dom.js";
 import { fmtTime } from "./kit/format.js";
-import { playerName } from "./kit/labels.js";
+import { playerLabel } from "./kit/labels.js";
 import { empty, chips } from "./kit/controls.js";
 import { listen } from "./kit/lifecycle.js";
 import { makeCamera, viewFromCalibration, clampPitch } from "./camera3d.js";
 import { rallyScene, drawScene, sceneBall, shotAt, COLOURS } from "./replayscene.js";
 import { CONFIDENT, isConfident } from "../ballpath.js";
+import { rallyShotCount } from "../model.js";
 import { rodrigues } from "../geometry.js";
 import { ignoreKey, keyName, runShortcut } from "../ui/keys.js";
 import { helpOpen } from "../ui/help.js";
-import { SPEEDS, stepSpeed, toggleSlowMo } from "../viewer/speed.js";
+import { SPEEDS, stepSpeed, toggleSlowMo } from "../ui/speed.js";
 import { createVideoInset } from "./videoinset.js";
 
 const DEG = Math.PI / 180;
@@ -58,7 +59,7 @@ export default function replayView() {
 
     // --- DOM ---------------------------------------------------------------------
     const rallySel = hAttr("select.pv-select", { "aria-label": "Rally" },
-      rallies.map((r) => hAttr("option", { value: r.id }, `Rally ${r.index ?? r.id} · ${fmtTime(r.start_t)} · ${r.rally_length ?? r.n_shots ?? 0} shots${r.winner_team ? ` · ${r.winner_team} won` : ""}`)));
+      rallies.map((r) => hAttr("option", { value: r.id }, `Rally ${r.index ?? r.id} · ${fmtTime(r.start_t)} · ${rallyShotCount(r)} shots${r.winner_team ? ` · ${r.winner_team} won` : ""}`)));
     const prevBtn = hAttr("button.pv-btn.pv-btn-icon", { type: "button", title: "Previous rally (P)", "aria-label": "Previous rally" }, "◀");
     const nextBtn = hAttr("button.pv-btn.pv-btn-icon", { type: "button", title: "Next rally (N)", "aria-label": "Next rally" }, "▶");
     const presetChips = () => chips("View", PRESETS.filter((p) => p.id !== "camera" || camView).map((p) => ({ id: p.id, label: p.label })), opts.preset,
@@ -215,7 +216,7 @@ export default function replayView() {
         hAttr("div", inside ? `${fmtTime(Math.max(0, t - r.start_t), true)} of ${fmtTime(r.end_t - r.start_t, true)}`
           : `Video at ${fmtTime(t)}, ${t < scene.t0 ? "before" : "after"} this rally`),
         cur ? hAttr("div.pv-replay-hud-shot", hAttr("i.pv-dot", { style: { background: match.index.players.get(cur.player)?.colour ?? "#999" } }),
-          `Shot ${cur.shot.index}: ${playerName(match, cur.player)}${cur.type && cur.type !== "unknown" ? `, ${cur.type}` : ""}`) : null,
+          `Shot ${cur.shot.index}: ${playerLabel(match, cur.player)}${cur.type && cur.type !== "unknown" ? `, ${cur.type}` : ""}`) : null,
       ].filter(Boolean));
       const b = ball ?? (inside ? sceneBall(match, scene, t) : null);
       ballChip.className = "pv-replay-ball";

@@ -3,7 +3,7 @@
 import { rallyLength } from "../../analyses/rallies.js";
 import { rallyLineup, pairId, setsLabel } from "../../analyses/lineups.js";
 import { rallyClip, rallies, decided } from "../../analyses/util.js";
-import { name, pairName, frac, clipsConfidence, bothBig, winnerNote } from "../util.js";
+import { nameOrId, pairName, frac, clipsConfidence, bothBig, winnerNote } from "../util.js";
 import { kn, rate } from "../../analyses/common/stats.js";
 
 const partnerCompare = {
@@ -21,7 +21,7 @@ const partnerCompare = {
       const c = clipsConfidence(match, [...best.played.clips, ...worst.played.clips]);
       out.push({
         polarity: "info", players: [pid, partner(best)], key: `partner-compare|${pid}`,
-        headline: `${name(match, pid)} won ${frac(best.winPct.num, best.winPct.den)} points with ${name(match, partner(best))} (${setsLabel(best.sets).toLowerCase()}), and ${frac(worst.winPct.num, worst.winPct.den)} with ${name(match, partner(worst))} (${setsLabel(worst.sets).toLowerCase()}).`,
+        headline: `${nameOrId(match, pid)} won ${frac(best.winPct.num, best.winPct.den)} points with ${nameOrId(match, partner(best))} (${setsLabel(best.sets).toLowerCase()}), and ${frac(worst.winPct.num, worst.winPct.den)} with ${nameOrId(match, partner(worst))} (${setsLabel(worst.sets).toLowerCase()}).`,
         detail: "Different opponents and a different stage of the match too, so this is not only the partner. Clips: the points won with the first partner.",
         magnitude: best.winPct.v - worst.winPct.v, confidence: c, n: Math.min(best.winPct.den, worst.winPct.den),
         evidence: { a: kn(best.winPct), b: kn(worst.winPct) }, clips: best.won.clips, dataNote: winnerNote(c),

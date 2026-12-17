@@ -2,7 +2,7 @@
 // formatting, player / pair names and data confidence. Pure, no DOM. The statistics
 // (wilson, kn, pooled, rate, tests) are in analyses/common/stats.js.
 import { winnerConfidence, isManual } from "../confidence.js";
-import { isNum, playerName, NAMED_SHOT_TYPES } from "../analyses/util.js";
+import { isNum, playerNameOrUndefined } from "../analyses/util.js";
 import { pooled, kn } from "../analyses/common/stats.js";
 
 export { isNum };
@@ -18,8 +18,9 @@ export const pct = (p) => (isNum(p) ? `${Math.round(p * 100)}%` : "n/a");
 export const frac = (k, n) => `${k}/${n} (${pct(n ? k / n : null)})`;
 export const num1 = (x) => (isNum(x) ? x.toFixed(1) : "n/a");
 
-export const name = (match, id) => playerName(match, id) ?? id ?? "?";
-export const pairName = (match, ids) => (ids ?? []).map((id) => name(match, id)).join(" & ");
+/** A player in insight text: the name, else the id, else "?" (analyses/util.js playerNameOrUndefined). */
+export const nameOrId = (match, id) => playerNameOrUndefined(match, id) ?? id ?? "?";
+export const pairName = (match, ids) => (ids ?? []).map((id) => nameOrId(match, id)).join(" & ");
 
 const TYPE_NAMES = { forehand: "forehand", backhand: "backhand", volley: "volley", smash: "smash", bandeja: "bandeja",
   vibora: "víbora", lob: "lob", serve: "serve", other: "other shot", unknown: "unclassified shot" };
@@ -27,8 +28,6 @@ export const typeName = (t, n = 1) => {
   const s = TYPE_NAMES[t] ?? t;
   return n === 1 ? s : s.endsWith("sh") ? `${s}es` : s.endsWith("y") && !s.endsWith("ey") ? `${s.slice(0, -1)}ies` : `${s}s`;
 };
-/** Shot types the rules talk about (unknown / other are too vague to coach on). */
-export const COACHABLE_TYPES = NAMED_SHOT_TYPES;
 
 /** Mean winner confidence of the rallies a clip list covers (manual = 1, unknown = 0.5). */
 export function clipsConfidence(match, clips) {

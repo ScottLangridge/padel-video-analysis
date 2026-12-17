@@ -4,7 +4,8 @@
 // rate per zone: errors / rally shots hit from that zone.
 import { settings } from "./settings.js";
 import { zoneOf, laneOf, courtHalf } from "../config.js";
-import { rallies, shots, shotClip, rallyClip, countStat, pctStat, isNum, playerIds, sideIn, toNear, ERROR_END_REASONS, pointEnder, errorTypeOf } from "./util.js";
+import { rallies, shots, shotClip, rallyClip, countStat, pctStat, isNum, playerIds, sideIn, toNear, pointEnder, errorTypeOf } from "./util.js";
+import { ERROR_END_REASONS } from "./common/vocab.js";
 
 export const ERROR_KINDS = [
   { id: "net", label: "into the net" }, { id: "out_back", label: "long (out the back)" },

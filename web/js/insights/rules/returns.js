@@ -1,6 +1,6 @@
 // Return-of-serve rules: return depth against the other returners, deuce against ad side,
 // and whether a deep return pays off.
-import { name, pct, frac, vsOthers, clipsConfidence, bothBig, versus, winnerNote } from "../util.js";
+import { nameOrId, pct, frac, vsOthers, clipsConfidence, bothBig, versus, winnerNote } from "../util.js";
 import { kn } from "../../analyses/common/stats.js";
 
 const DEPTH_NOTE = "Return depth is mostly measured from where the serving pair hit the next shot (the ball tracker rarely has the bounce).";
@@ -17,7 +17,7 @@ const returnDepth = {
         const more = x.a.k / x.a.n > x.b.k / x.b.n;
         out.push({
           polarity: more === good ? "strength" : "weakness", players: [x.pid], key: `return-depth|${x.pid}|${more === good ? "s" : "w"}`,
-          headline: `${frac(x.a.k, x.a.n)} of ${name(match, x.pid)}'s returns were ${what}, vs ${pct(x.b.k / x.b.n)} for the other returners.`,
+          headline: `${frac(x.a.k, x.a.n)} of ${nameOrId(match, x.pid)}'s returns were ${what}, vs ${pct(x.b.k / x.b.n)} for the other returners.`,
           detail: more === good ? "Deep returns keep the servers back and buy time to take the net." : "Short returns let the serving pair attack from the net. Try a lob over the net player, or keep the return low at the incoming server's feet.",
           magnitude: Math.min(1, Math.abs(x.a.k / x.a.n - x.b.k / x.b.n) * 1.5), confidence: 0.6, ...versus(x.a, x.b), clips: x.st.clips ?? [], dataNote: DEPTH_NOTE,
         });
@@ -43,7 +43,7 @@ const returnSide = {
         const st = (worse === "deuce" ? d : ad)[key], c = key === "pointsWon" ? clipsConfidence(match, st.clips) : 0.7;
         out.push({
           polarity: "weakness", players: [pid], key: `return-side|${key}|${pid}`,
-          headline: `Returning on the deuce side ${name(match, pid)} ${what} ${frac(a.k, a.n)}${key === "pointsWon" ? " points" : " returns"}; on the ad side ${frac(b.k, b.n)}.`,
+          headline: `Returning on the deuce side ${nameOrId(match, pid)} ${what} ${frac(a.k, a.n)}${key === "pointsWon" ? " points" : " returns"}; on the ad side ${frac(b.k, b.n)}.`,
           detail: `The ${worse} side is the weaker return. Watch those returns: position, the serve they faced, where they went.`,
           magnitude: Math.min(1, Math.abs(a.k / a.n - b.k / b.n) * 1.5), confidence: c, ...versus(a, b), clips: key === "pointsWon" ? (worse === "deuce" ? d : ad).pointsLost.clips : st.clips,
           dataNote: key === "pointsWon" ? winnerNote(c) : undefined,
@@ -65,7 +65,7 @@ const returnPayoff = {
       const deepBetter = a.k / a.n > b.k / b.n, c = clipsConfidence(match, p.wonByDepth.net.clips);
       out.push({
         polarity: "info", players: [pid],
-        headline: `${name(match, pid)}'s pair won ${frac(a.k, a.n)} points after a deep return, but ${frac(b.k, b.n)} after a short one.`,
+        headline: `${nameOrId(match, pid)}'s pair won ${frac(a.k, a.n)} points after a deep return, but ${frac(b.k, b.n)} after a short one.`,
         detail: deepBetter ? "Depth on the return is worth points for this player: prioritise it over pace." : "Short returns worked better here: likely low returns at the server's feet.",
         magnitude: Math.min(1, Math.abs(a.k / a.n - b.k / b.n)), confidence: Math.min(c, 0.6), ...versus(a, b), clips: (deepBetter ? p.wonByDepth.net : p.wonByDepth.back).clips, dataNote: DEPTH_NOTE,
       });

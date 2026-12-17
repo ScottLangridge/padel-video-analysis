@@ -3,11 +3,12 @@
 import { run } from "../analyses/index.js";
 import { END_REASON_LABELS } from "../config.js";
 import { hAttr, s, clear } from "./kit/dom.js";
-import { fmtTime, fmtNum, cmp, fmtStat } from "./kit/format.js";
+import { fmtTime, fmtNum, fmtStat } from "./kit/format.js";
 import { teamName, teamColour, playerTag, teamTag } from "./kit/labels.js";
 import { tip } from "./kit/tooltip.js";
 import { play, playable } from "./kit/play.js";
-import { chips, section, empty, legend, exportBar } from "./kit/controls.js";
+import { chips, section, empty, legend } from "./kit/controls.js";
+import { exportBar } from "./kit/export.js";
 import { listen } from "./kit/lifecycle.js";
 import { rallyTeamLabel, pairName, setsLabel } from "../analyses/lineups.js";
 import { isTentative, isCorrected, isVerified, winnerConfidence, confText, scoreSure } from "../confidence.js";
@@ -108,6 +109,15 @@ export default function ralliesView() {
     },
     unmount() { offs.forEach((f) => f()); offs = []; root?.remove(); root = null; },
   };
+}
+
+/** Sort helper for table columns: nulls last regardless of direction. */
+function cmp(a, b, dir = 1) {
+  const na = a == null || (typeof a === "number" && !Number.isFinite(a)), nb = b == null || (typeof b === "number" && !Number.isFinite(b));
+  if (na && nb) return 0;
+  if (na) return 1;
+  if (nb) return -1;
+  return (typeof a === "string" ? a.localeCompare(b) : a - b) * dir;
 }
 
 /** Winner: the pair (names when partners rotate), marked when unsure or checked by hand. */

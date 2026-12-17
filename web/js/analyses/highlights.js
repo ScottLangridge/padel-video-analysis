@@ -11,19 +11,20 @@
 //   comebacks    games won after trailing by 2 or more points: the rallies from the low point
 //                to the game-winning point (games from score_before; points from the rally
 //                winners, so it needs no score confidence beyond the game grouping)
-import { rallies, rallyClip, isNum, playerIds, decided, playerName, NAMED_SHOT_TYPES } from "./util.js";
+import { rallies, rallyClip, isNum, playerIds, decided, playerNameOrUndefined } from "./util.js";
+import { NAMED_SHOT_TYPES } from "./common/vocab.js";
 import { winnerConfidence, isManual } from "../confidence.js";
 import { setOf } from "./lineups.js";
 import { goldenForSet, gameWonAt } from "../score.js";
+import { rallyShotCount } from "../model.js";
 
 const TOP = 10;
-const len = (r) => r.rally_length ?? r.n_shots ?? 0;
 
 /** Banner label of a playlist: "Best points", "Ann: winners". */
 export function playlistLabel(match, pl) {
   if (!pl) return "Highlights";
   if (!pl.player) return pl.title;
-  return `${playerName(match, pl.player) ?? pl.player}: winners`;
+  return `${playerNameOrUndefined(match, pl.player) ?? pl.player}: winners`;
 }
 
 /**
@@ -43,7 +44,7 @@ export function bestScore(r, maxLen) {
   const types = new Set(shots.map((x) => x.type).filter((t) => NAMED_SHOT_TYPES.includes(t))).size;
   const variety = Math.max(0.25, (hitters / 4 + Math.min(1, types / 4)) / 2);
   const conf = isManual(r, "winner_team") ? 1 : decided(r) ? (winnerConfidence(r) ?? 0.5) : 0.2;
-  const length = maxLen > 0 ? len(r) / maxLen : 0;
+  const length = maxLen > 0 ? rallyShotCount(r) / maxLen : 0;
   return { score: length * conf * variety, length, conf, variety };
 }
 
@@ -90,7 +91,7 @@ const highlights = {
   description: "Automatic playlists: longest rallies, most hits, best points (length × winner confidence × variety), winners per player and comebacks (games won from 2+ points down).",
   compute(match) {
     const all = rallies(match).filter((r) => isNum(r.start_t) && isNum(r.end_t));
-    const maxLen = Math.max(0, ...all.map(len));
+    const maxLen = Math.max(0, ...all.map(rallyShotCount));
     const byTime = (list) => [...list].sort((a, b) => a.start_t - b.start_t);
     const item = (r, note, score) => ({ rally_id: r.id, index: r.index ?? null, note, score: score ?? null, clip: rallyClip(r) });
     const playlist = (id, title, description, items, extra = {}) => ({
@@ -101,15 +102,15 @@ const highlights = {
 
     const longest = [...all].sort((a, b) => b.end_t - b.start_t - (a.end_t - a.start_t)).slice(0, TOP);
     lists.push(playlist("longest", "Longest rallies", `The ${TOP} longest rallies by duration.`,
-      longest.map((r) => item(r, `${(r.end_t - r.start_t).toFixed(0)} s, ${len(r)} shots`, r.end_t - r.start_t))));
+      longest.map((r) => item(r, `${(r.end_t - r.start_t).toFixed(0)} s, ${rallyShotCount(r)} shots`, r.end_t - r.start_t))));
 
-    const most = [...all].filter((r) => len(r) > 0).sort((a, b) => len(b) - len(a) || a.start_t - b.start_t).slice(0, TOP);
-    lists.push(playlist("most-hits", "Most hits", `The ${TOP} rallies with the most shots.`, most.map((r) => item(r, `${len(r)} shots`, len(r)))));
+    const most = [...all].filter((r) => rallyShotCount(r) > 0).sort((a, b) => rallyShotCount(b) - rallyShotCount(a) || a.start_t - b.start_t).slice(0, TOP);
+    lists.push(playlist("most-hits", "Most hits", `The ${TOP} rallies with the most shots.`, most.map((r) => item(r, `${rallyShotCount(r)} shots`, rallyShotCount(r)))));
 
     const scored = all.filter(decided).map((r) => ({ r, ...bestScore(r, maxLen) })).filter((x) => x.score > 0)
       .sort((a, b) => b.score - a.score).slice(0, TOP);
     lists.push(playlist("best", "Best points", "Long, varied rallies with a sure result: length × winner confidence × variety (hitters and shot types).",
-      scored.map((x) => item(x.r, `${len(x.r)} shots · ${Math.round(x.conf * 100)}% sure · variety ${x.variety.toFixed(2)}`, x.score))));
+      scored.map((x) => item(x.r, `${rallyShotCount(x.r)} shots · ${Math.round(x.conf * 100)}% sure · variety ${x.variety.toFixed(2)}`, x.score))));
 
     for (const pid of playerIds(match)) {
       const mine = byTime(all.filter((r) => r.end_reason === "winner" && r.last_hitter === pid));

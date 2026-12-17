@@ -9,7 +9,8 @@
 // the returner's error.
 import { settings } from "./settings.js";
 import { zoneOf } from "../config.js";
-import { perPlayer, rallies, shotClip, rallyClip, countStat, pctStat, isNum, mean, ERROR_END_REASONS, endingShot, decided, isPt } from "./util.js";
+import { perPlayer, rallies, shotClip, rallyClip, countStat, pctStat, isNum, mean, endingShot, decided, isPt } from "./util.js";
+import { ERROR_END_REASONS } from "./common/vocab.js";
 import { perTeam } from "./common/teams.js";
 import { servingBox, receivedPoints } from "./common/serve.js";
 

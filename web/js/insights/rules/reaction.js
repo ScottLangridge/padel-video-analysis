@@ -2,7 +2,7 @@
 //   reaction-delay  time to get moving after an opponent's hit (permutation test of the delays)
 //   first-step      first steps towards where the ball went (Fisher)
 //   recovery        in a good position when the opponents hit back after one's own shot (Fisher)
-import { name, pct, frac, vsOthers, uniqClips, bothBig, versus } from "../util.js";
+import { nameOrId, pct, frac, vsOthers, uniqClips, bothBig, versus } from "../util.js";
 import { permutationTest, seedOf } from "../../analyses/common/stats.js";
 
 const TRACK_NOTE = "From 5 Hz player tracks: movement onsets are interpolated to about ±0.1 s, and the delay includes the time to accelerate to 1.2 m/s.";
@@ -26,7 +26,7 @@ const reactionDelay = {
       const order = (R.players[pid].delayClips ?? []).map((c, i) => [mine[i], c]).sort((a, b) => (faster ? a[0] - b[0] : b[0] - a[0]));
       out.push({
         polarity: faster ? "strength" : "weakness", players: [pid], key: `reaction-delay|${pid}`,
-        headline: `${name(match, pid)} got moving ${med(mine).toFixed(2)} s after the opponents' hit (median of ${mine.length}), vs ${med(others).toFixed(2)} s for the other players.`,
+        headline: `${nameOrId(match, pid)} got moving ${med(mine).toFixed(2)} s after the opponents' hit (median of ${mine.length}), vs ${med(others).toFixed(2)} s for the other players.`,
         detail: `${faster ? "A quick start buys time for the next shot." : "A late start means arriving late at the ball: watch the split step as the opponent hits."} Mean ${mean(mine).toFixed(2)} s vs ${mean(others).toFixed(2)} s. Clips: their ${faster ? "quickest" : "slowest"} starts.`,
         magnitude: Math.min(1, Math.abs(mean(mine) - mean(others)) * 3), confidence: 0.6, n: Math.min(mine.length, others.length),
         evidence: { p: test.p, test: "permutation over opponent hits" }, clips: uniqClips(order.slice(0, 12).map((x) => x[1])), dataNote: TRACK_NOTE,
@@ -47,7 +47,7 @@ function rateRule({ id, title, key, good, describe, detail }) {
         const higher = x.a.k / x.a.n > x.b.k / x.b.n;
         return {
           polarity: higher === good ? "strength" : "weakness", players: [x.pid], key: `${id}|${x.pid}`,
-          headline: `${name(match, x.pid)} ${describe} ${frac(x.a.k, x.a.n)}, vs ${pct(x.b.k / x.b.n)} for the other players.`,
+          headline: `${nameOrId(match, x.pid)} ${describe} ${frac(x.a.k, x.a.n)}, vs ${pct(x.b.k / x.b.n)} for the other players.`,
           detail, magnitude: Math.min(1, Math.abs(x.a.k / x.a.n - x.b.k / x.b.n) * 2), confidence: 0.6, ...versus(x.a, x.b), clips: x.st?.clips ?? [], dataNote: TRACK_NOTE,
         };
       });

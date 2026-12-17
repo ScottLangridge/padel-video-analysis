@@ -3,7 +3,7 @@
 // active tab's title when that tab is one of them. Groups (`groupStarts`) get a small gap.
 //
 //   const tabs = createTabs(navEl, views, { onSelect(id), groupStarts: Set<id> });
-//   tabs.select(id)     mark a tab active (the shell calls it from showView)
+//   tabs.select(id)     mark a tab active (the view host calls it: ui/viewhost.js show)
 import { h } from "./dom.js";
 
 export function createTabs(nav, views, { onSelect, groupStarts = new Set() }) {

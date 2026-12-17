@@ -1,14 +1,15 @@
 // Shot rules from the shot-outcome chains: for one player's shot type against the rest of
 // their rally shots, is the point won more or less often, do they err or hit winners more,
 // and what do the opponents do with the reply?
-import { name, typeName, pct, clipsConfidence, COACHABLE_TYPES, typeNote, versus } from "../util.js";
+import { nameOrId, typeName, pct, clipsConfidence, typeNote, versus } from "../util.js";
+import { NAMED_SHOT_TYPES } from "../../analyses/common/vocab.js";
 
 /** For each player and coachable type: { pid, type, a: {k, n}, b: {k, n}, cell, rest } for one stat key. */
 function contrasts(C, key, minN) {
   const out = [];
   for (const [pid, p] of Object.entries(C.players)) {
     const all = p.rally[key];
-    for (const t of COACHABLE_TYPES) {
+    for (const t of NAMED_SHOT_TYPES) {
       const cell = p.types[t]?.[key];
       if (!cell || !(cell.den >= minN)) continue;
       const a = { k: cell.num, n: cell.den }, b = { k: all.num - cell.num, n: all.den - cell.den };
@@ -26,7 +27,7 @@ const shotPoints = {
   title: "Points won after a shot type",
   evaluate({ chains: C }, match, cfg) {
     return contrasts(C, "pointWon", cfg.minN).map((x) => {
-      const who = name(match, x.pid), strong = x.pa > x.pb;
+      const who = nameOrId(match, x.pid), strong = x.pa > x.pb;
       const clips = strong ? x.cell.clips : C.players[x.pid].types[x.type].pointLost.clips;
       return {
         polarity: strong ? "strength" : "weakness", players: [x.pid], key: `shot-points|${x.pid}|${x.type}`,
@@ -44,7 +45,7 @@ const shotErrors = {
   evaluate({ chains: C }, match, cfg) {
     return contrasts(C, "error", cfg.minN).filter((x) => x.pa > x.pb && x.a.k >= cfg.minK).map((x) => ({
       polarity: "weakness", players: [x.pid], key: `shot-errors|${x.pid}|${x.type}`,
-      headline: `${name(match, x.pid)} lost the point outright on ${x.a.k} of ${x.a.n} ${typeName(x.type, 2)} (${pct(x.pa)}), vs ${pct(x.pb)} of their other shots.`,
+      headline: `${nameOrId(match, x.pid)} lost the point outright on ${x.a.k} of ${x.a.n} ${typeName(x.type, 2)} (${pct(x.pa)}), vs ${pct(x.pb)} of their other shots.`,
       detail: `Point-ending errors (net or out) with this shot. Safer height and margin first, pace second.`,
       magnitude: Math.min(1, (x.pa - x.pb) * 2.5), confidence: conf(match, x.cell.clips, x.typeConf), ...versus(x.a, x.b), clips: x.cell.clips, dataNote: typeNote(x.typeConf),
     }));
@@ -57,7 +58,7 @@ const shotWinners = {
   evaluate({ chains: C }, match, cfg) {
     return contrasts(C, "winner", cfg.minN).filter((x) => x.pa > x.pb && x.a.k >= cfg.minK).map((x) => ({
       polarity: "strength", players: [x.pid], key: `shot-winners|${x.pid}|${x.type}`,
-      headline: `${name(match, x.pid)} hit ${x.a.k} winners from ${x.a.n} ${typeName(x.type, 2)} (${pct(x.pa)}), vs ${pct(x.pb)} from their other shots.`,
+      headline: `${nameOrId(match, x.pid)} hit ${x.a.k} winners from ${x.a.n} ${typeName(x.type, 2)} (${pct(x.pa)}), vs ${pct(x.pb)} from their other shots.`,
       detail: `The point-finishing shot of their game.`,
       magnitude: Math.min(1, (x.pa - x.pb) * 2.5), confidence: conf(match, x.cell.clips, x.typeConf), ...versus(x.a, x.b), clips: x.cell.clips, dataNote: typeNote(x.typeConf),
     }));
@@ -72,14 +73,14 @@ const replies = {
     for (const x of contrasts(C, "oppError", cfg.minN)) {
       if (!(x.pa > x.pb && x.a.k >= cfg.minK)) continue;
       out.push({ polarity: "strength", players: [x.pid], key: `shot-replies|${x.pid}|${x.type}|err`,
-        headline: `${name(match, x.pid)}'s ${typeName(x.type, 2)} drew an error on the reply ${x.a.k}/${x.a.n} times (${pct(x.pa)}), vs ${pct(x.pb)} for their other shots.`,
+        headline: `${nameOrId(match, x.pid)}'s ${typeName(x.type, 2)} drew an error on the reply ${x.a.k}/${x.a.n} times (${pct(x.pa)}), vs ${pct(x.pb)} for their other shots.`,
         detail: `A shot that puts the opponents under pressure.`,
         magnitude: Math.min(1, (x.pa - x.pb) * 2.5), confidence: conf(match, x.cell.clips, x.typeConf), ...versus(x.a, x.b), clips: x.cell.clips, dataNote: typeNote(x.typeConf) });
     }
     for (const x of contrasts(C, "oppWinner", cfg.minN)) {
       if (!(x.pa > x.pb && x.a.k >= cfg.minK)) continue;
       out.push({ polarity: "weakness", players: [x.pid], key: `shot-replies|${x.pid}|${x.type}|win`,
-        headline: `The opponents hit a winner straight off ${x.a.k} of ${name(match, x.pid)}'s ${x.a.n} ${typeName(x.type, 2)} (${pct(x.pa)}), vs ${pct(x.pb)} of their other shots.`,
+        headline: `The opponents hit a winner straight off ${x.a.k} of ${nameOrId(match, x.pid)}'s ${x.a.n} ${typeName(x.type, 2)} (${pct(x.pa)}), vs ${pct(x.pb)} of their other shots.`,
         detail: `This shot is being punished: too short, too high, or too central?`,
         magnitude: Math.min(1, (x.pa - x.pb) * 2.5), confidence: conf(match, x.cell.clips, x.typeConf), ...versus(x.a, x.b), clips: x.cell.clips, dataNote: typeNote(x.typeConf) });
     }

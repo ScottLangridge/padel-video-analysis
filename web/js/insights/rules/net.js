@@ -1,6 +1,6 @@
 // Net play after lobs: does the lobber follow the lob in? Each player against the other
 // lobbers (Fisher), plus one descriptive match-level observation of how often anyone did.
-import { frac, pct, name, pairName, vsOthers, isNum, bothBig, typeNote, versus } from "../util.js";
+import { frac, pct, nameOrId, pairName, vsOthers, isNum, bothBig, typeNote, versus } from "../util.js";
 import { kn, rate } from "../../analyses/common/stats.js";
 
 const lobFollow = {
@@ -17,7 +17,7 @@ const lobFollow = {
       const more = rate(x.a) > rate(x.b);
       out.push({
         polarity: more ? "strength" : "weakness", players: [x.pid],
-        headline: `After lobbing, ${name(match, x.pid)} ${what} ${frac(x.a.k, x.a.n)} times, vs ${pct(rate(x.b))} for the other players.`,
+        headline: `After lobbing, ${nameOrId(match, x.pid)} ${what} ${frac(x.a.k, x.a.n)} times, vs ${pct(rate(x.b))} for the other players.`,
         detail: `Lobs whose rally lasted the whole ${N.window} s, hit from outside the net zone. The lob pushes the opponents back: that is the moment to move up. Clips: ${more ? "the lobs followed in" : "the lobs not followed"}.`,
         magnitude: Math.min(1, Math.abs(rate(x.a) - rate(x.b)) * 1.5), confidence: 0.85 * (0.5 + 0.5 * typeShare),
         ...versus(x.a, x.b),

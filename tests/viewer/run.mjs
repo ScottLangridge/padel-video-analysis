@@ -214,7 +214,7 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
 
 // Speed steps and slow motion (S): 0.25× and back to the rate it replaced.
 {
-  const { stepSpeed, toggleSlowMo, SLOW_MO } = await import("../../web/js/viewer/speed.js");
+  const { stepSpeed, toggleSlowMo, SLOW_MO } = await import("../../web/js/ui/speed.js");
   const d = { rate: 1.5 }, st = { get: (k) => d[k], set: (k, v) => { d[k] = v; } };
   toggleSlowMo(st); const slow = d.rate; toggleSlowMo(st);
   check(slow === SLOW_MO && SLOW_MO === 0.25 && d.rate === 1.5, `slow motion toggles 1.5 -> ${slow} -> ${d.rate}`);

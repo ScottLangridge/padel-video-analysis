@@ -4,6 +4,7 @@
 // rally a person verified (rally.verified, SCHEMA.md §5) except the derived score.
 import { CONFIDENCE, END_REASON_LABELS } from "./config.js";
 
+// Private copy of analyses/common/num.js isNum: the core modules never import the analyses.
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 /** Confidence (0..1 or null) of one rally field, e.g. "winner_team" or "score_before". */

@@ -9,15 +9,14 @@ import { matchSummary } from "../insights/summary.js";
 import { pairName } from "../analyses/lineups.js";
 import { ensureStylesheet } from "../ui/dom.js";
 import { hAttr, clear, onActivateKey } from "./kit/dom.js";
-import { fmtTime, fracText, fmtStat } from "./kit/format.js";
-import { playerName, playerColour, teamColour } from "./kit/labels.js";
+import { isNum, fmtTime, fracText, fmtStat } from "./kit/format.js";
+import { playerLabel, playerColour, teamColour } from "./kit/labels.js";
 import { play } from "./kit/play.js";
 import { chips, empty } from "./kit/controls.js";
 import { rerenderOn } from "./kit/lifecycle.js";
 
 // Analysis keys this view reads (analyses/jobs.js); the shell waits for them before mount.
 const NEEDS = ["insights", "partnerships"];
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 // The view's own stylesheet, loaded once in the browser.
 ensureStylesheet("../../css/insights.css", import.meta.url, "pv-insights");
@@ -60,7 +59,7 @@ export default function insightsView() {
         compact ? null : hAttr("div.pv-ins-detail", f.detail ?? ""),
         compact ? null : hAttr("div.pv-ins-meta",
           hAttr("span.pv-ins-cat", f.category),
-          f.players.map((id) => hAttr("span.pv-ptag", hAttr("i.pv-dot", { style: { background: playerColour(ctx.match, id) } }), playerName(ctx.match, id))),
+          f.players.map((id) => hAttr("span.pv-ptag", hAttr("i.pv-dot", { style: { background: playerColour(ctx.match, id) } }), playerLabel(ctx.match, id))),
           hAttr("span.pv-ins-n", `${f.clips.length} clip${f.clips.length === 1 ? "" : "s"}`),
           hAttr("span.pv-ins-test", testText(f))),
         !compact && note ? hAttr("div.pv-ins-note", `⚠ ${note}`) : null));
@@ -143,7 +142,7 @@ export default function insightsView() {
     const list = (title, cls, items) => hAttr(`div.pv-ins-list.${cls}`, hAttr("div.pv-ins-list-title", title),
       items.length ? items.map((f) => finding(ctx, f, { compact: true })) : hAttr("div.pv-ins-none", "Nothing stands out clearly enough in this match."));
     const card = hAttr("section.pv-ins-card",
-      hAttr("div.pv-ins-card-head", hAttr("i.pv-dot", { style: { background: playerColour(match, pid) } }), hAttr("h3", playerName(match, pid))),
+      hAttr("div.pv-ins-card-head", hAttr("i.pv-dot", { style: { background: playerColour(match, pid) } }), hAttr("h3", playerLabel(match, pid))),
       list("Strengths", "pv-ins-good", rep.strengths),
       list("Work on", "pv-ins-bad", rep.weaknesses),
       rep.partner?.length ? list("With your partner", "pv-ins-pairs-list", rep.partner) : null);
@@ -202,7 +201,7 @@ export default function insightsView() {
     const details = hAttr("details.pv-ins-section.pv-ins-allwrap", { open: state.open || null },
       hAttr("summary", hAttr("span.pv-h3", "All findings, ranked"), countEl),
       hAttr("div.pv-toolbar",
-        chips("Player", [{ id: "all", label: "All" }, ...pids.map((p) => ({ id: p, label: playerName(match, p), colour: playerColour(match, p) }))], state.player, (v) => { state.player = v; draw(); }),
+        chips("Player", [{ id: "all", label: "All" }, ...pids.map((p) => ({ id: p, label: playerLabel(match, p), colour: playerColour(match, p) }))], state.player, (v) => { state.player = v; draw(); }),
         chips("Type", types, state.polarity, (v) => { state.polarity = v; draw(); }),
         chips("Category", [{ id: "all", label: "All" }, ...cats.map((c) => ({ id: c, label: c }))], state.category, (v) => { state.category = v; draw(); })),
       listEl);

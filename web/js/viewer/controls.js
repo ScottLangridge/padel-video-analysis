@@ -2,7 +2,7 @@
 import { h, fmtTime } from "../ui/dom.js";
 import { clipIndexAt, clipsDuration } from "./playlist.js";
 import { toggleHelp } from "../ui/help.js";
-import { SPEEDS } from "./speed.js";
+import { SPEEDS } from "../ui/speed.js";
 
 const ICONS = {
   play: "M7 4.5v15l12-7.5z",

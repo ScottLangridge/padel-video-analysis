@@ -10,9 +10,9 @@
 //   pairName(match, pair)   -> "Ann & Bob"
 // Pure functions, no DOM.
 import { buildIndex } from "../model.js";
-import { allRallies, isNum, TEAMS, playerName } from "./util.js";
+import { allRallies, isNum, TEAMS, playerNameOrUndefined } from "./util.js";
 
-// Never invalidated (util.js matchCache explains why): a correction changes neither rally.teams nor
+// Never invalidated (common/cache.js explains why): a correction changes neither rally.teams nor
 // the set of rallies, so the line-ups and the slice objects stay right and their keys stable.
 const cache = new WeakMap();   // match -> { lineups, slices: Map(key -> slice) }
 const memo = (match) => {
@@ -110,7 +110,7 @@ export function sliceMatch(match, lu) {
 
 /** Display name of a pair: "Ann & Bob". */
 export function pairName(match, pair) {
-  return (pair ?? []).map((id) => playerName(match, id) ?? id).join(" & ");
+  return (pair ?? []).map((id) => playerNameOrUndefined(match, id) ?? id).join(" & ");
 }
 
 /** "Set 3", "Sets 1–2", "Sets 1, 3" or "" */

@@ -255,8 +255,8 @@ async function beginWrite(req, res, id, requires, missing) {
   return { dir, body };
 }
 
+let tmpSeq = 0;   // atomicWrite's temp file counter
 /** Write dir/name atomically: a uniquely named temp file in the same folder, then rename. */
-let tmpSeq = 0;
 async function atomicWrite(dir, name, text) {
   const tmp = path.join(dir, `.${path.basename(name, ".json")}.${process.pid}.${++tmpSeq}.${crypto.randomBytes(4).toString("hex")}.tmp`);
   await fsp.writeFile(tmp, text);

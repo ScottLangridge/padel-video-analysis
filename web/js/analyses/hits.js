@@ -1,6 +1,7 @@
 // Hits per player and shot-type breakdown.
 import { settings } from "./settings.js";
-import { perPlayer, shots, shotClip, countStat, mergeCount, ratio, rallyById, teamOf, hasShots, SHOT_TYPES } from "./util.js";
+import { perPlayer, shots, shotClip, countStat, mergeCount, ratio, rallyById, teamOf, hasShots } from "./util.js";
+import { SHOT_TYPES } from "./common/vocab.js";
 import { perTeam } from "./common/teams.js";
 import { rallyTeamOf } from "../model.js";
 

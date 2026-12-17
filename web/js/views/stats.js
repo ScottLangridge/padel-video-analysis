@@ -6,14 +6,13 @@ import { run } from "../analyses/index.js";
 import { MARK } from "../analyses/comparison.js";
 import { setsLabel } from "../analyses/lineups.js";
 import { hAttr, s, clear } from "./kit/dom.js";
-import { fmtStat, fracText, NA } from "./kit/format.js";
-import { playerName, playerColour, playerTag, teamName, teamColour } from "./kit/labels.js";
+import { isNum, fmtStat, fracText, NA } from "./kit/format.js";
+import { playerLabel, playerColour, playerTag, teamName, teamColour } from "./kit/labels.js";
 import { tip } from "./kit/tooltip.js";
 import { playable, play } from "./kit/play.js";
-import { chips, section, empty, legend, exportBar } from "./kit/controls.js";
+import { chips, section, empty, legend } from "./kit/controls.js";
+import { exportBar } from "./kit/export.js";
 import { withUncertainty } from "./kit/uncertainty.js";
-
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 export default function statsView() {
   let root = null;
@@ -64,7 +63,7 @@ export default function statsView() {
         pids.map((p) => hAttr("th.pv-num", { scope: "col" }, playerTag(match, p))),
         tcols.map((c, i) => hAttr(`th.pv-num.pv-team-col${rotating && i % 2 === 0 ? ".pv-lineup-start" : ""}`, { scope: "col", title: c.sub ? `${c.label} (${c.sub})` : c.label },
           rotating
-            ? hAttr("span.pv-pair", c.players.map((id, k) => hAttr("span.pv-pair-line", k ? "& " : hAttr("i.pv-dot.pv-dot-sq", { style: { background: teamColour(c.team) } }), playerName(match, id))))
+            ? hAttr("span.pv-pair", c.players.map((id, k) => hAttr("span.pv-pair-line", k ? "& " : hAttr("i.pv-dot.pv-dot-sq", { style: { background: teamColour(c.team) } }), playerLabel(match, id))))
             : hAttr("span.pv-ptag", hAttr("i.pv-dot.pv-dot-sq", { style: { background: teamColour(c.team) } }), c.label))),
       )));
     const tb = hAttr("tbody");
@@ -76,7 +75,7 @@ export default function statsView() {
       }
       const tr = hAttr("tr", hAttr("th.pv-metric", { scope: "row" }, r.label,
         r.better ? hAttr("span.pv-better", { title: r.better === "high" ? "Higher is better" : "Lower is better" }, r.better === "high" ? " (higher is better)" : " (lower is better)") : null));
-      for (const p of pids) tr.append(cell(ctx, r, r.players[p], r.best.includes(p), `${playerName(match, p)}: ${r.label}`, false, r.unc?.players?.[p]));
+      for (const p of pids) tr.append(cell(ctx, r, r.players[p], r.best.includes(p), `${playerLabel(match, p)}: ${r.label}`, false, r.unc?.players?.[p]));
       tcols.forEach((c, i) => {
         const td = cell(ctx, r, r.teams[c.id], r.bestTeam.includes(c.id), `${c.label}${c.sub ? ` (${c.sub})` : ""}: ${r.label}`, true, r.unc?.teams?.[c.id]);
         if (rotating && i % 2 === 0) td.classList.add("pv-lineup-start");
@@ -98,8 +97,8 @@ export default function statsView() {
       for (const p of pids) {
         const pr = hits.players[p];
         body.append(hAttr("tr", hAttr("th", { scope: "row" }, playerTag(match, p)),
-          hits.types.map((ty) => playable(hAttr("td.pv-num", fmtStat(pr?.byType?.[ty], "int")), ctx, pr?.byType?.[ty]?.clips, `${playerName(match, p)}: ${ty}`)),
-          playable(hAttr("td.pv-num.pv-strong", fmtStat(pr?.hits, "int")), ctx, pr?.hits?.clips, `${playerName(match, p)}: all hits`)));
+          hits.types.map((ty) => playable(hAttr("td.pv-num", fmtStat(pr?.byType?.[ty], "int")), ctx, pr?.byType?.[ty]?.clips, `${playerLabel(match, p)}: ${ty}`)),
+          playable(hAttr("td.pv-num.pv-strong", fmtStat(pr?.hits, "int")), ctx, pr?.hits?.clips, `${playerLabel(match, p)}: all hits`)));
       }
       t.append(body);
       root.append(section("Shot mix", hAttr("div.pv-table-wrap", t)));
@@ -114,7 +113,7 @@ export default function statsView() {
     }
     if (grid.childElementCount) {
       root.append(section("Per metric",
-        legend(pids.map((p) => ({ colour: playerColour(match, p), label: playerName(match, p) }))),
+        legend(pids.map((p) => ({ colour: playerColour(match, p), label: playerLabel(match, p) }))),
         grid));
     }
   }
@@ -131,7 +130,7 @@ export default function statsView() {
 /** Points won by each pairing: a row per pair with a won/lost bar, serve and return points. */
 function partnershipsSection(ctx, R) {
   const { match } = ctx;
-  const pairLabel = (ids) => ids.map((id) => playerName(match, id)).join(" & ");
+  const pairLabel = (ids) => ids.map((id) => playerLabel(match, id)).join(" & ");
   const t = hAttr("table.pv-table.pv-pships");
   t.append(hAttr("thead", hAttr("tr",
     hAttr("th", { scope: "col" }, "Pairing"), hAttr("th", { scope: "col" }, "Played"),
@@ -200,7 +199,7 @@ function miniBars(ctx, row, pids) {
   pids.forEach((p, i) => {
     const st = row.players[p];
     const y = i * rowH + 4;
-    svgEl.append(s("text", { x: labelW - 6, y: y + 12, class: "pv-axis-text", "text-anchor": "end" }, playerName(match, p).slice(0, 10)));
+    svgEl.append(s("text", { x: labelW - 6, y: y + 12, class: "pv-axis-text", "text-anchor": "end" }, playerLabel(match, p).slice(0, 10)));
     const g = s("g", { class: "pv-bar-g" });
     // hit target spans the full row
     g.append(s("rect", { x: 0, y: y - 2, width: W, height: rowH, class: "pv-hit" }));
@@ -210,11 +209,11 @@ function miniBars(ctx, row, pids) {
     }
     g.append(s("text", { x: W - 2, y: y + 12, class: `pv-bar-val${row.best.includes(p) ? " best" : ""}`, "text-anchor": "end" },
       isNum(st?.v) ? fmtStat(st, row.fmt) : NA));
-    tip(g, [`${playerName(match, p)}`, `${row.label}: ${fmtStat(st, row.fmt)}${fracText(st) ? ` (${fracText(st)})` : ""}`,
+    tip(g, [`${playerLabel(match, p)}`, `${row.label}: ${fmtStat(st, row.fmt)}${fracText(st) ? ` (${fracText(st)})` : ""}`,
             st?.clips?.length ? `Click to play ${st.clips.length} clip${st.clips.length === 1 ? "" : "s"}` : ""].filter(Boolean));
     if (st?.clips?.length) {
       g.classList.add("pv-play");
-      g.addEventListener("click", () => play(ctx, st.clips, `${playerName(match, p)}: ${row.label}`));
+      g.addEventListener("click", () => play(ctx, st.clips, `${playerLabel(match, p)}: ${row.label}`));
     }
     svgEl.append(g);
   });

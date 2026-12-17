@@ -14,7 +14,7 @@ function describe(match, r) {
 
 /**
  * Save a change, re-tally the score, recompute the analyses (in the worker when there is one,
- * analyses/client.js), signal "results". Views showing analyses wait for theirs (views/common.js
+ * analyses/client.js), signal "results". Views showing analyses wait for theirs (views/kit/lifecycle.js
  * rerenderOn).
  */
 async function apply(match, state, r, change) {

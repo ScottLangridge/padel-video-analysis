@@ -26,7 +26,8 @@
 //   4. turns one rule's same-direction personal findings that cover every player into one
 //      match-level observation (a pattern of the match, not four personal weaknesses);
 //   5. scores magnitude × confidence × n / (n + 10), dedupes by key, and ranks.
-import { run as runAnalysis, onInvalidate } from "../analyses/index.js";
+import { run as runAnalysis } from "../analyses/index.js";
+import { matchCache } from "../analyses/common/cache.js";
 import { rules as defaultRules } from "./rules/index.js";
 import { insightSettings } from "./settings.js";
 import { isNum, clamp01, uniqClips } from "./util.js";
@@ -195,16 +196,16 @@ export function generate(match, opts = {}) {
 // Report cache: one report per match object, dropped when its analyses are invalidated
 // (a corrected result). The Insights tab and the Player card share it.
 // ---------------------------------------------------------------------------
-const reports = new WeakMap();
-onInvalidate((m) => reports.delete(m));
+const reports = matchCache();   // match -> Map("report" -> report)
 
 /** Store a report computed elsewhere (the analysis worker) as report(match). */
-export function seedReport(match, rep) { if (match && typeof match === "object") reports.set(match, rep); }
-export const hasReport = (match) => reports.has(match);
+export function seedReport(match, rep) { if (match && typeof match === "object") reports.of(match).set("report", rep); }
+export const hasReport = (match) => !!reports.peek(match)?.has("report");
 
 /** generate(match, { run }) memoised per match object. */
 export function report(match) {
   if (!match || typeof match !== "object") return generate(match, { run: runAnalysis });
-  if (!reports.has(match)) reports.set(match, generate(match, { run: runAnalysis }));
-  return reports.get(match);
+  const memo = reports.of(match);
+  if (!memo.has("report")) memo.set("report", generate(match, { run: runAnalysis }));
+  return memo.get("report");
 }
