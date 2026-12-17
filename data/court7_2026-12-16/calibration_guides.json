@@ -1,0 +1,29 @@
+{
+  "_doc": "Hand-placed rough guides for pipeline/calibrate.py (source px, 1920x1080). Each line is refined automatically by a perpendicular profile search within `band` px of the guide segment; landmarks are line intersections. Placed by eye from zoomed stills (Claude, 2026-12-17). See docs/CALIBRATION.md.",
+  "video": "assets/Court7___16-12-2026___20-00-46___21-30-17__000__2L_1L_192.168.194.7__04a0b816.mp4",
+  "image_size": [1920, 1080],
+  "lines": {
+    "far_back": {"court": "y=10", "kind": "edge", "p0": [790, 263], "p1": [1105, 268], "band": 10},
+    "far_service": {"court": "y=6.95", "kind": "white", "p0": [770, 289], "p1": [1145, 296], "band": 8},
+    "near_service": {"court": "y=-6.95", "kind": "white", "p0": [320, 736], "p1": [1560, 762], "band": 10},
+    "centre": {"court": "x=0", "kind": "white", "p0": [948, 300], "p1": [939, 770], "band": 10},
+    "left_side": {"court": "x=-5", "kind": "edge", "p0": [772, 270], "p1": [60, 975], "band": 25},
+    "right_side": {"court": "x=5", "kind": "edge", "p0": [1126, 276], "p1": [1800, 1000], "band": 25},
+    "net_base_left": {"court": "y=0", "kind": "dark", "p0": [655, 393], "p1": [760, 395], "band": 8},
+    "net_base_right": {"court": "y=0", "kind": "dark", "p0": [1140, 402], "p1": [1240, 405], "band": 8}
+  },
+  "landmarks": {
+    "far_left_corner": {"court": [-5, 10], "lines": ["far_back", "left_side"]},
+    "far_right_corner": {"court": [5, 10], "lines": ["far_back", "right_side"]},
+    "far_service_left": {"court": [-5, 6.95], "lines": ["far_service", "left_side"]},
+    "far_service_right": {"court": [5, 6.95], "lines": ["far_service", "right_side"]},
+    "far_T": {"court": [0, 6.95], "lines": ["far_service", "centre"]},
+    "net_post_left_base": {"court": [-5, 0], "lines": ["net_base_left", "left_side"]},
+    "net_post_right_base": {"court": [5, 0], "lines": ["net_base_right", "right_side"]},
+    "near_service_left": {"court": [-5, -6.95], "lines": ["near_service", "left_side"]},
+    "near_service_right": {"court": [5, -6.95], "lines": ["near_service", "right_side"]},
+    "near_T": {"court": [0, -6.95], "lines": ["near_service", "centre"]}
+  },
+  "_landmarks_not_visible": "near_left_corner and near_right_corner (y=-10) are below the bottom of the frame: the camera is behind and above the near back glass.",
+  "check_times": [0, 600, 1500, 2700, 3600, 4500, 5100]
+}
