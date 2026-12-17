@@ -22,7 +22,7 @@ log=$(mktemp); trap 'rm -f "$log"' EXIT
 run() {  # run <label> <cmd...>
   local label=$1; shift
   local t0=$SECONDS
-  if "$@" >"$log" 2>&1; then
+  if "$@" </dev/null >"$log" 2>&1; then
     pass+=("$label")
     printf '  %sPASS%s  %-52s %3ss\n' "$G" "$N" "$label" $((SECONDS - t0))
     (( verbose )) && sed 's/^/        /' "$log"

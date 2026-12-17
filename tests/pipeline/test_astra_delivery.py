@@ -53,7 +53,7 @@ def test_payload_follows_aspect():
 
 
 def make_clip(path: Path, size: str, extra: list[str] = ()) -> None:
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size={size}:rate=5:duration=1",
+    subprocess.run(["ffmpeg", "-nostdin", "-loglevel", "error", "-y", "-f", "lavfi", "-i", f"testsrc=size={size}:rate=5:duration=1",
                     *extra, "-c:v", "libx264", "-pix_fmt", "yuv420p", str(path)], check=True)
 
 
