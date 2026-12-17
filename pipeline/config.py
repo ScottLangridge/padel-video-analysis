@@ -32,9 +32,10 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+from schema import PHASE_KINDS  # match_config phases use the schema's kinds (pipeline/schema.py)
+
 ROOT = Path(__file__).resolve().parents[1]
 CHANGEOVER_TOL_S = 2.0      # config record vs players.json: warn above this difference
-PHASE_KINDS = ("warmup", "match", "practice")
 
 
 def config_path(match: str) -> Path:
