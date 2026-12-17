@@ -480,3 +480,20 @@ See [session report](sessions/2026-12-17-ball-overlay-blind-benchmark.md).
 - The user questioned the per-frame bar: ball PATHS matter more. Next step is the user's choice:
   on-video path continuity or the 3D flights behind the stats.
 - Step E, one Astra playback audit of 5 viewer clips: it confirmed the three off-court jumps, found a fourth off-court run in R104, and suggested the overlay may lag the picture 1–3 frames on fast shots (unverified, headless). pipeline/astra.py needs the stale `local-video` codex flag removed.
+
+## 2026-12-17 Behaviour-preserving tidy-up (orchestrated, Claude subagents; branch tidy/sturdy-base)
+
+Plan, audits and status: [meta/reviews/2026-12-17-tidy/](reviews/2026-12-17-tidy/).
+- Safety nets first: `scripts/golden.sh` (recomputable pipeline outputs, every analysis, ball bench:
+  byte-identical to the baseline at 8ba2148), `scripts/ui-snapshots.mjs` (DOM text, console,
+  screenshots), `tests/pipeline/test_astra_cache.py --check` (Astra keys and calls, zero credits).
+- Code moved without output changes: fuse.py → pipeline/fusion/; model.py → facade over schema.py,
+  geometry.py, overrides.py, validation.py; players.py → pipeline/player_tracking/; ball.py →
+  ball_* modules + court.py + ball_params.py; ball research tools → tools/ball/; shared astra_job.py,
+  astra_clips.py, jsonio.py (atomic writes), media.py, player_tracks.py, end_types.py; web
+  views/common.js → views/kit/, viewer/rallycard, banner, speed, ui/viewhost, keys, rallyfilter,
+  balltrail.js, analyses/common/{stats,serve,num}.js, analyses/partnerships.js.
+- Docs (F8): AGENTS.md restructured (Layout, Regression gates; the "snap hit times to audio onsets"
+  contradiction removed), PLAN.md architecture as built, TASKS.md reduced to open work, README
+  figures refreshed with sources.
+- Behaviour changes found but not made: TASKS.md "Tidy-up follow-ups (user decisions)".

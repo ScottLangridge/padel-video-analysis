@@ -17,6 +17,14 @@ close to one marker radius on a 960 px wide display. The benchmark exercises
 the rally gate, interpolation and gap handling. It does not test browser clock
 drift, the trail shape, 3D coordinates or physical events.
 
+Rules for ball overlay changes:
+
+- Benchmark the actual marker at proxy frame times, as this script does. A one-frame timing error
+  matters.
+- Use `image_conf` / `image_run` for the v4 video marker, and `conf` / flight for 3D work.
+- Fused rally ids can differ from raw rally ids, so match evaluation samples to rally windows by
+  timestamp, not by id.
+
 ## Labels
 
 Each sample in `data/<match>/labels/ball_*.json` records a rally and time.

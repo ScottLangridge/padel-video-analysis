@@ -36,7 +36,7 @@ python3 pipeline/run.py status --match ID             # or the app's Pipeline ta
    (`astra_annotate.py todo`, `astra_endings.py todo`) and confirms that number (`--yes-astra` or
    a "y"); only a runner that reports 0 calls skips the question.
    `--no-astra` skips the Astra stages and the ones that need their output (`astra_merge`,
-   `ball`): fuse then takes the rallies from `rallies_local` (players + activity, no credits) and
+   `ball`, `shots`): fuse then takes the rallies from `rallies_local` (players + activity, no credits) and
    says nothing about shots, servers, winners or scores. Adjudication (`astra_adjudicate.py`) is
    never automatic: its questions are written per match from the fuse report.
 
@@ -86,7 +86,7 @@ are made there (`config.media`: match_config `video.proxy_360.path`, `video.prox
 `audio.path`). court7's live in the shared `work/proxy/`; for it `fuse` creates the symlink
 `work/<m>/proxy/match_720p25.mp4 -> ../../proxy/...` (the server allows symlinks that stay inside
 the repo). `match.json` and `tracks.json` are small
-(about 1.1 + 3 MB), so they are committed.
+(about 2.0 + 5.5 MB), so they are committed.
 
 ## shots
 
@@ -285,7 +285,7 @@ set `warmup_end_s` in match_config.json to drop windows before it.
      detections within 0.15 s, the in-play score of rallies_local, player speeds. The flight
      model always splits at an Astra hit and pulls both ends to the hitter, so ball.json cannot
      say "no direction change here". A detection-level test (does one ballistic path explain the
-     detections across the claimed hit?) in ball.py is the next step.
+     detections across the claimed hit?) in the ball stage (`ball_rally.py` / `ball_flight.py`) is the next step.
    * timing (real hits): |truth - Astra| median 0.20 s, p90 0.45 s, within 0.1 s 24/71; ball
      refined median 0.07 s, p90 0.49 s, within 0.1 s 42/71. The ball time is better in about 2 of 3
      hits and worse mostly where Astra is >= 0.4 s off.

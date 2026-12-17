@@ -32,11 +32,11 @@ Status: [ ] idea · [~] in progress · [x] shipped · [-] rejected (why)
 
 ## Data quality / workflow
 - [x] **Review queue** (shipped: Review tab, `views/review*.js`; review 2026-12-17 "most valuable missing feature"): keyboard verdict per clip (1 / 2 winner, E / F / W unforced / forced error / winner by the last hitter, X not a point, H 1-4 last hitter, U skip, Z undo) over five queues (points a player lost, their errors, unsure winners, all, pipeline-flagged); answers saved as overrides (`verified`, `not_a_point`, `error_type`, `last_hitter`), double-buffered video so the next clip starts at once.
-  - [ ] Analyses should use the hand-checked fields: `error_type` instead of the unforced-error proxy in `outcomes` where set, a manual `rally.last_hitter` for who erred (the last shot's hitter today), and "based on N verified" notes in Insights.
+  - [~] Analyses should use the hand-checked fields (shipped: `error_type` over the unforced-error proxy in `outcomes`, a manual `rally.last_hitter` through the overrides; open: "based on N verified" notes in Insights).
   - [ ] "Worst first" ordering for Points I lost (errors by the player first, then net / transition losses), and a per-player "what cost me points" summary built from the verified answers.
   - [ ] Shot-level verdicts in the queue (wrong hitter of the error shot, shot type), and a reviewer name in the override annotations when several people check one match.
-- [ ] Correction UI (shipped v1): extend to hitter fixes, shot type, end reason, bulk "confirm" mode; recompute the score client-side.
+- [ ] Correction UI (shipped v1, client-side score recompute shipped): extend to hitter fixes, shot type, end reason, bulk "confirm" mode.
 - [~] Confidence everywhere (shipped in Stats and Player card: N, 90% Wilson interval bar, low-confidence share, grey below N 10; not yet in Insights headlines, Serves, Rallies).
 - [ ] **Multi-match Progress view**: list /api/matches, per-player trend lines (hits, % in, errors per point, net time, top speed) matched by name; see TASKS.md (started, not shipped).
-- [ ] One-command pipeline for a new video: `python3 pipeline/run.py --video <file>`, including calibration guidance and the Astra budget estimate before spending.
-- [ ] Progress/status page in the app showing pipeline stage status and data coverage.
+- [x] One-command pipeline for a new video (shipped: `run.py new --video <file>`, then `run.py all`; calibration guidance and the Astra cost estimate before spending).
+- [x] Progress/status page in the app showing pipeline stage status and data coverage (shipped: Pipeline tab, `/api/status`).

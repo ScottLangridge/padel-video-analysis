@@ -18,6 +18,10 @@ PORT=3001 node src/server.js
 scripts/test.sh             # every suite: node, python (.venv), match.json validation; -v for output
 ```
 
+Setup (once): Node >= 22, Python 3.12 in `.venv` from `requirements.txt` (only the pipeline and
+the Python tests need it), ffmpeg, and Playwright with its Chromium in `~/browser-tools` (browser
+QA and UI snapshots only). The commands are in [meta/ENVIRONMENT.md](meta/ENVIRONMENT.md#setup).
+
 - The server binds to **127.0.0.1**. In WSL2, a Windows browser normally reaches it at
   `http://localhost:3000` through WSL's localhost forwarding. If that does not work,
   `HOST=0.0.0.0 node src/server.js` and open the WSL IP. This exposes `data/` and `work/` to
@@ -34,7 +38,7 @@ scripts/test.sh             # every suite: node, python (.venv), match.json vali
 | **Viewer** | Video with **condensed mode** (C: dead time cut, only rallies), a **rally ribbon** (one block per rally, coloured by the winning pair; hatched = unsure, green foot = verified by you), overlays (court lines, player boxes, labels, ball trail, bounces, hits; keys 1–6), a top-down **minimap**, a filter bar, and a rally card where you can correct the result. |
 | **Insights** | The match report: score by set, key takeaways, strengths and things to work on per player, partner findings. Every finding is a statistical test (Benjamini–Hochberg, q = 0.1), and ▶ plays its clips. |
 | **Review** | Review queue: check points quickly with the keyboard (points I lost, my errors, unsure winners, pipeline-flagged). Your answers go to `overrides.json`. |
-| **Stats** | Partnership table plus a comparison table of ~35 metrics for P1–P4 (▲/▼ only where significant), shot mix, small multiples, CSV export. |
+| **Stats** | Partnership table plus a comparison table of 52 metrics for P1–P4 (▲/▼ only where significant), shot mix, small multiples, CSV export. |
 | **Player card** | One printable page per player: key stats against the match average, strengths and weaknesses, heatmap, serve map, error map. |
 | **Rally replay** | Animated 3D replay of the rally at the playhead, synced to the video. Camera presets (incl. the real camera's view) on keys 1–4. Dashed = physics-filled ball. |
 | **Shot explorer** | Every shot's ball flight on one court. Filter by hitter, phase, contact zone, type and outcome. Play one shot or all of them. |
@@ -60,7 +64,7 @@ assets/<video>.mp4  (1080p50, gitignored)
    │
    ├─ proxy ─ calibrate ─ activity ─ players ─ rallies_local            LOCAL CV (free)
    ├─ astra_overview ─ astra_annotate ─ astra_merge ─ astra_endings      ASTRA (video model, paid)
-   ├─ ball (needs Astra rally windows + hit times)                       LOCAL CV
+   ├─ ball ─ shots (need Astra rally windows + hit times)                LOCAL CV
    └─ fuse (+ score_model HMM)  ──►  data/<match>/match.json + tracks.json   (docs/SCHEMA.md)
                                           │   + overrides.json (your corrections)
                                           ▼
@@ -70,7 +74,10 @@ assets/<video>.mp4  (1080p50, gitignored)
 - **Local CV** does everything that needs pixels and geometry: the court homography and 3D camera
   ([CALIBRATION](docs/CALIBRATION.md)), player detection, tracking and identity at 5 Hz
   ([PLAYERS](docs/PLAYERS.md)), the ball tracker (candidate detection, a small CNN verifier, 3D
-  ballistic flight fitting; [BALL](docs/BALL.md)), activity and in-play windows.
+  ballistic flight fitting; [BALL](docs/BALL.md)), shot types from ball and pose features
+  (`shots`), activity and in-play windows. Run order (`run.py`): proxy, calibrate, activity,
+  astra_overview, players, rallies_local, astra_annotate, astra_merge, ball, shots, astra_endings,
+  fuse.
 - **GPT 6.3 Astra** does only what needs *understanding video over time*: rally boundaries,
   server, every hit with its time and hitter, the ending, and who won the point (a 1 fps
   full-match pass, a 4 fps endings pass, targeted adjudication). CV cannot reliably tell a point's
@@ -84,10 +91,13 @@ assets/<video>.mp4  (1080p50, gitignored)
 ## Data quality, honestly
 
 On `court7_2026-12-16`: warm-up, then a best-of-3 match that **P1+P2 (team A) won 6-3, 7-5**, then
-about 25 minutes of unscored practice with the partners swapped (P1+P4 vs P2+P3). 195 rallies
-(125 in the match, 70 in practice), 1307 shots. The session's phases come from the players
-(`phases` in `match_config.json`); practice rallies play in the Viewer but are not points and do
-not enter any stat.
+about 25 minutes of unscored practice with the partners swapped (P1+P4 vs P2+P3). Ends swapped
+only at set breaks. 195 rallies (125 in the match, 70 in practice), 1307 shots. The session's
+phases come from the players (`phases` in `match_config.json`); practice rallies play in the
+Viewer but are not points and do not enter any stat. (A "set 3" that the pipeline once
+reconstructed was this practice.)
+
+Figures below are as of 2026-12-17 (tidy-up branch), with their source in brackets.
 
 **Reliable**
 - **Rally segmentation**: start/end of every rally. Adjudication found no missed points.
@@ -98,14 +108,23 @@ not enter any stat.
   ball contact).
 
 **Weaker, treat with care**
-- **Point winners** come from a model posterior: median confidence **0.97**, 132 of 187 above 0.9.
-  Set 1 on its own evidence is uncertain (A 0.64); the result the players gave (A won 2-0) and
-  set 2 (A at 0.999) settle it as 6-3. Unsure rallies are hatched on the ribbon.
-- **Ball**: ~70–80 % of confident (conf ≥ 0.5) positions are on the ball (68 % clearly, more
-  plausibly). Bounces at conf ≥ 0.5 are 95 % right. About half of play time has a confident
-  position. The rest is physics fill, drawn dashed.
-- **Shot types** (bandeja, víbora, lob, ...) come from Astra at 1 fps and are weak (two calls
-  agree on 2 of 3). A local classifier (`pipeline/shots.py`) was in progress at the time of writing.
+- **Point winners** come from a model posterior: median confidence **0.99**, 101 of the 123 match
+  rallies with a winner above 0.9 (`rallies[].prov.winner_team.confidence` in
+  `data/court7_2026-12-16/match.json`). The result the players gave (A won 2-0) is a hard
+  constraint; each set's evidence alone also prefers A (`work/<match>/fuse_report.md`, "Phases").
+  Only 18 of 21 games are fully explained by the observed rallies (same report, "Score model").
+  Unsure rallies are hatched on the ribbon.
+- **Ball, video overlay**: the marker is on a visible ball (within 24 source px) on **97.8 %**
+  (95 % interval 95.8–98.8) of the blind TEST frames, and drawn on 6 of 60 frames without a ball
+  ([BALL_BENCH](docs/BALL_BENCH.md), session report `meta/sessions/2026-12-17-ball-overlay-blind-benchmark.md`).
+- **Ball, 3D flights** (what the stats use; last measured on tracker v3, [BALL](docs/BALL.md#accuracy)):
+  of 120 random confident (conf ≥ 0.5) positions, 68 % are clearly on the ball and 87 % on it or
+  plausibly so. Contacts at conf ≥ 0.5 are 95 % right (58 of 61). 47 % of play time has a
+  confident position; the rest is physics fill, drawn dashed.
+- **Shot types** (bandeja, víbora, lob, ...): the local classifier (`pipeline/shots.py`, stage
+  `shots`) gets 43 of 55 hand labels right against Astra's 28 (11 of 16 vs 5 of 16 on the
+  validation split; [PIPELINE](docs/PIPELINE.md#shots)). fuse uses its type when its confidence
+  is at least 0.3, else Astra's. Still weak: treat per-type stats with care.
 - **Walls** (glass/fence contacts) are hints only: most are not visible to the camera.
 
 **Fixing the data** (never re-runs the pipeline): use the **Review** tab (keys above), or the
@@ -121,7 +140,7 @@ show as warnings.
 
 | I want to change… | Edit |
 |---|---|
-| Court zones (net < 4.5 m, no-man's land, back) | `ZONES` in `web/js/config.js` (and `ZONES` in `pipeline/model.py` to match) |
+| Court zones (net < 4.5 m, no-man's land, back) | `ZONES` in `web/js/config.js` (and `ZONES` in `pipeline/schema.py` to match) |
 | Team / player colours | `TEAM_COLOURS`, `PLAYER_COLOURS` in `web/js/config.js`; per player: `players.P1.colour` in `overrides.json`; CSS tokens at the top of `web/css/app.css` |
 | Player names / team names | Click a name in the Viewer's Players panel, or `players.P1.name` / `match.teams.A.name` in `data/<match>/overrides.json`; defaults `TEAM_NAMES` in `config.js` |
 | Condensed playback padding, confidence thresholds | `PLAYBACK`, `CONFIDENCE` in `web/js/config.js` |
@@ -135,7 +154,7 @@ show as warnings.
 | Keyboard shortcuts | `web/js/viewer/keyboard.js` (Viewer), `web/js/views/review.js`, `web/js/views/replay.js` |
 | Astra prompts | Templates in `pipeline/prompts/`, copied per match to `data/<match>/astra/prompts/` by `run.py new` (edit the per-match copy for one match); player clothing descriptors: `players` in `data/<match>/match_config.json` |
 | Match-specific facts (paths, changeovers, descriptors) | `data/<match>/match_config.json` (read via `pipeline/config.py`) |
-| Data model | `docs/SCHEMA.md`, `pipeline/model.py` (writer/validator), `web/js/model.js` (loader) |
+| Data model | `docs/SCHEMA.md`, `pipeline/model.py` (writer/validator; facade over `schema.py`, `geometry.py`, `overrides.py`, `validation.py`), `web/js/model.js` (loader) |
 
 ## Process a new match
 
@@ -158,12 +177,13 @@ python3 pipeline/run.py status --match <id>           # or the app's Pipeline ta
 - CV stages are slow on this CPU (players ~1.6 h, ball 2–4 h) and resumable. Details:
   [PIPELINE](docs/PIPELINE.md#process-a-new-match).
 
-## Astra usage tonight
+## Astra usage (court7)
 
-From `meta/ASTRA_USAGE.md`: **73 calls**, **3.81M input tokens** (1.00M of them cached) and
-**136k output tokens**, about 3.95M in all. Breakdown: experiments ~0.26M,
-full-match annotation 1.76M, endings pass 1.51M, adjudication 0.18M, app visual QA 0.11M,
-plus a 9k smoke test.
+As of 2026-12-17, `python3 pipeline/run.py status --match court7_2026-12-16` (totals of
+`meta/ASTRA_USAGE.md`): **81 calls**, **4.40M input tokens** (1.11M of them cached) and **150k
+output tokens**. The big items (SUMMARY rows of the ledger): experiments ~0.26M, full-match
+annotation 1.76M, endings pass 1.23M + redo 0.28M, adjudication 0.18M + round 2 0.52M, app visual
+QA 0.11M. The ledger is the current source.
 
 Raw answers are cached in `work/court7_2026-12-16/astra/` (gitignored; never delete it). The
 merged results are committed in `data/court7_2026-12-16/astra/` (`annotations.json`,
@@ -177,13 +197,14 @@ re-requests a cached answer, so re-running anything on this match costs no credi
 |---|---|
 | `src/server.js` | Dependency-free static + API server (range requests, overrides PUT/PATCH, `/api/status`) |
 | `web/` | The app: `index.html`, `calibrate.html`, `js/` (viewer, views, analyses, insights), `css/` |
-| `pipeline/` | Python stages, `run.py` orchestrator, `prompts/` (Astra templates), `models/` (ball verifier weights) |
+| `pipeline/` | Python stages, `run.py` orchestrator, packages `fusion/` and `player_tracking/`, `prompts/` (Astra templates), `models/` (ball verifier weights). Layout: [AGENTS.md](AGENTS.md#layout) |
+| `tools/ball/` | Ball research tools (`python -m tools.ball.<name>`: check sheets, labels, diagnosis, verifier training); the pipeline never imports them |
 | `data/<match>/` | Committed outputs: `match.json`, `tracks.json`, `match_config.json`, calibration, merged Astra results, `overrides.json` once you correct something |
 | `work/<match>/` | Regenerable stage outputs, raw Astra cache, proxies (gitignored) |
 | `assets/` | Source videos (gitignored) |
-| `docs/` | [PIPELINE](docs/PIPELINE.md), [SCHEMA](docs/SCHEMA.md), [WEB](docs/WEB.md), [ANALYSES](docs/ANALYSES.md), [BALL](docs/BALL.md), [PLAYERS](docs/PLAYERS.md), [CALIBRATION](docs/CALIBRATION.md) |
+| `docs/` | [PIPELINE](docs/PIPELINE.md), [SCHEMA](docs/SCHEMA.md), [WEB](docs/WEB.md), [ANALYSES](docs/ANALYSES.md), [BALL](docs/BALL.md), [BALL_BENCH](docs/BALL_BENCH.md), [PLAYERS](docs/PLAYERS.md), [CALIBRATION](docs/CALIBRATION.md) |
 | `tests/` | Node and Python suites, run by `scripts/test.sh` |
-| `scripts/` | `test.sh` |
+| `scripts/` | `test.sh` (all tests), `golden.sh` (pipeline/analysis regression check), `ui-snapshots.mjs` (UI regression check), `ball-bench.mjs` + `ballbench-lib.mjs` + `ball-marker.mjs` (ball overlay benchmark), `browser.cjs` (Playwright helper) |
 | `prototype/` | The earlier throwaway prototype. Reference only, nothing here depends on it |
 | `meta/` | Project notes, listed below |
 
@@ -191,5 +212,6 @@ re-requests a cached answer, so re-running anything on this match costs no credi
 done and open) · [LOGBOOK](meta/LOGBOOK.md) (what was done overnight, by whom, with measured
 results) · [IDEAS](meta/IDEAS.md) (feature backlog) · [reviews/](meta/reviews/) (adversarial
 reviews and Astra's visual QA of the app) · [ASTRA](meta/ASTRA.md) /
-[ASTRA_USAGE](meta/ASTRA_USAGE.md) · [ENVIRONMENT](meta/ENVIRONMENT.md) (venv, CPU notes) ·
-[AGENTS.md](AGENTS.md) (rules and lessons learned for agents).
+[ASTRA_USAGE](meta/ASTRA_USAGE.md) · [ENVIRONMENT](meta/ENVIRONMENT.md) (setup, venv, CPU notes) ·
+[PROTOTYPE_NOTES](meta/PROTOTYPE_NOTES.md) · [sessions/](meta/sessions/) (session reports and
+transcripts) · [AGENTS.md](AGENTS.md) (rules and lessons learned for agents).
