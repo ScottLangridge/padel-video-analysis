@@ -106,7 +106,7 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
   layer). Undo (in the toast) and "Back to the detected result" must *remove* override keys:
   in an override a null deletes the field, and the server's PATCH keeps nulls. So a change is
   `{rallyId, set, remove}`; a removal reads `overrides.json`, applies the local layer and the
-  change, and PUTs it back with `If-Match` (one retry on 412). The pipeline values for revert
+  change, and PUTs it back with `If-Match` (one retry on 412). A removal the server did not get stays in the local layer as `_pending_remove` (loadMatch strips those keys from `overrides.json`; the next save replays them). Saves of one match run one at a time; a held A / B key does not repeat. The pipeline values for revert
   are kept at load in `match.pipelineResults`. A fast review loop: filter bar "Result: Unsure
   only" (condensed playback then plays only those), watch, press A or B; the corrected rally
   leaves the playlist and playback moves on. The score is not recomputed from corrections.

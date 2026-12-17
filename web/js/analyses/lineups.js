@@ -158,7 +158,8 @@ export default {
                                serve: { won: [], n: 0 }, ret: { won: [], n: 0 }, tentative: [], opponents: new Set() }));
           order.push(id);
         }
-        p.opponents.add(pairId(lu[t === "A" ? "B" : "A"]));
+        const opp = pairId(lu[t === "A" ? "B" : "A"]);
+        if (opp) p.opponents.add(opp);
         const s = setOf(r);
         if (s != null && !p.sets.includes(s)) p.sets.push(s);
         const clip = rallyClip(r);

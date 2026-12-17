@@ -11,10 +11,11 @@ function describe(match, r) {
 }
 
 async function commit(match, state, r, patch, message, undo) {
-  // Loaded lazily: the analyses are not needed to start the Viewer.
-  (await import("../analyses/index.js")).invalidate(match);
+  // Save first; the analyses are loaded lazily (not needed to start the Viewer).
+  const saving = persist(match.id, patch);
+  try { (await import("../analyses/index.js")).invalidate(match); } catch (e) { console.error(e); }
   state.emit("results", r);
-  const res = await persist(match.id, patch);
+  const res = await saving;
   const where = res.saved === "server" ? "" : ` (saved in this browser only: ${res.why})`;
   toast(`${message}${where}`, { kind: res.saved === "server" ? "info" : "warn", ms: undo ? 6000 : 3500,
                                 action: undo ? { label: "Undo", fn: undo } : null });

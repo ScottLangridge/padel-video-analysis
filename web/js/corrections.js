@@ -62,14 +62,16 @@ export function revertResult(match, r) {
   const orig = match?.pipelineResults?.get?.(r.id);
   r.prov = { ...(r.prov ?? {}) };
   for (const k of keys) {
-    if (orig) r[k] = orig[k];
+    r[k] = orig ? orig[k] : null;   // a rally created by an override has no pipeline value
     if (orig?.prov?.[k]) r.prov[k] = orig.prov[k]; else delete r.prov[k];
   }
   return { rallyId: r.id, set: {}, remove: keys };
 }
 
 /** Apply a change to an override layer (a new object): set fields, remove keys, drop empty records. */
-export function applyChange(layer, { rallyId, set = {}, remove = [] }) {
+export const PENDING = "_pending_remove";
+
+export function applyChange(layer, { rallyId, set = {}, remove = [] }, { track = false } = {}) {
   const out = mergePatch(layer ?? {}, Object.keys(set).length ? { rallies: { [rallyId]: set } } : {}, { keepNulls: true });
   const rec = out.rallies?.[rallyId];
   if (rec && remove.length) {
@@ -78,6 +80,26 @@ export function applyChange(layer, { rallyId, set = {}, remove = [] }) {
     out.rallies = { ...out.rallies };
     if (Object.keys(next).length) out.rallies[rallyId] = next; else delete out.rallies[rallyId];
   }
+  // The local layer remembers removals the server has not confirmed yet ("_" keys are
+  // annotations, never applied as data): loadMatch strips them from overrides.json and the
+  // next persist replays them. A later set of the same key cancels the pending removal.
+  if (track) {
+    const pend = { ...(out[PENDING] ?? {}) };
+    const keys = new Set(pend[rallyId] ?? []);
+    for (const k of remove) keys.add(k);
+    for (const k of Object.keys(set)) keys.delete(k);
+    if (keys.size) pend[rallyId] = [...keys]; else delete pend[rallyId];
+    if (Object.keys(pend).length) out[PENDING] = pend; else delete out[PENDING];
+  }
+  return out;
+}
+
+/** Delete the pending removals of a local layer from another layer (a new object). */
+export function stripPending(layer, local) {
+  const pend = local?.[PENDING];
+  if (!layer || !pend) return layer;
+  let out = layer;
+  for (const [id, keys] of Object.entries(pend)) out = applyChange(out, { rallyId: id, remove: keys });
   return out;
 }
 
@@ -87,33 +109,48 @@ export function applyChange(layer, { rallyId, set = {}, remove = [] }) {
  * overrides.json, apply the local layer and the change, and PUT it back with If-Match
  * (retried once on a conflict). Resolves to { saved: "server" | "local", why? }.
  */
-export async function persist(matchId, change, { fetchImpl = globalThis.fetch } = {}) {
-  const local = applyChange(readLocalOverrides(matchId) ?? { schema: "padel-overrides/1", match_id: matchId }, change);
-  writeLocalOverrides(matchId, local);
+const queues = new Map();   // matchId -> promise: saves of one match run one at a time
+
+export function persist(matchId, change, opts = {}) {
+  const run = (queues.get(matchId) ?? Promise.resolve()).then(() => persistNow(matchId, change, opts));
+  queues.set(matchId, run.catch(() => {}));
+  return run;
+}
+
+function safeWrite(matchId, layer) {
+  try { writeLocalOverrides(matchId, layer); return true; } catch { return false; }
+}
+
+async function persistNow(matchId, change, { fetchImpl = globalThis.fetch } = {}) {
+  const local = applyChange(readLocalOverrides(matchId) ?? { schema: "padel-overrides/1", match_id: matchId }, change, { track: true });
+  const stored = safeWrite(matchId, local);
   const url = `${DATA_BASE}/${matchId}/overrides.json`;
   const why = (res) => res.status === 403 ? "the server only accepts edits from localhost"
     : res.status === 409 ? "overrides.json has a syntax error; fix it by hand" : `server said ${res.status}`;
+  const failed = (w) => ({ saved: "local", why: stored ? w : `${w}; and this browser could not store it either` });
   try {
     let res;
-    if (!change.remove?.length) {
-      res = await fetchImpl(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(local) });
+    if (!local[PENDING]) {
+      const { [PENDING]: _, ...body } = local;
+      res = await fetchImpl(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     } else {
       for (let attempt = 0; attempt < 2; attempt++) {
         const cur = await fetchImpl(url, { cache: "no-store" });
-        if (!cur.ok && cur.status !== 404) return { saved: "local", why: why(cur) };
+        if (!cur.ok && cur.status !== 404) return failed(why(cur));
         const etag = cur.ok ? cur.headers.get("ETag") : null;
         const base = cur.ok ? await cur.json() : { schema: "padel-overrides/1", match_id: matchId };
         // The local layer holds this change and any edits that never reached the server.
-        const next = applyChange(mergePatch(base, local, { keepNulls: true }), { ...change, set: {} });
+        const { [PENDING]: _, ...data } = local;
+        const next = stripPending(mergePatch(base, data, { keepNulls: true }), local);
         res = await fetchImpl(url, { method: "PUT", body: JSON.stringify(next),
-          headers: { "Content-Type": "application/json", ...(etag ? { "If-Match": etag } : {}) } });
+          headers: { "Content-Type": "application/json", "If-Match": etag ?? '"none"' } });
         if (res.status !== 412) break;
       }
     }
-    if (res.ok) { writeLocalOverrides(matchId, null); return { saved: "server" }; }
-    return { saved: "local", why: why(res) };
+    if (res.ok) { safeWrite(matchId, null); return { saved: "server" }; }
+    return failed(why(res));
   } catch {
-    return { saved: "local", why: "server not reachable" };
+    return failed("server not reachable");
   }
 }
 

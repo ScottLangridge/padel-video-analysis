@@ -41,7 +41,7 @@ export async function loadMatch(matchId, opts = {}) {
   const guess = "tracks.json";
   const tracksP = fetchJson(`${base}/${guess}`).catch((e) => ({ error: e }));
   const overridesP = opts.overrides === false ? Promise.resolve(null)
-    : fetchJson(`${base}/overrides.json`).catch((e) => ({ error: e }));
+    : fetchJson(`${base}/overrides.json`, { cache: "no-store" }).catch((e) => ({ error: e }));
   const raw = await fetchJson(`${base}/match.json`);
   if (!raw) throw new Error(`match not found: ${base}/match.json`);
 
@@ -59,14 +59,22 @@ export async function loadMatch(matchId, opts = {}) {
   else if (ov) layers.push(ov);
   if (opts.local !== false) {
     const lo = readLocalOverrides(matchId, warnings);
-    if (lo) layers.push(lo);
+    if (lo) {
+      // Removals the server has not confirmed yet (corrections.js): drop those keys from the
+      // server layer, so an unsaved revert does not come back on reload.
+      for (const [id, keys] of Object.entries(lo._pending_remove ?? {})) {
+        const rec = layers[0]?.rallies?.[id];
+        if (rec) for (const k of keys) delete rec[k];
+      }
+      layers.push(lo);
+    }
   }
   layers.push(...(opts.extraOverrides ?? []));
   return buildModel(raw, { overrides: layers, warnings });
 }
 
-async function fetchJson(url) {
-  const res = await fetch(url);
+async function fetchJson(url, init) {
+  const res = await fetch(url, init);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();

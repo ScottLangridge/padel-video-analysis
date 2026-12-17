@@ -35,6 +35,8 @@ export function bindKeys({ player, state, viewer, isViewerActive }) {
     const layer = LAYERS.find((l) => l.key === e.key);
     const fn = actions[k] ?? (layer ? () => viewer.overlay.toggle(layer.id) : null);
     if (!fn) return;
+    // A held A / B must not go on to correct the next rally of an "Unsure only" playlist.
+    if (e.repeat && (k === "a" || k === "b")) { e.preventDefault(); return; }
     e.preventDefault();
     // A focused button would also "click" on space; blur it so space means play/pause.
     if (document.activeElement?.tagName === "BUTTON") document.activeElement.blur();

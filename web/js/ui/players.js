@@ -56,7 +56,7 @@ export function renderPlayers(el, match, state) {
   };
 
   const resetBtn = h("button.link.reset-local", {
-    title: "Forget renames saved only in this browser, then reload",
+    title: "Forget edits (renames, results) saved only in this browser, then reload",
     on: { click: () => {
       if (!confirm("Forget the edits saved only in this browser and reload?")) return;
       clearLocalOverrides(match.id);
@@ -67,6 +67,7 @@ export function renderPlayers(el, match, state) {
   el.after(resetBtn);
 
   state.on("players", () => { draw(); syncReset(); });
+  state.on("results", () => setTimeout(syncReset, 1500));   // after the save settles
   draw();
   syncReset();
 }

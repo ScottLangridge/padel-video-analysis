@@ -145,6 +145,24 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
   check(!server.rallies.R1 && server.rallies.R5.end_reason === "net", "remove: key gone on the server, other edits kept");
   res = await corr.persist("mx", { rallyId: "R2", set: { winner_team: "A" }, remove: [] }, { fetchImpl: async () => { throw new Error("down"); } });
   check(res.saved === "local" && readLocalOverrides("mx")?.rallies?.R2?.winner_team === "A", "server down: kept in the local layer");
+  // A removal the server never saw stays pending in the local layer and is replayed later.
+  server = { schema: "padel-overrides/1", rallies: { R5: { end_reason: "net" } } };
+  res = await corr.persist("mx", { rallyId: "R5", set: {}, remove: ["end_reason"] }, { fetchImpl: async () => { throw new Error("down"); } });
+  check(res.saved === "local" && readLocalOverrides("mx")?._pending_remove?.R5?.join() === "end_reason", "failed removal kept as pending");
+  calls.length = 0;
+  res = await corr.persist("mx", { rallyId: "R7", set: { winner_team: "B" }, remove: [] }, { fetchImpl: fake });
+  check(res.saved === "server" && calls.join() === 'GET,PUT "e1"' && !server.rallies.R5 && server.rallies.R2.winner_team === "A" && server.rallies.R7.winner_team === "B",
+        `pending removal replayed with the next save, earlier local edit too (${calls}, ${JSON.stringify(server)})`);
+  check(readLocalOverrides("mx") === null && !("_pending_remove" in server), "local layer cleared, no annotation on the server");
+  // Saves of one match are serialised: two quick saves never clear each other's edits.
+  const order = [];
+  const slow = async (url, o = {}) => { order.push(JSON.parse(o.body ?? "{}").rallies ? Object.keys(JSON.parse(o.body).rallies).join("+") : "?"); await new Promise((r) => setTimeout(r, 20)); return { ok: true, status: 200 }; };
+  await Promise.all([corr.persist("my", { rallyId: "R1", set: { winner_team: "A" }, remove: [] }, { fetchImpl: slow }),
+                     corr.persist("my", { rallyId: "R2", set: { winner_team: "B" }, remove: [] }, { fetchImpl: slow })]);
+  check(order.join() === "R1,R2", `persist calls run one after the other (${order})`);
+  // A set cancels a pending removal of the same key.
+  const lay = corr.applyChange(corr.applyChange({}, { rallyId: "R1", remove: ["winner_team"] }, { track: true }), { rallyId: "R1", set: { winner_team: "A" } }, { track: true });
+  check(!lay._pending_remove && lay.rallies.R1.winner_team === "A", "set cancels the pending removal");
 
   // Filter bar "Result".
   const fixed = structuredClone(r);
