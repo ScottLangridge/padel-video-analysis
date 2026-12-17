@@ -62,3 +62,4 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [~] Investigate low net-zone time (zones vs position bias)
 - [ ] Client-side score recompute after manual winner corrections (port the deterministic tally; posterior stays from fuse)
 - [ ] New feature ideas backlog → meta/IDEAS.md (orchestrator to curate)
+- [ ] Validate top speed (1.5–2.2 m/s seems low; check smoothing vs 5 Hz sampling; use raw 0.2 s displacements with outlier rejection)
