@@ -13,14 +13,14 @@
 
 import * as model from "../model.js";
 import { eventsBetween, sampleTrack, trackSamples, pxFromCourt } from "../model.js";
-import { COURT } from "../config.js";
+import { COURT, BALL_COLOURS } from "../config.js";
 import { alpha, stackLabels } from "../ui/dom.js";
 import { isConfident, ballWindow } from "../ballpath.js";
 import { shortName } from "../ui/names.js";
 
-const BALL = "#e4f25c";         // optic yellow: the ball and nothing else
+const BALL = BALL_COLOURS.ball;
 let FONT = "sans-serif";      // set from the CSS --font-ui variable by Overlay
-const IN = "#5fd39a", OUT = "#ff5d5d", UNKNOWN = "#b9c4c2";
+const { in: IN, out: OUT, unknown: UNKNOWN } = BALL_COLOURS;
 
 // Keep gaps explicit. sampleTrack fills a missing endpoint from its neighbour,
 // which would freeze the ball or interpolate between unrelated trajectories.

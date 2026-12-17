@@ -35,6 +35,14 @@ export const ZONES = [
 // Condensed playback: how much video to keep around each play segment (seconds).
 export const PLAYBACK = { padBefore: 1.5, padAfter: 1.5, mergeGapBelow: 2.0 };
 
+// The ball and its contacts, in every canvas / SVG renderer (overlay, minimap, replay, explorer,
+// calibration page). CSS keeps the same values as tokens in css/app.css (--ball, --in, --out).
+export const BALL_COLOURS = Object.freeze({
+  ball: "#e4f25c",      // optic yellow: the ball and nothing else
+  in: "#5fd39a", out: "#ff5d5d", unknown: "#b9c4c2",
+  wall: "#8fd3ff", netHit: "#f18a59",
+});
+
 export const TEAM_COLOURS = { A: "#e6553a", B: "#3a8fe6" };
 export const TEAM_NAMES = { A: "Team A", B: "Team B" };   // defaults; match.teams / overrides win
 

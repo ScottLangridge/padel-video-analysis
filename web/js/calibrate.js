@@ -7,24 +7,27 @@
 // shows at once (lines off the paint). Landmark names: pipeline/calib_setup.py LANDMARKS.
 import { h, svg } from "./ui/dom.js";
 import { applyH, homographyFromPoints } from "./geometry.js";
+import { COURT, BALL_COLOURS } from "./config.js";
 
+// Court coordinates from config.js COURT: x = ±halfWidth (5), y = ±halfLength (10), ±serviceLine (6.95), 0.
+const W = COURT.halfWidth, L = COURT.halfLength, S = COURT.serviceLine;
 const LANDMARKS = [
-  ["far_left_corner", -5, 10, "Far left corner (back wall meets the left side)"],
-  ["far_right_corner", 5, 10, "Far right corner"],
-  ["far_service_left", -5, 6.95, "Far service line, left end"],
-  ["far_T", 0, 6.95, "Far T (centre line meets the far service line)"],
-  ["far_service_right", 5, 6.95, "Far service line, right end"],
-  ["net_post_left_base", -5, 0, "Net post, left, at the floor"],
-  ["net_post_right_base", 5, 0, "Net post, right, at the floor"],
-  ["near_service_left", -5, -6.95, "Near service line, left end"],
-  ["near_T", 0, -6.95, "Near T"],
-  ["near_service_right", 5, -6.95, "Near service line, right end"],
-  ["near_left_corner", -5, -10, "Near left corner (often below the frame)"],
-  ["near_right_corner", 5, -10, "Near right corner (often below the frame)"],
+  ["far_left_corner", -W, L, "Far left corner (back wall meets the left side)"],
+  ["far_right_corner", W, L, "Far right corner"],
+  ["far_service_left", -W, S, "Far service line, left end"],
+  ["far_T", 0, S, "Far T (centre line meets the far service line)"],
+  ["far_service_right", W, S, "Far service line, right end"],
+  ["net_post_left_base", -W, 0, "Net post, left, at the floor"],
+  ["net_post_right_base", W, 0, "Net post, right, at the floor"],
+  ["near_service_left", -W, -S, "Near service line, left end"],
+  ["near_T", 0, -S, "Near T"],
+  ["near_service_right", W, -S, "Near service line, right end"],
+  ["near_left_corner", -W, -L, "Near left corner (often below the frame)"],
+  ["near_right_corner", W, -L, "Near right corner (often below the frame)"],
 ];
 const COURT_LINES = [            // court segments drawn through the fitted homography
-  [[-5, -10], [-5, 10]], [[5, -10], [5, 10]], [[-5, 10], [5, 10]], [[-5, -10], [5, -10]],
-  [[-5, 6.95], [5, 6.95]], [[-5, -6.95], [5, -6.95]], [[0, -6.95], [0, 6.95]], [[-5, 0], [5, 0]],
+  [[-W, -L], [-W, L]], [[W, -L], [W, L]], [[-W, L], [W, L]], [[-W, -L], [W, -L]],
+  [[-W, S], [W, S]], [[-W, -S], [W, -S]], [[0, -S], [0, S]], [[-W, 0], [W, 0]],
 ];
 
 const params = new URLSearchParams(location.search);
@@ -111,15 +114,15 @@ async function main() {
       for (const [[x0, y0], [x1, y1]] of COURT_LINES) {
         const seg = [];
         for (let i = 0; i <= 40; i++) seg.push(applyH(f.H, x0 + (x1 - x0) * i / 40, y0 + (y1 - y0) * i / 40));
-        overlay.append(svg("polyline", { points: seg.map((p) => p.join(",")).join(" "), fill: "none", stroke: "#5fd39a", "stroke-width": 2, opacity: 0.85 }));
+        overlay.append(svg("polyline", { points: seg.map((p) => p.join(",")).join(" "), fill: "none", stroke: BALL_COLOURS.in, "stroke-width": 2, opacity: 0.85 }));
       }
     }
     for (const [k] of LANDMARKS) {
       if (!pts.has(k)) continue;
       const [u, v] = pts.get(k);
       const on = k === active;
-      overlay.append(svg("circle", { cx: u, cy: v, r: on ? 9 : 6, fill: "none", stroke: on ? "#ffffff" : "#e4f25c", "stroke-width": 3 }),
-        svg("circle", { cx: u, cy: v, r: 1.5, fill: "#e4f25c" }));
+      overlay.append(svg("circle", { cx: u, cy: v, r: on ? 9 : 6, fill: "none", stroke: on ? "#ffffff" : BALL_COLOURS.ball, "stroke-width": 3 }),
+        svg("circle", { cx: u, cy: v, r: 1.5, fill: BALL_COLOURS.ball }));
     }
     list.replaceChildren(...LANDMARKS.map(([k, , , label]) => {
       const p = pts.get(k);
@@ -178,7 +181,7 @@ async function main() {
     g.clearRect(0, 0, 190, 190);
     const sx = img.naturalWidth / W;
     g.drawImage(img, (u - s / 2) * sx, (v - s / 2) * sx, s * sx, s * sx, 0, 0, 190, 190);
-    g.strokeStyle = "#e4f25c"; g.lineWidth = 1;
+    g.strokeStyle = BALL_COLOURS.ball; g.lineWidth = 1;
     g.beginPath(); g.moveTo(95, 0); g.lineTo(95, 190); g.moveTo(0, 95); g.lineTo(190, 95); g.stroke();
   });
   overlay.addEventListener("mouseleave", () => { loupe.style.display = "none"; });

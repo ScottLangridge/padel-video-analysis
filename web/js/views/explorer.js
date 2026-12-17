@@ -15,11 +15,11 @@ import { play, playable } from "./kit/play.js";
 import { chips, section, empty, tile, legend } from "./kit/controls.js";
 import { markerSwatch } from "./kit/court.js";
 import { shotRecords, filterRecords, summarise, breakdown, mirrored, PHASES, OUTCOMES, ZONES, NO_ZONE } from "./shotdata.js";
-import { COURT, OUTCOME_LABELS } from "../config.js";
+import { COURT, OUTCOME_LABELS, BALL_COLOURS } from "../config.js";
 import { isConfident } from "../ballpath.js";
 import { alpha } from "../ui/dom.js";
 
-const IN = "#5fd39a", OUT = "#ff5d5d", UNK = "#b9c4c2";
+const { in: IN, out: OUT, unknown: UNK } = BALL_COLOURS;
 const MAX_ROWS = 300;
 /** Height colour ramp, 0 m .. HEIGHT_MAX m: a hue ramp that stays bright on the blue court. */
 const HEIGHT_MAX = 5;
