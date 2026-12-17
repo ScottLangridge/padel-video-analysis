@@ -144,9 +144,10 @@ def result(m: Match, b: dict, version: str = VERSION) -> dict | None:
 
 
 def merged(r: dict | None) -> bool:
-    """An answer the merges use: status ok with an answer. Deliberately preserved (A-5): unlike
-    the endings and chunk jobs, frames_complete is not checked (all 11 cached answers have it)."""
-    return bool(r and r.get("status") == "ok" and r.get("answer"))
+    """An answer the merges use: status ok, an answer, and frames_complete not false (the model
+    said it saw every frame), as in the endings and chunk merges (A-5). Which answers `run` skips
+    is unchanged (AdjudicationJob.answered)."""
+    return bool(r and r.get("status") == "ok" and r.get("answer") and r["answer"].get("frames_complete", True))
 
 
 def merge(m: Match, batches: list[dict]) -> dict:

@@ -59,7 +59,7 @@ Details: meta/reviews/2026-12-17-tidy/PLAN.md "Deferred" and STATUS.md "Behaviou
 - [ ] P-17 run.py stage inputs miss real dependencies (players ← overview/match_config; ball ← players.json, ball_flight/verify/weights, `ball_*.py`, court.py).
 - [ ] W-1 player rename saves overrides by hand (can resurrect an unsaved revert; races a result save).
 - [ ] W-5 rally text formats disagree in edge cases; W-22 stale scoreboard tooltip.
-- [ ] A-2/A-4/A-5/A-11 latent Astra merge-safety bugs (no current output affected).
+- [x] A-2/A-4/A-5/A-11 latent Astra merge-safety bugs (no current output affected). Done round 2 (overview skips/merges only status ok or legacy parts; ask re-points tag files on a cache hit; adjudication merges drop frames_complete false; rebuilt answers get the delivery check).
 - [ ] B-2 shared default-argument RNG in contact_grid (track not reproducible); B-12 silent skip of the proxy sync.
 - [x] Stale codex flag `local-video` (see Astra tooling; needs the frozen cache-key constant first, A-1). Done round 2 (frozen `astra.KEY_FLAGS` hashed instead of CODEX_FLAGS; flag dropped; every key unchanged).
 - [ ] Silent excepts that change error reporting (corrections.js "server not reachable", review.js undo).
