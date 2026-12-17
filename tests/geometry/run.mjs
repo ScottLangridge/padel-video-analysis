@@ -5,16 +5,15 @@ import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { pxFromCourt, courtFromPx, pxFromCourt3d, courtFromPxAtHeight, homographyFromPoints, applyH } from "../../web/js/geometry.js";
+import { check as count, done } from "../lib/harness.mjs";
 
 const here = path.dirname(fileURLToPath(import.meta.url));
 const fx = JSON.parse(readFileSync(path.join(here, "fixture.json"), "utf8"));
 const PX_TOL = 0.5, M_TOL = 0.005;
-let fails = 0, n = 0;
 const d = (a, b) => Math.hypot(a[0] - b[0], a[1] - b[1]);
 function check(name, got, want, tol) {
-  n++;
   const ok = want === null ? got === null : got !== null && d(got, want) <= tol;
-  if (!ok) { fails++; console.error(`  FAIL ${name}: got ${JSON.stringify(got)} want ${JSON.stringify(want)}`); }
+  count(ok, `${name}: got ${JSON.stringify(got)} want ${JSON.stringify(want)}`);
 }
 let maxPx = 0;
 for (const [name, c] of Object.entries(fx.cases)) {
@@ -37,5 +36,4 @@ for (const [name, c] of Object.entries(fx.cases)) {
     check(`${name} homographyFromPoints(${k}) at the net post`, applyH(Hf, 5, 0), applyH(Hc, 5, 0), 1e-3);
   }
 }
-console.log(`geometry: ${n - fails} passed, ${fails} failed (max ground px diff ${maxPx.toExponential(2)})`);
-process.exit(fails ? 1 : 0);
+done({ blankLine: false, label: "geometry", suffix: ` (max ground px diff ${maxPx.toExponential(2)})` });

@@ -3,7 +3,6 @@
 // 2D context from several camera presets; shot records, filters and summaries are checked.
 //   node tests/views/run.mjs
 import { readFileSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { buildModel } from "../../web/js/model.js";
 import { ballSamples, ballRuns, confidencePieces, netCrossing, shotFlight, isConfident, CONFIDENT, ballWindow, inBallWindow, BALL_POST_ROLL } from "../../web/js/ballpath.js";
@@ -14,10 +13,8 @@ import { shotRecords, filterRecords, summarise, phaseOf, mirrored, netTape, brea
 import { run as runAnalysis } from "../../web/js/analyses/index.js";
 import { heightColour } from "../../web/js/views/explorer.js";
 import { rodrigues } from "../../web/js/geometry.js";
+import { REAL_MATCH, check, done, root, skipPart } from "../lib/harness.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-let fails = 0, n = 0;
-const check = (c, msg) => { n++; if (!c) { fails++; console.error(`  FAIL ${msg}`); } };
 const fin = Number.isFinite;
 const ZONE_IDS = ["net", "mid", "back"];
 
@@ -178,9 +175,9 @@ console.log("degraded");
 }
 
 // --- real -------------------------------------------------------------------------------
-const realRaw = load("court7_2026-12-16");
+const realRaw = load(REAL_MATCH);
 if (realRaw) {
-  console.log("court7_2026-12-16");
+  console.log(REAL_MATCH);
   const real = buildModel(realRaw);
   const R = exercise(real, "real");
   if (real.tracks?.ball) {
@@ -204,7 +201,7 @@ if (realRaw) {
     const flight = shotFlight(real, r0.shots[1]?.t, r0.shots[2]?.t);
     check(flight.length === 0 || new Set(flight.map((p) => p.flight)).size === 1, "real: shotFlight keeps one flight");
   } else console.log("  (no ball track in the real tracks.json yet)");
-} else console.log("(real match not present; skipped)");
+} else skipPart("real match not present");
 
 // One ball-visibility rule (overlay, minimap, replay): the rally's [start_t, end_t + post-roll].
 {
@@ -239,5 +236,4 @@ for (const [label, m] of [["synthetic", syn], ...(realRaw ? [["real", buildModel
     `${label}: per-hitter depth = placement`);
 }
 
-console.log(`views: ${n - fails} passed, ${fails} failed`);
-process.exit(fails ? 1 : 0);
+done({ blankLine: false, label: "views" });

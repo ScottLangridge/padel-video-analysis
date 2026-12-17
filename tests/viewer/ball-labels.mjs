@@ -24,3 +24,4 @@ for (const dir of fs.readdirSync("data")) {
     }
   }
 }
+console.log("ball labels ok");
