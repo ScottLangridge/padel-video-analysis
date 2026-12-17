@@ -112,10 +112,7 @@ def overview_parts(duration: float) -> list[tuple[float, float]]:
     return list(zip(edges, edges[1:]))
 
 
-def overview_usable(r: dict) -> bool:
-    """Can an overview part's answer be used (skipped by run, merged by astra_merge)? Status ok,
-    or no status at all: answers cached before ask() had a status (court7's, accepted by hand)."""
-    return r.get("status") in (None, "ok") and bool(r.get("answer"))
+overview_usable = J.overview_usable   # one rule, kept in the standard-library astra_job (run.py uses it)
 
 
 def run_overview(m: Match, dry_run: bool = False) -> int:

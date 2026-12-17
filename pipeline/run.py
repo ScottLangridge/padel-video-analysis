@@ -42,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from artefacts import ROOT  # noqa: E402  (the repo root, one definition)
 import config as C  # noqa: E402
 import artefacts  # noqa: E402
+import astra_job  # noqa: E402  overview_usable (standard library only)
 import match_cli  # noqa: E402
 import media  # noqa: E402  ffmpeg / ffprobe (standard library only)
 
@@ -293,7 +294,7 @@ def play_seconds(m: str) -> tuple[float, str]:
 def _estimate_overview(m: str) -> tuple[int, str]:
     dur = float(C.load(m)["video"]["source"]["duration"])
     n_parts = max(1, math.ceil(dur / OVERVIEW_PART_S))
-    calls = max(0, n_parts - len(_answers(m, "overview_")))
+    calls = max(0, n_parts - sum(map(astra_job.overview_usable, _answers(m, "overview_"))))
     return calls, f"{n_parts} part{'s' if n_parts > 1 else ''} of {dur / n_parts:.0f} s"
 
 
