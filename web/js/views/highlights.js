@@ -6,7 +6,7 @@ import { run } from "../analyses/index.js";
 import { playlistLabel } from "../analyses/highlights.js";
 import { buildUrl } from "../ui/urlstate.js";
 import { copyLink } from "../ui/share.js";
-import { hAttr, clear } from "./kit/dom.js";
+import { hAttr, clear, onActivateKey } from "./kit/dom.js";
 import { fmtNum, fmtTime } from "./kit/format.js";
 import { playerTag, playerName } from "./kit/labels.js";
 import { play } from "./kit/play.js";
@@ -43,7 +43,7 @@ export default function highlightsView() {
         li.title = "Play this rally";
         const go = () => play(ctx, [it.clip], `${pl.title}: rally ${it.index ?? it.rally_id}`);
         li.addEventListener("click", go);
-        li.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(); } });
+        onActivateKey(li, () => go());
       }
       return li;
     }));

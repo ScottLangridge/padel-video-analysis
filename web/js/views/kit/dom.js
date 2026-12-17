@@ -51,4 +51,9 @@ function appendAll(el, children) {
   }
 }
 
+/** Enter or Space on a focusable element runs fn(e), like a click (no default action). */
+export function onActivateKey(el, fn) {
+  el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); fn(e); } });
+}
+
 export const clear = (el) => { while (el.firstChild) el.firstChild.remove(); return el; };

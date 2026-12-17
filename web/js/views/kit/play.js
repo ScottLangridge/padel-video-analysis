@@ -2,6 +2,7 @@
 
 import { isNum } from "./format.js";
 import { hideTip } from "./tooltip.js";
+import { onActivateKey } from "./dom.js";
 
 /** Play clip windows [{t0,t1,rally_id}] through the shell player. Returns false if nothing to play. */
 export function play(ctx, clips, label) {
@@ -23,6 +24,6 @@ export function playable(el, ctx, clips, label) {
   if (!el.title) el.title = `Play ${n} clip${n === 1 ? "" : "s"}`;
   const go = (e) => { e.stopPropagation(); play(ctx, clips, label); };
   el.addEventListener("click", go);
-  el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); go(e); } });
+  onActivateKey(el, go);
   return el;
 }

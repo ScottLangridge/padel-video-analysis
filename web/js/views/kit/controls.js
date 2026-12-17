@@ -8,7 +8,7 @@ import { hAttr } from "./dom.js";
 /**
  * A row of toggle chips.
  * options: [{id, label, colour?}] ; value: id (single) or Set of ids (multi)
- * onChange(newValue)
+ * onChange(newValue). The returned element has setValue(v) to show a value set elsewhere.
  */
 export function chips(label, options, value, onChange, { multi = false } = {}) {
   const wrap = hAttr("div.pv-chips", { role: "group", "aria-label": label }, label ? hAttr("span.pv-chips-label", label) : null);
@@ -35,6 +35,7 @@ export function chips(label, options, value, onChange, { multi = false } = {}) {
     wrap.append(b);
   }
   render();
+  wrap.setValue = (v) => { value = v; render(); };
   return wrap;
 }
 

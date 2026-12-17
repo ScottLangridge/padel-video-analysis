@@ -343,10 +343,7 @@ export default function replayView() {
       listen(ctx, "play", () => { dirty = true; kick(); }),
       listen(ctx, "pause", () => { dirty = true; kick(); }),
     ];
-    const syncSpeed = () => {
-      const v = String(ctx.state.get("rate"));
-      for (const b of speedEl.querySelectorAll("button")) { b.classList.toggle("on", b.dataset.id === v); b.setAttribute("aria-pressed", b.dataset.id === v); }
-    };
+    const syncSpeed = () => speedEl.setValue(String(ctx.state.get("rate")));
     const stateOn = (k, fn) => { const off = ctx.state?.on?.(k, fn); if (typeof off === "function") offs.push(off); };
     stateOn("rate", syncSpeed);
     stateOn("players", () => { dirty = true; kick(); });

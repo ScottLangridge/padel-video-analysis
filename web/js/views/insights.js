@@ -8,7 +8,7 @@ import { report as insightReport, CATEGORIES } from "../insights/engine.js";
 import { matchSummary } from "../insights/summary.js";
 import { pairName } from "../analyses/lineups.js";
 import { ensureStylesheet } from "../ui/dom.js";
-import { hAttr, clear } from "./kit/dom.js";
+import { hAttr, clear, onActivateKey } from "./kit/dom.js";
 import { fmtTime, fracText, fmtStat } from "./kit/format.js";
 import { playerName, playerColour, teamColour } from "./kit/labels.js";
 import { play } from "./kit/play.js";
@@ -71,7 +71,7 @@ export default function insightsView() {
     if (onClick) {
       el.classList.add("pv-play"); el.tabIndex = 0; el.setAttribute("role", "button");
       el.addEventListener("click", onClick);
-      el.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); onClick(); } });
+      onActivateKey(el, () => onClick());
     }
     return el;
   }

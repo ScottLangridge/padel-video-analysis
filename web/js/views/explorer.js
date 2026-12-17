@@ -8,7 +8,7 @@
 // outcome's shape and colour, and the Breakdown under the court gives outcome counts, depth and
 // lane of the rally shots that landed in, and a per-hitter depth table (shotdata.js breakdown).
 
-import { hAttr, clear } from "./kit/dom.js";
+import { hAttr, clear, onActivateKey } from "./kit/dom.js";
 import { fmtTime, fmtNum } from "./kit/format.js";
 import { playerName, playerColour, playerTag } from "./kit/labels.js";
 import { play, playable } from "./kit/play.js";
@@ -295,7 +295,7 @@ export default function explorerView() {
         tr.addEventListener("pointerenter", () => setHover(r));
         tr.addEventListener("focus", () => setHover(r));
         tr.addEventListener("click", () => playRec(r));
-        tr.addEventListener("keydown", (e) => { if (e.key === "Enter" || e.key === " ") { e.preventDefault(); playRec(r); } });
+        onActivateKey(tr, () => playRec(r));
         rowsById.set(r.id, tr);
         body.append(tr);
       }
