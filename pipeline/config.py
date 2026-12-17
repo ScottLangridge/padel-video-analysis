@@ -64,9 +64,9 @@ def load(match: str) -> dict:
 
 def save(match: str, cfg: dict) -> Path:
     """Write data/<match>/match_config.json (indent 1) and drop load()'s cached copy, so this
-    process reads what was written. Every writer of the config goes through here."""
+    process reads what was written. Every writer of the config goes through here. The folder must
+    exist (run.py new creates it; sync-changeovers never did)."""
     p = config_path(match)
-    p.parent.mkdir(parents=True, exist_ok=True)
     p.write_text(json.dumps(cfg, indent=1) + "\n")
     load.cache_clear()
     return p

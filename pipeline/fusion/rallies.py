@@ -78,6 +78,13 @@ def overview_sides(ov, t, astra_near):
     return {near: "near", other(near): "far"}
 
 
+def _lineup_at_strict(lineups, t):
+    """The line-up teams at time t. Unlike config.lineup_at it does not clamp: a time before the
+    first line-up's from_s raises IndexError. This is fuse's historical behaviour, preserved
+    deliberately (behaviour-preserving tidy-up); whether to clamp is listed for a later decision."""
+    return [x for x in lineups if t >= x["from_s"]][-1]["teams"]
+
+
 def build(inp, src, stats) -> list[RallyWork]:
     """The rallies of the source (src.ann), in time order, with their shots and hit events."""
     works = []
@@ -91,7 +98,7 @@ def build(inp, src, stats) -> list[RallyWork]:
             st = prev_end + 0.01
             et = max(et, st)
         prev_end = et
-        lineup = C.lineup_at(src.lineups, st)["teams"]
+        lineup = _lineup_at_strict(src.lineups, st)
         tl = inp.tr.lineup_at(st)
         if tl is not None:
             stats.checks["lineup_checked"] += 1

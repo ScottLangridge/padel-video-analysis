@@ -420,6 +420,7 @@ def cmd_new(a) -> int:
         "players": {},
         "created": f"pipeline/run.py new, {dt.date.today().isoformat()}",
     }
+    cfg_p.parent.mkdir(parents=True, exist_ok=True)
     C.save(m, cfg)
     print(f"[new] {m}: {info['width']}x{info['height']} @ {info['fps']} fps, {info['duration'] / 60:.1f} min"
           f"{'' if info['has_audio'] else ', NO AUDIO (activity will use motion only)'} -> {rel(cfg_p)}")
