@@ -1,7 +1,7 @@
 // Uncertainty of a rate (analyses/uncertainty.js, comparison rows' `unc`).
 
 import { isNum } from "./format.js";
-import { h } from "./dom.js";
+import { hAttr } from "./dom.js";
 import { tip } from "./tooltip.js";
 
 const BASIS_TEXT = {
@@ -32,9 +32,9 @@ export function uncLines(u) {
 export function uncBar(st, u) {
   if (!u?.ci || !isNum(st?.v)) return null;
   const [lo, hi] = u.ci;
-  return h("span.pv-ci", { "aria-hidden": "true" },
-    h("i.pv-ci-range", { style: { left: `${(lo * 100).toFixed(1)}%`, width: `${Math.max(0.5, (hi - lo) * 100).toFixed(1)}%` } }),
-    h("i.pv-ci-val", { style: { left: `${(st.v * 100).toFixed(1)}%` } }));
+  return hAttr("span.pv-ci", { "aria-hidden": "true" },
+    hAttr("i.pv-ci-range", { style: { left: `${(lo * 100).toFixed(1)}%`, width: `${Math.max(0.5, (hi - lo) * 100).toFixed(1)}%` } }),
+    hAttr("i.pv-ci-val", { style: { left: `${(st.v * 100).toFixed(1)}%` } }));
 }
 
 /** Decorate a cell that shows a rate: range bar, greyed when N < 10, hover lines. */

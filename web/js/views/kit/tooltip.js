@@ -4,13 +4,13 @@
 // Not the shell's ui/tooltip.js (`.tooltip`, used by the rally ribbon), which is centred above an
 // anchor and takes one content node; the two look and place differently, so they stay apart.
 
-import { h, clear } from "./dom.js";
+import { hAttr, clear } from "./dom.js";
 
 let tipEl = null;
 export function showTip(evt, lines) {
-  if (!tipEl) { tipEl = h("div.pv-tip", { role: "tooltip" }); document.body.append(tipEl); }
+  if (!tipEl) { tipEl = hAttr("div.pv-tip", { role: "tooltip" }); document.body.append(tipEl); }
   clear(tipEl);
-  for (const [i, l] of (Array.isArray(lines) ? lines : [lines]).entries()) tipEl.append(h(i ? "div" : "div.pv-tip-title", l));
+  for (const [i, l] of (Array.isArray(lines) ? lines : [lines]).entries()) tipEl.append(hAttr(i ? "div" : "div.pv-tip-title", l));
   tipEl.style.display = "block";
   const pad = 14, r = tipEl.getBoundingClientRect();
   let x = evt.clientX + pad, y = evt.clientY + pad;

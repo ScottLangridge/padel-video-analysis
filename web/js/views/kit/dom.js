@@ -1,16 +1,16 @@
 // DOM and SVG builders for the analysis views.
 //
-// These are NOT the shell's ui/dom.js h() / svg(); the two kits differ on purpose (kept apart so
+// hAttr() is NOT the shell's ui/dom.js h(), and s() is not its svg(): the two kits differ (kept apart so
 // no view's markup changes):
-//   h() here sets every attribute with setAttribute (a non-string value is stringified; true -> "")
+//   hAttr() here sets every attribute with setAttribute (a non-string value is stringified; true -> "")
 //   and assigns a style object with Object.assign(el.style), so "--custom" keys do nothing.
 //   ui/dom.js h() sets a non-string value as a DOM *property* when the element has one
 //   (checked, value, selected, tabIndex...) and supports "--custom" / hyphenated style keys.
 //   s() here skips false values and accepts on: {event: fn}; ui/dom.js svg() sets false as
 //   "false" and has no on:.
 
-/** h("div.a.b", {attrs, on: {click}}, ...children): attributes via setAttribute (see above). */
-export function h(spec, attrs, ...children) {
+/** hAttr("div.a.b", {attrs, on: {click}}, ...children): attributes via setAttribute (see above). */
+export function hAttr(spec, attrs, ...children) {
   const [, tag = "div", rest = ""] = /^([a-z0-9-]*)(.*)$/i.exec(spec);
   const el = document.createElement(tag || "div");
   for (const part of rest.match(/[.#][^.#]+/g) ?? []) {

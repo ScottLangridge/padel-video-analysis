@@ -3,7 +3,7 @@
 // a bounce-density map per server; consistency and summary tables.
 import { run } from "../analyses/index.js";
 import { COURT } from "../config.js";
-import { h, s, clear } from "./kit/dom.js";
+import { hAttr, s, clear } from "./kit/dom.js";
 import { fmtStat, fmtNum, fracText, fmtTime } from "./kit/format.js";
 import { playerName, playerColour, playerTag, teamColour } from "./kit/labels.js";
 import { tip } from "./kit/tooltip.js";
@@ -32,21 +32,21 @@ export default function servesView() {
     const pids = Object.keys(R.players);
     state.servers ??= new Set(pids);
 
-    root.append(h("div.pv-toolbar",
+    root.append(hAttr("div.pv-toolbar",
       chips("Server", pids.map((p) => ({ id: p, label: playerName(match, p), colour: playerColour(match, p) })), state.servers,
         (v) => { state.servers = v; render(ctx); }, { multi: true }),
       chips("Box", [{ id: "both", label: "Both" }, ...R.boxes.map((b) => ({ id: b.id, label: b.label }))], state.box,
         (v) => { state.box = v; render(ctx); }),
       chips("Serve", [{ id: "all", label: "All" }, { id: "1", label: "1st serves" }, { id: "2", label: "2nd serves" }], state.attempt,
         (v) => { state.attempt = v; state.gallery = GALLERY_PAGE; render(ctx); }),
-      h("label.pv-check", h("input", { type: "checkbox", checked: state.faults || null, on: { change: (e) => { state.faults = e.target.checked; render(ctx); } } }), "Show faults"),
-      h("label.pv-check", h("input", { type: "checkbox", checked: state.ellipses || null, on: { change: (e) => { state.ellipses = e.target.checked; render(ctx); } } }), "Spread ellipses"),
+      hAttr("label.pv-check", hAttr("input", { type: "checkbox", checked: state.faults || null, on: { change: (e) => { state.faults = e.target.checked; render(ctx); } } }), "Show faults"),
+      hAttr("label.pv-check", hAttr("input", { type: "checkbox", checked: state.ellipses || null, on: { change: (e) => { state.ellipses = e.target.checked; render(ctx); } } }), "Spread ellipses"),
     ));
 
     const shown = R.serves.filter((v) => state.servers.has(v.server) && !v.let
       && (state.box === "both" || v.box === state.box) && (state.attempt === "all" || String(v.attempt) === state.attempt)
       && (state.faults || !v.fault));
-    const playAll = h("button.pv-btn", { type: "button", disabled: !shown.some((v) => v.clip) || null, dataset: { playAll: "" },
+    const playAll = hAttr("button.pv-btn", { type: "button", disabled: !shown.some((v) => v.clip) || null, dataset: { playAll: "" },
       title: "Play these serves one after another in the Viewer (the filters above choose them)" }, `▶ Play all ${shown.length} serve${shown.length === 1 ? "" : "s"}`);
     playAll.addEventListener("click", () => play(ctx, [...shown].sort((a, b) => a.t - b.t).map((v) => v.clip).filter(Boolean), serveLabel(match, state, shown)));
     root.lastChild.append(playAll);
@@ -91,16 +91,16 @@ export default function servesView() {
       for (const sx of [-1, 1]) layers.under.append(s("line", { x1: sx * xv, x2: sx * xv, y1: 0, y2: -COURT.serviceLine, class: "pv-guide" }));
     }
     const noBounce = shown.length - drawable.length;
-    const mainCard = h("div.pv-court-card",
+    const mainCard = hAttr("div.pv-court-card",
       svg,
       legend([
         ...pids.filter((p) => state.servers.has(p)).map((p) => ({ colour: playerColour(match, p), label: playerName(match, p) })),
         { svg: markerSwatch("circle", "pv-o-neutral"), label: "In" }, { svg: markerSwatch("cross", "pv-o-neutral"), label: "Fault" },
       ]),
-      h("p.pv-note", `${drawable.length} serves drawn${noBounce ? `, ${noBounce} without a known bounce position` : ""}. Click a serve to play it. Ellipses: 1 standard deviation of each server's landed serves per box.`));
+      hAttr("p.pv-note", `${drawable.length} serves drawn${noBounce ? `, ${noBounce} without a known bounce position` : ""}. Click a serve to play it. Ellipses: 1 standard deviation of each server's landed serves per box.`));
 
     // --- density per server (far half)
-    const dens = h("div.pv-multiples.pv-multiples-court");
+    const dens = hAttr("div.pv-multiples.pv-multiples-court");
     for (const p of pids) {
       if (!state.servers.has(p)) continue;
       const pts = R.serves.filter((v) => v.server === p && v.norm.bounce && !v.let && (state.box === "both" || v.box === state.box)).map((v) => v.norm.bounce);
@@ -113,52 +113,52 @@ export default function servesView() {
         }
         for (const [x0, y0] of pts) { const [x, y] = P(x0, y0); L.data.append(s("circle", { cx: x, cy: y, r: 0.12, class: "pv-dotmark" })); }
       }
-      dens.append(h("div.pv-card", h("div.pv-card-title", playerTag(match, p), h("span.pv-muted", ` ${pts.length} bounces`)), pts.length ? c : empty("No serve bounces")));
+      dens.append(hAttr("div.pv-card", hAttr("div.pv-card-title", playerTag(match, p), hAttr("span.pv-muted", ` ${pts.length} bounces`)), pts.length ? c : empty("No serve bounces")));
     }
 
-    root.append(h("div.pv-split", section("All serves", mainCard), section("Bounce density per server",
-      h("p.pv-note", "Relative density of bounce positions (kernel smoothed), target half only."), heatLegend("high", "density"), dens)));
+    root.append(hAttr("div.pv-split", section("All serves", mainCard), section("Bounce density per server",
+      hAttr("p.pv-note", "Relative density of bounce positions (kernel smoothed), target half only."), heatLegend("high", "density"), dens)));
 
     root.append(gallery(ctx, shown));
 
     // --- consistency table
-    const ct = h("table.pv-table");
-    ct.append(h("thead", h("tr", ["Server", "Box", "Serves", "In", "T", "Body", "Wide", "Deep", "Spread"].map((c, i) => h(i > 1 ? "th.pv-num" : "th", { scope: "col" }, c)))));
-    const cb = h("tbody");
+    const ct = hAttr("table.pv-table");
+    ct.append(hAttr("thead", hAttr("tr", ["Server", "Box", "Serves", "In", "T", "Body", "Wide", "Deep", "Spread"].map((c, i) => hAttr(i > 1 ? "th.pv-num" : "th", { scope: "col" }, c)))));
+    const cb = hAttr("tbody");
     for (const p of pids) {
       if (!state.servers.has(p)) continue;
       for (const b of R.boxes) {
         if (state.box !== "both" && state.box !== b.id) continue;
         const c = R.players[p].boxes[b.id];
-        const pc = (st, what) => playable(h("td.pv-num", fmtStat(st, "pct"), h("span.pv-frac", fracText(st) ? ` ${fracText(st)}` : "")), ctx, st?.clips, `${playerName(match, p)} ${b.label}: ${what}`);
-        cb.append(h("tr", h("th", { scope: "row" }, playerTag(match, p)), h("td", b.label), h("td.pv-num", fmtStat(c.n, "int")),
+        const pc = (st, what) => playable(hAttr("td.pv-num", fmtStat(st, "pct"), hAttr("span.pv-frac", fracText(st) ? ` ${fracText(st)}` : "")), ctx, st?.clips, `${playerName(match, p)} ${b.label}: ${what}`);
+        cb.append(hAttr("tr", hAttr("th", { scope: "row" }, playerTag(match, p)), hAttr("td", b.label), hAttr("td.pv-num", fmtStat(c.n, "int")),
           pc(c.in, "in"), pc(c.directions.T, "T"), pc(c.directions.body, "body"), pc(c.directions.wide, "wide"), pc(c.deep, "deep"),
-          h("td.pv-num", { title: "RMS distance of landed serves from their mean" }, fmtStat(c.spread, "m1"))));
+          hAttr("td.pv-num", { title: "RMS distance of landed serves from their mean" }, fmtStat(c.spread, "m1"))));
       }
     }
     ct.append(cb);
     root.append(section("Placement consistency",
-      h("p.pv-note", `T / body / wide by distance of the bounce from the centre line (T < ${fmtNum(th.tMax, "num1")} m, wide ≥ ${fmtNum(th.wideMin, "num1")} m; faint lines on the court; thresholds in analyses/settings.js). Deep = past ${Math.round((th.deepFrac ?? 0.5) * 100)}% of the box length. Spread = RMS distance from the average landing spot (lower = more consistent). Percentages are of landed serves.`),
-      h("div.pv-table-wrap", ct)));
+      hAttr("p.pv-note", `T / body / wide by distance of the bounce from the centre line (T < ${fmtNum(th.tMax, "num1")} m, wide ≥ ${fmtNum(th.wideMin, "num1")} m; faint lines on the court; thresholds in analyses/settings.js). Deep = past ${Math.round((th.deepFrac ?? 0.5) * 100)}% of the box length. Spread = RMS distance from the average landing spot (lower = more consistent). Percentages are of landed serves.`),
+      hAttr("div.pv-table-wrap", ct)));
 
     // --- summary table
-    const st = h("table.pv-table");
+    const st = hAttr("table.pv-table");
     const cols = [["serves", "Serves", "int"], ["firstIn", "1st in", "pct"], ["secondIn", "2nd in", "pct"], ["faults", "Faults", "int"],
                   ["doubleFaults", "Double faults", "int"], ["aces", "Serve winners", "int"], ["pointsWon", "Points won", "pct"],
                   ["firstPointsWon", "Won on 1st", "pct"], ["secondPointsWon", "Won on 2nd", "pct"]];
-    st.append(h("thead", h("tr", h("th", { scope: "col" }, "Server"), cols.map(([, l]) => h("th.pv-num", { scope: "col" }, l)))));
-    const sb = h("tbody");
-    const rowFor = (label, rec, name) => h("tr", h("th", { scope: "row" }, label),
-      cols.map(([k, l, f]) => playable(h("td.pv-num", fmtStat(rec?.[k], f), f === "pct" && fracText(rec?.[k]) ? h("span.pv-frac", ` ${fracText(rec[k])}`) : null), ctx, rec?.[k]?.clips, `${name}: ${l}`)));
+    st.append(hAttr("thead", hAttr("tr", hAttr("th", { scope: "col" }, "Server"), cols.map(([, l]) => hAttr("th.pv-num", { scope: "col" }, l)))));
+    const sb = hAttr("tbody");
+    const rowFor = (label, rec, name) => hAttr("tr", hAttr("th", { scope: "row" }, label),
+      cols.map(([k, l, f]) => playable(hAttr("td.pv-num", fmtStat(rec?.[k], f), f === "pct" && fracText(rec?.[k]) ? hAttr("span.pv-frac", ` ${fracText(rec[k])}`) : null), ctx, rec?.[k]?.clips, `${name}: ${l}`)));
     for (const p of pids) sb.append(rowFor(playerTag(match, p), R.players[p], playerName(match, p)));
     // Team rows: per team, or per partnership and line-up when partners rotate (lineups.js).
     for (const c of teamColumns(match)) {
       const res = c.slice === match ? R : run(c.slice, "serves");
       const name = c.lineup && teamColumns(match).length > 2 ? `${c.label} (${c.sub})` : c.label;
-      sb.append(rowFor(h("span.pv-ptag", h("i.pv-dot.pv-dot-sq", { style: { background: teamColour(c.team) } }), name), res?.teams?.[c.team], name));
+      sb.append(rowFor(hAttr("span.pv-ptag", hAttr("i.pv-dot.pv-dot-sq", { style: { background: teamColour(c.team) } }), name), res?.teams?.[c.team], name));
     }
     st.append(sb);
-    root.append(section("Serve summary", h("div.pv-table-wrap", st)));
+    root.append(section("Serve summary", hAttr("div.pv-table-wrap", st)));
   }
 
   /** One card per shown serve: a frame at the contact (lazy, cached), else a mini court; click plays it. */
@@ -175,32 +175,32 @@ export default function servesView() {
         const { t, px, alt } = e.target.dataset.grab ? JSON.parse(e.target.dataset.grab) : {};
         grabFrame(vs.url, t - (vs.offset ?? 0), { crop: cropRect(px, src), src, w: 192 }).then((url) => {
           if (!url || !e.target.isConnected) { e.target.classList.add("failed"); return; }
-          const img = h("img.pv-thumb-img", { src: url, alt, width: 192, height: 108 });
+          const img = hAttr("img.pv-thumb-img", { src: url, alt, width: 192, height: 108 });
           e.target.replaceChildren(img);
           e.target.classList.add("loaded");
         });
       }
     }, { rootMargin: "200px" }) : null;
-    const grid = h("div.pv-thumbs");
+    const grid = hAttr("div.pv-thumbs");
     for (const v of list.slice(0, state.gallery)) {
       const shot = match.index?.shots?.get?.(v.shot_id);
       const alt = `${playerName(match, v.server)} serve ${v.attempt}, rally ${v.rally_index ?? "?"}`;
-      const frame = h("div.pv-thumb-frame", miniCourt(match, v));
+      const frame = hAttr("div.pv-thumb-frame", miniCourt(match, v));
       if (observer && isNum(v.t)) {
         frame.dataset.grab = JSON.stringify({ t: v.t, px: shot?.contact_px ?? null, alt });
         observer.observe(frame);
       }
-      const card = h(`button.pv-thumb${v.fault ? ".fault" : ""}`, { type: "button", title: `${alt}: click to play`, "aria-label": `Play ${alt}` },
+      const card = hAttr(`button.pv-thumb${v.fault ? ".fault" : ""}`, { type: "button", title: `${alt}: click to play`, "aria-label": `Play ${alt}` },
         frame,
-        h("span.pv-thumb-cap", h("i.pv-dot", { style: { background: playerColour(match, v.server) } }),
+        hAttr("span.pv-thumb-cap", hAttr("i.pv-dot", { style: { background: playerColour(match, v.server) } }),
           `R${v.rally_index ?? "?"} · ${v.attempt === 2 ? "2nd" : "1st"} · ${v.fault ? "fault" : v.direction ?? "in"}`));
       card.addEventListener("click", () => play(ctx, [v.clip], alt));
       grid.append(card);
     }
-    const more = list.length > state.gallery ? h("button.pv-btn.pv-btn-sm", { type: "button" }, `Show ${Math.min(GALLERY_PAGE, list.length - state.gallery)} more (${list.length - state.gallery} not shown)`) : null;
+    const more = list.length > state.gallery ? hAttr("button.pv-btn.pv-btn-sm", { type: "button" }, `Show ${Math.min(GALLERY_PAGE, list.length - state.gallery)} more (${list.length - state.gallery} not shown)`) : null;
     more?.addEventListener("click", () => { state.gallery += GALLERY_PAGE; render(ctx); });
     return section("Serve gallery",
-      h("p.pv-note", vs ? "A frame at each serve's contact, cropped around the server (grabbed from the video as the cards scroll into view, kept for this session). Click a card to play the serve."
+      hAttr("p.pv-note", vs ? "A frame at each serve's contact, cropped around the server (grabbed from the video as the cards scroll into view, kept for this session). Click a card to play the serve."
         : "No video loaded, so each card shows the serve on a mini court instead of a frame. Click a card to play the serve."),
       list.length ? grid : empty("No serves match the filters."), more);
   }
@@ -211,7 +211,7 @@ export default function servesView() {
     needs: (match) => [...new Set(["serves", ...teamColumns(match).map((c) => sliceKey(match, "serves", c.slice))])],
     title: "Serves",
     mount(el, ctx) {
-      root = h("div.pv-view.pv-serves"); el.append(root); render(ctx);
+      root = hAttr("div.pv-view.pv-serves"); el.append(root); render(ctx);
       // The proxy loads after the views mount: once it does, draw the gallery again with frames.
       let had = !!ctx.player?.videoSource?.();
       offSource = listen(ctx, "source", () => { const has = !!ctx.player?.videoSource?.(); if (has !== had && root) { had = has; render(ctx); } });

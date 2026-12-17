@@ -1,4 +1,6 @@
 // Tiny DOM + formatting helpers shared by the shell and the viewer.
+// h() / svg() here are the shell's builders; the analysis views use views/kit/dom.js hAttr() / s(),
+// which set attributes instead of properties (the header there lists the differences).
 
 /** h("div.cls#id", {attrs, on: {click}}, ...children) -> HTMLElement */
 export function h(spec, attrs = {}, ...children) {

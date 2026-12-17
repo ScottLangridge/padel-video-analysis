@@ -7,7 +7,7 @@
 // the answer is saved to overrides.json at once (ui/results.js writeRallyFields) and the next
 // clip starts from the preloaded second video (review-deck.js). Z undoes, ← / → move.
 // Logic: review-data.js (pure). The queue and its position live in localStorage.
-import { h, clear } from "./kit/dom.js";
+import { hAttr, clear } from "./kit/dom.js";
 import { fmtTime } from "./kit/format.js";
 import { playerName, playerColour, teamColour } from "./kit/labels.js";
 import {
@@ -209,28 +209,28 @@ export default function reviewView() {
   // ------------------------------------------------------------------ rendering
 
   function build(el) {
-    root = h("div.pv-view.rv");
-    ui.head = h("div.rv-head");
-    ui.progress = h("div.rv-progress");
-    ui.stage = h("div.rv-stage");
-    ui.noVideo = h("div.rv-novideo", { hidden: true });
+    root = hAttr("div.pv-view.rv");
+    ui.head = hAttr("div.rv-head");
+    ui.progress = hAttr("div.rv-progress");
+    ui.stage = hAttr("div.rv-stage");
+    ui.noVideo = hAttr("div.rv-novideo", { hidden: true });
     ui.stage.append(ui.noVideo);
-    ui.chip = h("div.rv-chip");
+    ui.chip = hAttr("div.rv-chip");
     ui.stage.append(ui.chip);
-    ui.scrub = h("div.rv-scrub", { title: "Click to seek in the clip" }, ui.scrubFill = h("div.rv-scrub-fill"), ui.scrubEnd = h("div.rv-scrub-end"));
+    ui.scrub = hAttr("div.rv-scrub", { title: "Click to seek in the clip" }, ui.scrubFill = hAttr("div.rv-scrub-fill"), ui.scrubEnd = hAttr("div.rv-scrub-end"));
     ui.scrub.addEventListener("click", (e) => {
       const b = ui.scrub.getBoundingClientRect();
       deck?.seekFraction((e.clientX - b.left) / b.width);
     });
-    ui.transport = h("div.rv-transport");
-    ui.card = h("aside.rv-card");
-    ui.keys = h("div.rv-keys");
-    ui.status = h("div.rv-status", { role: "status", "aria-live": "polite" });
-    ui.strip = h("div.rv-strip", { role: "list", "aria-label": "Queue" });
+    ui.transport = hAttr("div.rv-transport");
+    ui.card = hAttr("aside.rv-card");
+    ui.keys = hAttr("div.rv-keys");
+    ui.status = hAttr("div.rv-status", { role: "status", "aria-live": "polite" });
+    ui.strip = hAttr("div.rv-strip", { role: "list", "aria-label": "Queue" });
     root.append(ui.head, ui.progress,
-      h("div.rv-main",
-        h("div.rv-player", ui.stage, ui.scrub, ui.transport),
-        h("div.rv-side", ui.card, ui.keys)),
+      hAttr("div.rv-main",
+        hAttr("div.rv-player", ui.stage, ui.scrub, ui.transport),
+        hAttr("div.rv-side", ui.card, ui.keys)),
       ui.status, ui.strip);
     el.append(root);
   }
@@ -238,21 +238,21 @@ export default function reviewView() {
   function renderHead() {
     const m = match();
     clear(ui.head);
-    const qs = h("div.rv-queues", { role: "group", "aria-label": "Queue" },
-      QUEUES.map((x) => h(`button.pv-chip${x.id === session.kind ? ".on" : ""}`, {
+    const qs = hAttr("div.rv-queues", { role: "group", "aria-label": "Queue" },
+      QUEUES.map((x) => hAttr(`button.pv-chip${x.id === session.kind ? ".on" : ""}`, {
         type: "button", "aria-pressed": x.id === session.kind,
         on: { click: () => openQueue(x.id) } }, x.label)));
     ui.head.append(qs);
     if (kindDef().needsPlayer) {
-      ui.head.append(h("div.rv-players", { role: "group", "aria-label": "Player" },
-        h("span.pv-chips-label", "Player"),
-        m.players.map((p) => h(`button.pv-chip${p.id === session.player ? ".on" : ""}`, {
+      ui.head.append(hAttr("div.rv-players", { role: "group", "aria-label": "Player" },
+        hAttr("span.pv-chips-label", "Player"),
+        m.players.map((p) => hAttr(`button.pv-chip${p.id === session.player ? ".on" : ""}`, {
           type: "button", "aria-pressed": p.id === session.player, on: { click: () => openQueue(session.kind, p.id) } },
-          h("i.pv-dot", { style: { background: playerColour(m, p.id) } }), playerName(m, p.id)))));
+          hAttr("i.pv-dot", { style: { background: playerColour(m, p.id) } }), playerName(m, p.id)))));
     }
-    ui.head.append(h("div.rv-opts",
-      h("label.rv-toggle", h("input", { type: "checkbox", checked: session.whole || null, on: { change: toggleWhole } }), "Whole rally ", h("kbd", "R")),
-      h("button.pv-chip", { type: "button", title: "Build this queue again from the current data (forgets skips and position)",
+    ui.head.append(hAttr("div.rv-opts",
+      hAttr("label.rv-toggle", hAttr("input", { type: "checkbox", checked: session.whole || null, on: { change: toggleWhole } }), "Whole rally ", hAttr("kbd", "R")),
+      hAttr("button.pv-chip", { type: "button", title: "Build this queue again from the current data (forgets skips and position)",
         on: { click: () => openQueue(session.kind, session.player, { fresh: true }) } }, "Rebuild")));
   }
 
@@ -262,16 +262,16 @@ export default function reviewView() {
     const p = progress(match(), q.ids, q.skipped);
     const pct = (n) => `${(100 * n / p.total).toFixed(2)}%`;
     ui.progress.append(
-      h("div.rv-bar", { role: "progressbar", "aria-valuemin": 0, "aria-valuemax": p.total, "aria-valuenow": p.done,
+      hAttr("div.rv-bar", { role: "progressbar", "aria-valuemin": 0, "aria-valuemax": p.total, "aria-valuenow": p.done,
         "aria-label": "Checked" },
-        h("div.rv-bar-ok", { style: { width: pct(p.verified - p.changed) } }),
-        h("div.rv-bar-changed", { style: { width: pct(p.changed) } }),
-        h("div.rv-bar-skip", { style: { width: pct(p.skipped) } })),
-      h("div.rv-counts",
-        h("span", h("b", `${q.pos + 1}`), ` of ${p.total}`),
-        h("span.rv-c-ok", h("b", p.verified), " checked"),
-        h("span.rv-c-changed", h("b", p.changed), " changed vs the pipeline"),
-        p.skipped ? h("span.rv-c-skip", h("b", p.skipped), " skipped") : null));
+        hAttr("div.rv-bar-ok", { style: { width: pct(p.verified - p.changed) } }),
+        hAttr("div.rv-bar-changed", { style: { width: pct(p.changed) } }),
+        hAttr("div.rv-bar-skip", { style: { width: pct(p.skipped) } })),
+      hAttr("div.rv-counts",
+        hAttr("span", hAttr("b", `${q.pos + 1}`), ` of ${p.total}`),
+        hAttr("span.rv-c-ok", hAttr("b", p.verified), " checked"),
+        hAttr("span.rv-c-changed", hAttr("b", p.changed), " changed vs the pipeline"),
+        p.skipped ? hAttr("span.rv-c-skip", hAttr("b", p.skipped), " skipped") : null));
   }
 
   function renderStrip() {
@@ -282,7 +282,7 @@ export default function reviewView() {
       const r = m.index.rallies.get(id);
       const v = isVerified(r), ch = v && changedFields(m, r).length;
       const cls = `${v ? (ch ? ".changed" : ".ok") : q.skipped.has(id) ? ".skip" : ""}${i === q.pos ? ".cur" : ""}`;
-      ui.strip.append(h(`button.rv-cell${cls}`, { type: "button", role: "listitem",
+      ui.strip.append(hAttr(`button.rv-cell${cls}`, { type: "button", role: "listitem",
         title: `Rally ${r?.index ?? id}${v ? ch ? ": checked, changed" : ": checked" : q.skipped.has(id) ? ": skipped" : ""}`,
         "aria-label": `Rally ${r?.index ?? id}`, on: { click: () => go(i) } }));
     });
@@ -292,12 +292,12 @@ export default function reviewView() {
     clear(ui.transport);
     if (!deck) return;
     ui.transport.append(
-      h("button.rv-tbtn", { type: "button", title: "Play / pause (Space)", on: { click: () => { deck.toggle(); renderTransport(); } } }, deck.paused ? "▶" : "❚❚"),
-      h("button.rv-tbtn", { type: "button", title: "Replay the clip", on: { click: () => playCurrent() } }, "↺"),
-      h("button.rv-tbtn", { type: "button", title: "Slow motion (S)", "aria-pressed": deck.rate !== 1,
+      hAttr("button.rv-tbtn", { type: "button", title: "Play / pause (Space)", on: { click: () => { deck.toggle(); renderTransport(); } } }, deck.paused ? "▶" : "❚❚"),
+      hAttr("button.rv-tbtn", { type: "button", title: "Replay the clip", on: { click: () => playCurrent() } }, "↺"),
+      hAttr("button.rv-tbtn", { type: "button", title: "Slow motion (S)", "aria-pressed": deck.rate !== 1,
         on: { click: () => { deck.setRate(deck.rate === 1 ? 0.5 : 1); renderTransport(); } } }, deck.rate === 1 ? "1×" : "½×"),
-      ui.clock = h("span.rv-clock"),
-      h("span.rv-loop", "loops"));
+      ui.clock = hAttr("span.rv-clock"),
+      hAttr("span.rv-loop", "loops"));
   }
 
   function onFrame(t, clip) {
@@ -309,7 +309,7 @@ export default function reviewView() {
     if (ui.clock) ui.clock.textContent = `${fmtTime(t)}${r && t > r.end_t ? " · after the rally end" : ""}`;
   }
 
-  function row(label, ...value) { return [h("dt", label), h("dd", ...value)]; }
+  function row(label, ...value) { return [hAttr("dt", label), hAttr("dd", ...value)]; }
 
   function renderItem({ finished = false } = {}) {
     if (!root) return;
@@ -320,7 +320,7 @@ export default function reviewView() {
     const m = match();
     if (!q?.ids.length) {
       ui.chip.textContent = "";
-      ui.card.append(h("div.rv-empty", kindDef().needsPlayer && !session.player ? "Pick a player above."
+      ui.card.append(hAttr("div.rv-empty", kindDef().needsPlayer && !session.player ? "Pick a player above."
         : "Nothing in this queue."));
       return;
     }
@@ -328,50 +328,50 @@ export default function reviewView() {
     if (!r) return;
     const p = progress(m, q.ids, q.skipped);
     if (finished || p.done === p.total) {
-      ui.card.append(h("div.rv-done", h("b", "Queue done. "), `${p.verified} checked, ${p.changed} changed${p.skipped ? `, ${p.skipped} skipped` : ""}.`,
-        p.skipped ? h("button.pv-chip", { type: "button", on: { click: () => { q.skipped.clear(); persist(); const i = nextOpen(m, q.ids, 0); go(i >= 0 ? i : 0, { force: true }); } } }, "Review the skipped") : null));
+      ui.card.append(hAttr("div.rv-done", hAttr("b", "Queue done. "), `${p.verified} checked, ${p.changed} changed${p.skipped ? `, ${p.skipped} skipped` : ""}.`,
+        p.skipped ? hAttr("button.pv-chip", { type: "button", on: { click: () => { q.skipped.clear(); persist(); const i = nextOpen(m, q.ids, 0); go(i >= 0 ? i : 0, { force: true }); } } }, "Review the skipped") : null));
     }
     ui.chip.textContent = `Rally ${r.index}`;
 
     const verified = isVerified(r);
     const changed = changedFields(m, r);
     const c = winnerConfidence(r);
-    const team = (t) => h("span.rv-team", { style: { "--c": teamColour(t) } }, rallyTeamLabel(m, r, t));
-    const winner = r.not_a_point === true ? h("span.rv-nap", "Not a point")
+    const team = (t) => hAttr("span.rv-team", { style: { "--c": teamColour(t) } }, rallyTeamLabel(m, r, t));
+    const winner = r.not_a_point === true ? hAttr("span.rv-nap", "Not a point")
       : r.winner_team ? team(r.winner_team)
-      : h("span.pv-muted", r.end_reason === "let" ? "Let (no point)" : "Unknown");
+      : hAttr("span.pv-muted", r.end_reason === "let" ? "Let (no point)" : "Unknown");
     const why = [...(q.why.get(r.id) ?? []), ...(session.kind === "flagged" ? [] : pipelineFlags(r, m.pipelineResults?.get(r.id)).map((f) => f.label))];
     const odd = inconsistency(m, r);
     const cands = winnerCandidates(r);
     const nonPoint = !isPoint(r) && r.not_a_point !== true;
 
     ui.card.append(...[
-      h("div.rv-card-head",
-        h("b", `Rally ${r.index}`), h("span.pv-muted", fmtTime(r.start_t)),
-        r.score_before ? h(`span.rv-score${scoreSure(r) ? "" : ".unsure"}`, scoreLine(r.score_before)) : null,
-        verified ? h("span.rv-badge.ok", { title: "You checked this rally" }, "✓ verified") : null,
-        changed.length ? h("span.rv-badge.changed", { title: `Changed vs the pipeline: ${changed.join(", ")}` }, "changed") : null,
-        q.skipped.has(r.id) ? h("span.rv-badge.skip", "skipped") : null),
-      h("dl.rv-data",
-        row("Winner", winner, r.winner_team && !verified ? h("span.rv-conf", { title: "Winner confidence" }, confText(c)) : null),
-        row("Ended", r.end_reason && r.end_reason !== "unknown" ? endReasonLabel(r.end_reason) : h("span.pv-muted", "unknown"),
-          r.error_type ? h("span.rv-etype", ` · ${r.error_type}`) : null),
-        row("Last hitter", r.last_hitter ? h("span.pv-ptag", h("i.pv-dot", { style: { background: playerColour(m, r.last_hitter) } }), playerName(m, r.last_hitter))
-          : h("span.pv-muted", "unknown")),
-        row("Served by", r.server ? playerName(m, r.server) : h("span.pv-muted", "?")),
+      hAttr("div.rv-card-head",
+        hAttr("b", `Rally ${r.index}`), hAttr("span.pv-muted", fmtTime(r.start_t)),
+        r.score_before ? hAttr(`span.rv-score${scoreSure(r) ? "" : ".unsure"}`, scoreLine(r.score_before)) : null,
+        verified ? hAttr("span.rv-badge.ok", { title: "You checked this rally" }, "✓ verified") : null,
+        changed.length ? hAttr("span.rv-badge.changed", { title: `Changed vs the pipeline: ${changed.join(", ")}` }, "changed") : null,
+        q.skipped.has(r.id) ? hAttr("span.rv-badge.skip", "skipped") : null),
+      hAttr("dl.rv-data",
+        row("Winner", winner, r.winner_team && !verified ? hAttr("span.rv-conf", { title: "Winner confidence" }, confText(c)) : null),
+        row("Ended", r.end_reason && r.end_reason !== "unknown" ? endReasonLabel(r.end_reason) : hAttr("span.pv-muted", "unknown"),
+          r.error_type ? hAttr("span.rv-etype", ` · ${r.error_type}`) : null),
+        row("Last hitter", r.last_hitter ? hAttr("span.pv-ptag", hAttr("i.pv-dot", { style: { background: playerColour(m, r.last_hitter) } }), playerName(m, r.last_hitter))
+          : hAttr("span.pv-muted", "unknown")),
+        row("Served by", r.server ? playerName(m, r.server) : hAttr("span.pv-muted", "?")),
         row("Shots", String(r.rally_length ?? r.n_shots ?? "?"))),
-      odd ? h("div.rv-warn", `⚠ The data says ${odd}.`) : null,
-      nonPoint ? h("div.rv-warn", "The pipeline does not count this rally as a point.") : null,
-      why.length ? h("ul.rv-why", why.map((w) => h("li", w))) : null,
-      !verified && cands.length ? h("div.rv-cands", h("span.pv-muted", "Methods: "),
-        cands.map((x) => h("span.rv-cand", { style: { "--c": teamColour(x.team) } }, `${x.label} → ${x.team}`))) : null,
+      odd ? hAttr("div.rv-warn", `⚠ The data says ${odd}.`) : null,
+      nonPoint ? hAttr("div.rv-warn", "The pipeline does not count this rally as a point.") : null,
+      why.length ? hAttr("ul.rv-why", why.map((w) => hAttr("li", w))) : null,
+      !verified && cands.length ? hAttr("div.rv-cands", hAttr("span.pv-muted", "Methods: "),
+        cands.map((x) => hAttr("span.rv-cand", { style: { "--c": teamColour(x.team) } }, `${x.label} → ${x.team}`))) : null,
     ].filter(Boolean));
 
     renderKeys(r);
   }
 
   function key(k, label, fn, { cls = "", sub = null, title = null } = {}) {
-    return h(`button.rv-key${cls}`, { type: "button", title, on: { click: fn } }, h("kbd", k), h("span", label), sub ? h("small", sub) : null);
+    return hAttr(`button.rv-key${cls}`, { type: "button", title, on: { click: fn } }, hAttr("kbd", k), hAttr("span", label), sub ? hAttr("small", sub) : null);
   }
 
   function renderKeys(r) {
@@ -379,29 +379,29 @@ export default function reviewView() {
     const lh = r.last_hitter ? playerName(m, r.last_hitter) : "last hitter?";
     const lhTeam = teamOf(m, r, r.last_hitter);
     if (hMode) {
-      ui.keys.append(h("div.rv-keys-title", "Who hit the last ball?"),
-        h("div.rv-keyrow", m.players.slice(0, 4).map((p, i) => key(String(i + 1), playerName(m, p.id),
+      ui.keys.append(hAttr("div.rv-keys-title", "Who hit the last ball?"),
+        hAttr("div.rv-keyrow", m.players.slice(0, 4).map((p, i) => key(String(i + 1), playerName(m, p.id),
           () => { hMode = false; answer("hitter", p.id); }, { cls: p.id === r.last_hitter ? ".on" : "" }))),
-        h("div.rv-hint", "Esc cancels"));
+        hAttr("div.rv-hint", "Esc cancels"));
       return;
     }
     ui.keys.append(
-      h("div.rv-keys-title", "Who won the point?"),
-      h("div.rv-keyrow",
+      hAttr("div.rv-keys-title", "Who won the point?"),
+      hAttr("div.rv-keyrow",
         key("1", rallyTeamLabel(m, r, "A"), () => answer("A"), { cls: `.team-a${r.winner_team === "A" && r.not_a_point !== true ? ".on" : ""}` }),
         key("2", rallyTeamLabel(m, r, "B"), () => answer("B"), { cls: `.team-b${r.winner_team === "B" && r.not_a_point !== true ? ".on" : ""}` })),
-      h("div.rv-keys-title", "How did it end? ", h("span.pv-muted", `(last hitter: ${lh})`)),
-      h("div.rv-keyrow",
+      hAttr("div.rv-keys-title", "How did it end? ", hAttr("span.pv-muted", `(last hitter: ${lh})`)),
+      hAttr("div.rv-keyrow",
         key("E", "Unforced error", () => answer("unforced"), { sub: lhTeam ? `${lh}` : null, cls: r.error_type === "unforced" ? ".on" : "" }),
         key("F", "Forced error", () => answer("forced"), { sub: lhTeam ? `${lh}` : null, cls: r.error_type === "forced" ? ".on" : "" }),
         key("W", "Winner", () => answer("winner"), { sub: lhTeam ? `${lh}` : null, cls: r.end_reason === "winner" && r.verified ? ".on" : "" })),
-      h("div.rv-keyrow",
+      hAttr("div.rv-keyrow",
         key("H", "Change last hitter", () => { hMode = true; renderItem(); }),
         key("X", "Not a point", () => answer("not_point"), { cls: r.not_a_point === true ? ".on" : "" }),
         key("U", "Unsure / skip", () => answer("skip"))),
-      h("div.rv-nav",
+      hAttr("div.rv-nav",
         key("←", "Previous", () => go(q.pos - 1)), key("→", "Next", () => go(q.pos + 1)), key("Z", "Undo", () => undo()),
-        h("span.rv-hint", "Space play · S slow · , . ±2 s")));
+        hAttr("span.rv-hint", "Space play · S slow · , . ±2 s")));
   }
 
   return {

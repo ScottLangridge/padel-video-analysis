@@ -2,7 +2,7 @@
 // sortable table of every rally. Click a row to play it.
 import { run } from "../analyses/index.js";
 import { END_REASON_LABELS } from "../config.js";
-import { h, s, clear } from "./kit/dom.js";
+import { hAttr, s, clear } from "./kit/dom.js";
 import { fmtTime, fmtNum, cmp, fmtStat } from "./kit/format.js";
 import { teamName, teamColour, playerTag, teamTag } from "./kit/labels.js";
 import { tip } from "./kit/tooltip.js";
@@ -37,19 +37,19 @@ export default function ralliesView() {
 
     const sm = R.summary;
     const noShots = "no shot data (run the Astra stages)";
-    root.append(h("div.pv-tiles",
+    root.append(hAttr("div.pv-tiles",
       tileEl("Points", fmtNum(sm.count.v), sm.notPoints.v ? `+ ${sm.notPoints.v} not a point (left out of the stats)` : null),
       tileEl("Average shots", R.byShots ? fmtNum(sm.meanShots.v, "num1") : "n/a", R.byShots ? null : noShots),
       tileEl("Median shots", R.byShots ? fmtNum(sm.medianShots.v, "num1") : "n/a", R.byShots ? null : noShots), tileEl("Average duration", fmtNum(sm.meanDuration.v, "s")),
       tileEl("Total play", fmtNum(sm.playTime.v, "s"))));
 
-    root.append(h("div.pv-split.pv-split-even",
+    root.append(hAttr("div.pv-split.pv-split-even",
       section("Rally length (shots)", R.byShots ? distChart(ctx, R.byShots, "shots") : empty(`Rally length in shots: ${noShots}.`)),
       section("Rally length (seconds)", distChart(ctx, R.bySeconds, "seconds"))));
 
     // --- table
     const reasons = [...new Set(R.rows.map((r) => r.end_reason))];
-    const filters = h("div.pv-toolbar",
+    const filters = hAttr("div.pv-toolbar",
       chips("Winner", [{ id: "all", label: "All" }, { id: "A", label: teamName(match, "A"), colour: teamColour("A") }, { id: "B", label: teamName(match, "B"), colour: teamColour("B") }, { id: "none", label: "None (let/unknown)" }],
         state.winner, (v) => { state.winner = v; render(ctx); }),
       chips("End", [{ id: "all", label: "All" }, ...reasons.map((r) => ({ id: r, label: END_REASON_LABELS[r] ?? r }))], state.reason,
@@ -63,36 +63,36 @@ export default function ralliesView() {
     const col = COLS.find((c) => c.id === state.sort) ?? COLS[0];
     rows.sort((a, b) => cmp(col.get(a), col.get(b), state.dir) || cmp(a.index, b.index, 1));
 
-    const t = h("table.pv-table.pv-rallies-table");
-    t.append(h("thead", h("tr", COLS.map((c) => {
+    const t = hAttr("table.pv-table.pv-rallies-table");
+    t.append(hAttr("thead", hAttr("tr", COLS.map((c) => {
       const active = c.id === state.sort;
-      const th = h(`th${c.num ? ".pv-num" : ""}`, { scope: "col", "aria-sort": active ? (state.dir > 0 ? "ascending" : "descending") : "none" },
-        h("button.pv-sort", { type: "button" }, c.label, active ? (state.dir > 0 ? " ↑" : " ↓") : ""));
+      const th = hAttr(`th${c.num ? ".pv-num" : ""}`, { scope: "col", "aria-sort": active ? (state.dir > 0 ? "ascending" : "descending") : "none" },
+        hAttr("button.pv-sort", { type: "button" }, c.label, active ? (state.dir > 0 ? " ↑" : " ↓") : ""));
       th.querySelector("button").addEventListener("click", () => {
         if (state.sort === c.id) state.dir = -state.dir; else { state.sort = c.id; state.dir = c.num ? -1 : 1; }
         render(ctx);
       });
       return th;
     }))));
-    const tb = h("tbody");
+    const tb = hAttr("tbody");
     for (const r of rows) {
-      const tr = h("tr.pv-row", { dataset: { rally: r.id } },
-        h("td.pv-num", fmtNum(r.index)), h("td.pv-num", fmtTime(r.start_t)), h("td.pv-num", fmtNum(r.duration, "s")), h("td.pv-num", fmtNum(r.shots)),
-        h("td", r.server ? playerTag(match, r.server) : "n/a"),
-        h("td", winnerCell(match, rec(r), r)),
-        h("td", END_REASON_LABELS[r.end_reason] ?? r.end_reason,
-          r.point ? null : h("span.pv-nap", { title: "Not a point (a let, judged not a point, or skipped by the score): shown here, left out of every stat" }, " · not a point")),
-        h("td", r.last_hitter ? playerTag(match, r.last_hitter) : "n/a"),
-        h("td.pv-muted", r.score ?? "", r.score && !scoreSure(rec(r)) ? h("span.pv-q", { title: "Score reconstructed from uncertain results" }, " ?") : null));
+      const tr = hAttr("tr.pv-row", { dataset: { rally: r.id } },
+        hAttr("td.pv-num", fmtNum(r.index)), hAttr("td.pv-num", fmtTime(r.start_t)), hAttr("td.pv-num", fmtNum(r.duration, "s")), hAttr("td.pv-num", fmtNum(r.shots)),
+        hAttr("td", r.server ? playerTag(match, r.server) : "n/a"),
+        hAttr("td", winnerCell(match, rec(r), r)),
+        hAttr("td", END_REASON_LABELS[r.end_reason] ?? r.end_reason,
+          r.point ? null : hAttr("span.pv-nap", { title: "Not a point (a let, judged not a point, or skipped by the score): shown here, left out of every stat" }, " · not a point")),
+        hAttr("td", r.last_hitter ? playerTag(match, r.last_hitter) : "n/a"),
+        hAttr("td.pv-muted", r.score ?? "", r.score && !scoreSure(rec(r)) ? hAttr("span.pv-q", { title: "Score reconstructed from uncertain results" }, " ?") : null));
       if (r.id === state.current) tr.classList.add("pv-current");
       if (!r.point) tr.classList.add("pv-not-point");
       playable(tr, ctx, r.clip ? [r.clip] : [], `Rally ${r.index}`);
       tb.append(tr);
     }
     t.append(tb);
-    const playAll = h("button.pv-btn", { type: "button", disabled: !rows.length || null }, `Play these ${rows.length} rallies`);
+    const playAll = hAttr("button.pv-btn", { type: "button", disabled: !rows.length || null }, `Play these ${rows.length} rallies`);
     playAll.addEventListener("click", () => play(ctx, rows.map((r) => r.clip).filter(Boolean), "Filtered rallies"));
-    root.append(section("All rallies", filters, h("div.pv-toolbar", playAll, h("span.pv-note", "Click a column to sort, a row to play."), exportBar(ctx, ["rallies", "shots"])), h("div.pv-table-wrap", t)));
+    root.append(section("All rallies", filters, hAttr("div.pv-toolbar", playAll, hAttr("span.pv-note", "Click a column to sort, a row to play."), exportBar(ctx, ["rallies", "shots"])), hAttr("div.pv-table-wrap", t)));
   }
 
   return {
@@ -100,7 +100,7 @@ export default function ralliesView() {
     needs: ["rallies"],   // analyses/jobs.js keys; the shell waits for them
     title: "Rallies",
     mount(el, ctx) {
-      root = h("div.pv-view.pv-rallies"); el.append(root); render(ctx);
+      root = hAttr("div.pv-view.pv-rallies"); el.append(root); render(ctx);
       offs.push(listen(ctx, "rally", (r) => {
         state.current = r?.id ?? null;
         for (const tr of root?.querySelectorAll("tr.pv-row") ?? []) tr.classList.toggle("pv-current", tr.dataset.rally === state.current);
@@ -112,17 +112,17 @@ export default function ralliesView() {
 
 /** Winner: the pair (names when partners rotate), marked when unsure or checked by hand. */
 function winnerCell(match, r, row) {
-  const verified = isVerified(r) ? h("span.pv-verified", { title: "Verified in the Review queue" }, "✓ verified") : null;
-  if (!row.winner_team) return h("span.pv-muted", r.not_a_point === true ? "not a point" : row.end_reason === "let" ? "let" : "unknown", verified);
-  const tag = h("span.pv-ptag", h("i.pv-dot.pv-dot-sq", { style: { background: teamColour(row.winner_team) } }), rallyTeamLabel(match, r, row.winner_team));
+  const verified = isVerified(r) ? hAttr("span.pv-verified", { title: "Verified in the Review queue" }, "✓ verified") : null;
+  if (!row.winner_team) return hAttr("span.pv-muted", r.not_a_point === true ? "not a point" : row.end_reason === "let" ? "let" : "unknown", verified);
+  const tag = hAttr("span.pv-ptag", hAttr("i.pv-dot.pv-dot-sq", { style: { background: teamColour(row.winner_team) } }), rallyTeamLabel(match, r, row.winner_team));
   if (verified) tag.append(verified);
-  else if (isCorrected(r)) tag.append(h("span.pv-checked", { title: "Checked by you" }, "✓"));
-  else if (isTentative(r)) tag.append(h("span.pv-unsure-tag", { title: `Unsure: ${confText(winnerConfidence(r))} confidence` }, "?"));
+  else if (isCorrected(r)) tag.append(hAttr("span.pv-checked", { title: "Checked by you" }, "✓"));
+  else if (isTentative(r)) tag.append(hAttr("span.pv-unsure-tag", { title: `Unsure: ${confText(winnerConfidence(r))} confidence` }, "?"));
   return tag;
 }
 
 function tileEl(label, value, sub) {
-  return h("div.pv-tile", h("div.pv-tile-label", label), h("div.pv-tile-value", value), sub ? h("div.pv-tile-sub", sub) : null);
+  return hAttr("div.pv-tile", hAttr("div.pv-tile-label", label), hAttr("div.pv-tile-value", value), sub ? hAttr("div.pv-tile-sub", sub) : null);
 }
 
 /** Count bars per length bin, and below each a 100% bar of who won (team A | team B). */
@@ -172,13 +172,13 @@ function distChart(ctx, bins, unit) {
       svgEl.append(ga, gb);
     });
   });
-  return h("div.pv-card", svgEl,
+  return hAttr("div.pv-card", svgEl,
     rotating
-      ? h("div.pv-legend-lines", strips.map((st, k) => h("div.pv-note", `Strip ${k + 1} (${st.sub || `line-up ${k + 1}`}): `,
-          h("span.pv-ptag", h("i.pv-dot.pv-dot-sq", { style: { background: teamColour("A") } }), st.name("A")), " vs ",
-          h("span.pv-ptag", h("i.pv-dot.pv-dot-sq", { style: { background: teamColour("B") } }), st.name("B")))))
+      ? hAttr("div.pv-legend-lines", strips.map((st, k) => hAttr("div.pv-note", `Strip ${k + 1} (${st.sub || `line-up ${k + 1}`}): `,
+          hAttr("span.pv-ptag", hAttr("i.pv-dot.pv-dot-sq", { style: { background: teamColour("A") } }), st.name("A")), " vs ",
+          hAttr("span.pv-ptag", hAttr("i.pv-dot.pv-dot-sq", { style: { background: teamColour("B") } }), st.name("B")))))
       : legend([{ colour: teamColour("A"), label: `${teamName(match, "A")} won` }, { colour: teamColour("B"), label: `${teamName(match, "B")} won` }]),
-    h("p.pv-note", `Bars: number of points (click to play). ${rotating ? "Strips below, one per line-up" : "Strip below"}: who won points of that length.`));
+    hAttr("p.pv-note", `Bars: number of points (click to play). ${rotating ? "Strips below, one per line-up" : "Strip below"}: who won points of that length.`));
 }
 
 function roundTop(x, y, w, hgt, r) {

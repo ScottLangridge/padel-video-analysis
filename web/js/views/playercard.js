@@ -6,7 +6,7 @@ import { run } from "../analyses/index.js";
 import { report as insightReport } from "../insights/engine.js";
 import { describePlayer } from "../insights/descriptive.js";
 import { ZONES } from "../config.js";
-import { h, s, clear } from "./kit/dom.js";
+import { hAttr, s, clear } from "./kit/dom.js";
 import { fmtStat, fmtNum, fracText, fmtTime } from "./kit/format.js";
 import { playerName, playerColour, playerIds } from "./kit/labels.js";
 import { tip } from "./kit/tooltip.js";
@@ -64,19 +64,19 @@ export default function playerCardView() {
     // Green / red only where the comparison marks this player best / worst: a rate with a
     // minimum sample and a significant difference (comparison.js MARK). Never on raw counts.
     const good = row.best?.includes(pid) ? "good" : row.worst?.includes(pid) ? "bad" : "neutral";
-    const bar = h("span.pv-pc-diff",
-      h("i.pv-pc-mid"),
-      isNum(diff) ? h(`i.pv-pc-bar.${good}`, { style: { left: `${50 + Math.min(0, diff) * 50}%`, width: `${Math.abs(diff) * 50}%` } }) : null);
-    const val = h("span.pv-pc-val", fmtStat(st, row.fmt));
+    const bar = hAttr("span.pv-pc-diff",
+      hAttr("i.pv-pc-mid"),
+      isNum(diff) ? hAttr(`i.pv-pc-bar.${good}`, { style: { left: `${50 + Math.min(0, diff) * 50}%`, width: `${Math.abs(diff) * 50}%` } }) : null);
+    const val = hAttr("span.pv-pc-val", fmtStat(st, row.fmt));
     const frac = row.fmt === "pct" ? fracText(st) : "";
     const unc = row.unc?.players?.[pid] ?? null;
-    const valsEl = h(`span.pv-pc-vals${unc?.small ? ".pv-small-n" : ""}`, val, frac ? h("span.pv-frac", ` ${frac}`) : null, uncBar(st, unc));
+    const valsEl = hAttr(`span.pv-pc-vals${unc?.small ? ".pv-small-n" : ""}`, val, frac ? hAttr("span.pv-frac", ` ${frac}`) : null, uncBar(st, unc));
     if (unc) tip(valsEl, [`${playerName(match, pid)}: ${row.label} ${fmtStat(st, row.fmt)}`, ...uncLines(unc)]);
-    const el = h(`div.pv-pc-stat.${good}`,
-      h("span.pv-pc-label", row.label),
+    const el = hAttr(`div.pv-pc-stat.${good}`,
+      hAttr("span.pv-pc-label", row.label),
       valsEl,
       bar,
-      h("span.pv-pc-avg.pv-muted", `avg ${fmtNum(avg, row.fmt === "pct" ? "pct" : row.fmt)}`));
+      hAttr("span.pv-pc-avg.pv-muted", `avg ${fmtNum(avg, row.fmt === "pct" ? "pct" : row.fmt)}`));
     playable(val, ctx, st?.clips, `${playerName(match, pid)}: ${row.label}`);
     tip(bar, [row.label, `${playerName(match, pid)}: ${fmtStat(st, row.fmt)}`, `Match average (4 players): ${fmtNum(avg, row.fmt)}`,
       row.better ? (row.better === "high" ? "Higher is better" : "Lower is better") : "Neither direction is better"]);
@@ -84,13 +84,13 @@ export default function playerCardView() {
   }
 
   function findingList(ctx, title, cls, items) {
-    return h(`div.pv-pc-list.${cls}`, h("div.pv-pc-list-title", title),
-      items.length ? h("ul", items.map((f) => {
+    return hAttr(`div.pv-pc-list.${cls}`, hAttr("div.pv-pc-list-title", title),
+      items.length ? hAttr("ul", items.map((f) => {
         const n = f.clips.length;
-        const b = h("button.pv-ins-play", { type: "button", disabled: !n || null, title: n ? `Play ${n} clip${n === 1 ? "" : "s"}` : "No clips" }, "▶");
+        const b = hAttr("button.pv-ins-play", { type: "button", disabled: !n || null, title: n ? `Play ${n} clip${n === 1 ? "" : "s"}` : "No clips" }, "▶");
         b.addEventListener("click", () => play(ctx, f.clips, f.headline.slice(0, 80)));
-        return h("li", b, h("span", f.headline, f.lowConfidence || f.dataNote ? h("span.pv-ins-warn", { title: f.dataNote ?? "Low-confidence data" }, " ⚠") : null));
-      })) : h("p.pv-note", "Nothing stands out clearly enough in this match."));
+        return hAttr("li", b, hAttr("span", f.headline, f.lowConfidence || f.dataNote ? hAttr("span.pv-ins-warn", { title: f.dataNote ?? "Low-confidence data" }, " ⚠") : null));
+      })) : hAttr("p.pv-note", "Nothing stands out clearly enough in this match."));
   }
 
   /** Descriptive profile (insights/descriptive.js): rates against the match average, with N. Not tested. */
@@ -98,16 +98,16 @@ export default function playerCardView() {
     const { match } = ctx;
     const items = describePlayer(cmp, pid);
     if (!items.length) return null;
-    return h("div.pv-pc-list.descr", h("div.pv-pc-list-title", "Descriptive: furthest from the match average"),
-      h("ul", items.map((d) => {
+    return hAttr("div.pv-pc-list.descr", hAttr("div.pv-pc-list-title", "Descriptive: furthest from the match average"),
+      hAttr("ul", items.map((d) => {
         const n = d.clips.length;
-        const b = h("button.pv-ins-play", { type: "button", disabled: !n || null, title: n ? `Play ${n} clip${n === 1 ? "" : "s"}` : "No clips" }, "▶");
+        const b = hAttr("button.pv-ins-play", { type: "button", disabled: !n || null, title: n ? `Play ${n} clip${n === 1 ? "" : "s"}` : "No clips" }, "▶");
         b.addEventListener("click", () => play(ctx, d.clips, `${playerName(match, pid)}: ${d.label}`));
         const side = d.diff > 0 ? "above" : d.diff < 0 ? "below" : "at";
-        return h("li", b, h("span", `${d.label}: ${fmtNum(d.v, "pct")} (${d.num}/${d.den}), ${side} the match average of ${fmtNum(d.avg, "pct")}`,
-          h("span.pv-muted", ` · ${d.better === "high" ? "higher" : "lower"} is better`)));
+        return hAttr("li", b, hAttr("span", `${d.label}: ${fmtNum(d.v, "pct")} (${d.num}/${d.den}), ${side} the match average of ${fmtNum(d.avg, "pct")}`,
+          hAttr("span.pv-muted", ` · ${d.better === "high" ? "higher" : "lower"} is better`)));
       })),
-      h("p.pv-note", "Descriptive, not tested: these differences did not pass the Insights tests and may be chance. Shown so the card still says where this player's rates sit (at least 15 in the sample)."));
+      hAttr("p.pv-note", "Descriptive, not tested: these differences did not pass the Insights tests and may be chance. Shown so the card still says where this player's rates sit (at least 15 in the sample)."));
   }
 
   function heatThumb(ctx, pid) {
@@ -125,7 +125,7 @@ export default function playerCardView() {
     }
     const avg = M?.players?.[pid]?.avgNear;
     if (avg) { const [ax, ay] = P(...avg); layers.over.append(s("circle", { cx: ax, cy: ay, r: 0.32, fill: playerColour(match, pid), class: "pv-pc-avgdot" })); }
-    return h("div.pv-pc-thumb", svg, h("p.pv-note", `Seconds per ${R.cell} m cell, mirrored to the near end (net at the top); dot = average position${isNum(M?.players?.[pid]?.depth?.v) ? `, ${fmtStat(M.players[pid].depth, "m1")} from the net` : ""}.`));
+    return hAttr("div.pv-pc-thumb", svg, hAttr("p.pv-note", `Seconds per ${R.cell} m cell, mirrored to the near end (net at the top); dot = average position${isNum(M?.players?.[pid]?.depth?.v) ? `, ${fmtStat(M.players[pid].depth, "m1")} from the net` : ""}.`));
   }
 
   function serveThumb(ctx, pid) {
@@ -150,8 +150,8 @@ export default function playerCardView() {
     }
     const p = S.players?.[pid];
     const nb = mine.filter((x) => x.norm.bounce).length;
-    return h("div.pv-pc-thumb", svg,
-      h("p.pv-note", `${mine.length} serves from the near end (dot = contact, hollow = fault). 1st serve in ${fmtStat(p?.firstIn, "pct")}, points won on serve ${fmtStat(p?.pointsWon, "pct")}. ${nb ? `${nb} with a known bounce (line).` : "No bounce positions in the data yet."}`));
+    return hAttr("div.pv-pc-thumb", svg,
+      hAttr("p.pv-note", `${mine.length} serves from the near end (dot = contact, hollow = fault). 1st serve in ${fmtStat(p?.firstIn, "pct")}, points won on serve ${fmtStat(p?.pointsWon, "pct")}. ${nb ? `${nb} with a known bounce (line).` : "No bounce positions in the data yet."}`));
   }
 
   function errorThumb(ctx, pid) {
@@ -175,11 +175,11 @@ export default function playerCardView() {
       const b = pe.byZone?.[z];
       return b ? `${ZONES.find((q) => q.id === z)?.label ?? z} ${b.errors.v}${isNum(b.rate.v) ? ` (${fmtStat(b.rate, "pct")} of shots from there)` : ""}` : null;
     }).filter(Boolean).join(" · ");
-    const all = h("span", `${pe.errors.v} point-ending errors`);
+    const all = hAttr("span", `${pe.errors.v} point-ending errors`);
     playable(all, ctx, pe.errors.clips, `${playerName(match, pid)}: errors`);
-    return h("div.pv-pc-thumb", svg,
+    return hAttr("div.pv-pc-thumb", svg,
       kinds.length ? legend(kinds.map((m) => ({ svg: markerSwatch(m.shape, m.cls), label: m.label }))) : null,
-      h("p.pv-note", all, `, ${pe.located.v} with a contact position, mirrored to the near end (net at the top). By zone: ${zoneLine || "n/a"}.`));
+      hAttr("p.pv-note", all, `, ${pe.located.v} with a contact position, mirrored to the near end (net at the top). By zone: ${zoneLine || "n/a"}.`));
   }
 
   function render(ctx) {
@@ -190,9 +190,9 @@ export default function playerCardView() {
     if (!ids.includes(state.pid)) state.pid = ids[0];
     const pid = state.pid;
 
-    const printBtn = h("button.pv-btn", { type: "button", title: "Print this card (or save it as PDF)" }, "Print");
+    const printBtn = hAttr("button.pv-btn", { type: "button", title: "Print this card (or save it as PDF)" }, "Print");
     printBtn.addEventListener("click", () => window.print());
-    root.append(h("div.pv-toolbar.pv-noprint",
+    root.append(hAttr("div.pv-toolbar.pv-noprint",
       chips("Player", ids.map((p) => ({ id: p, label: playerName(match, p), colour: playerColour(match, p) })), pid, (v) => { state.pid = v; render(ctx); }),
       printBtn));
 
@@ -207,31 +207,31 @@ export default function playerCardView() {
       return `with ${playerName(match, partner)}: ${fmtStat(p.winPct, "pct")} of points won (${fracText(p.winPct) || "n/a"})${p.sets?.length ? `, set${p.sets.length > 1 ? "s" : ""} ${p.sets.join(", ")}` : ""}`;
     });
 
-    const card = h("article.pv-pc-card",
-      h("header.pv-pc-head",
+    const card = hAttr("article.pv-pc-card",
+      hAttr("header.pv-pc-head",
         avatar(match, pid),
-        h("div.pv-pc-id",
-          h("h2", playerName(match, pid)),
-          h("div.pv-pc-sub", [match.title, pid].filter(Boolean).join(" · ")),
-          pairLine.length ? h("div.pv-pc-pairs", pairLine.map((t) => h("div", t))) : null)),
-      h("div.pv-pc-cols",
-        h("section.pv-pc-block",
-          h("h3.pv-h3", "Key stats against the match average"),
+        hAttr("div.pv-pc-id",
+          hAttr("h2", playerName(match, pid)),
+          hAttr("div.pv-pc-sub", [match.title, pid].filter(Boolean).join(" · ")),
+          pairLine.length ? hAttr("div.pv-pc-pairs", pairLine.map((t) => hAttr("div", t))) : null)),
+      hAttr("div.pv-pc-cols",
+        hAttr("section.pv-pc-block",
+          hAttr("h3.pv-h3", "Key stats against the match average"),
           cmp.error ? empty(`Stats unavailable: ${cmp.error}`)
-            : h("div.pv-pc-stats", KEY_STATS.map((id) => cmp.rows.find((r) => r.id === id)).filter((r) => r && isNum(r.players[pid]?.v)).map((r) => statRow(ctx, r, pid, ids))),
-          h("p.pv-note", "Bar: difference from the average of the four players. Green / red only where the Stats table marks this player best / worst: a rate with enough data and a significant difference. Underlined numbers play their clips.")),
-        h("section.pv-pc-block",
-          h("h3.pv-h3", "Strengths and things to work on"),
+            : hAttr("div.pv-pc-stats", KEY_STATS.map((id) => cmp.rows.find((r) => r.id === id)).filter((r) => r && isNum(r.players[pid]?.v)).map((r) => statRow(ctx, r, pid, ids))),
+          hAttr("p.pv-note", "Bar: difference from the average of the four players. Green / red only where the Stats table marks this player best / worst: a rate with enough data and a significant difference. Underlined numbers play their clips.")),
+        hAttr("section.pv-pc-block",
+          hAttr("h3.pv-h3", "Strengths and things to work on"),
           report ? [findingList(ctx, "Strengths", "good", mine.strengths), findingList(ctx, "Work on", "bad", mine.weaknesses),
             mine.partner?.length ? findingList(ctx, "With your partner", "pair", mine.partner) : null,
             // Nothing personal passed the tests: show where their rates sit, labelled descriptive.
             !mine.strengths.length && !mine.weaknesses.length && !cmp.error ? descriptiveList(ctx, pid, cmp) : null]
             : empty("Insights unavailable."),
-          h("p.pv-note", "From the Insights tab: only findings that pass its tests and false-discovery control. ⚠ = rests on low-confidence data."))),
-      h("div.pv-pc-thumbs",
-        h("section.pv-pc-block", h("h3.pv-h3", "Where they stand"), heatThumb(ctx, pid)),
-        h("section.pv-pc-block", h("h3.pv-h3", "Serves"), serveThumb(ctx, pid)),
-        h("section.pv-pc-block", h("h3.pv-h3", "Error map"), errorThumb(ctx, pid))));
+          hAttr("p.pv-note", "From the Insights tab: only findings that pass its tests and false-discovery control. ⚠ = rests on low-confidence data."))),
+      hAttr("div.pv-pc-thumbs",
+        hAttr("section.pv-pc-block", hAttr("h3.pv-h3", "Where they stand"), heatThumb(ctx, pid)),
+        hAttr("section.pv-pc-block", hAttr("h3.pv-h3", "Serves"), serveThumb(ctx, pid)),
+        hAttr("section.pv-pc-block", hAttr("h3.pv-h3", "Error map"), errorThumb(ctx, pid))));
     card.style.setProperty("--pc", playerColour(match, pid));   // Object.assign ignores custom properties
     root.append(card);
   }
@@ -239,7 +239,7 @@ export default function playerCardView() {
   return {
     id: "playercard", title: "Player card", needs: NEEDS,
     mount(el, ctx) {
-      root = h("div.pv-view.pv-playercard"); el.append(root); render(ctx);
+      root = hAttr("div.pv-view.pv-playercard"); el.append(root); render(ctx);
       offs.push(...rerenderOn(ctx, NEEDS, () => !!root, render));
     },
     unmount() { offs.forEach((f) => f()); offs = []; root?.remove(); root = null; },

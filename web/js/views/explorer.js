@@ -8,7 +8,7 @@
 // outcome's shape and colour, and the Breakdown under the court gives outcome counts, depth and
 // lane of the rally shots that landed in, and a per-hitter depth table (shotdata.js breakdown).
 
-import { h, clear } from "./kit/dom.js";
+import { hAttr, clear } from "./kit/dom.js";
 import { fmtTime, fmtNum } from "./kit/format.js";
 import { playerName, playerColour, playerTag } from "./kit/labels.js";
 import { play, playable } from "./kit/play.js";
@@ -47,7 +47,7 @@ export default function explorerView() {
 
   function mount(el, ctx) {
     const { match } = ctx;
-    const root = h("div.pv-view.pv-explorer");
+    const root = hAttr("div.pv-view.pv-explorer");
     el.append(root);
     const recs = shotRecords(match);
     if (!recs.length) { root.append(empty("No shots in this match yet.")); teardown = () => root.remove(); return; }
@@ -59,40 +59,40 @@ export default function explorerView() {
     f.zones ??= all(zoneOpts.map((z) => z.id));
     f.groups ??= all(OUTCOMES.map((o) => o.id)); f.phases ??= all(PHASES.map((p) => p.id));
 
-    const base = h("canvas.pv-explorer-base"), over = h("canvas.pv-explorer-over");
-    const courtWrap = h("div.pv-explorer-court", base, over);
-    const tiles = h("div.pv-tiles.pv-explorer-tiles");
-    const detail = h("div.pv-card.pv-explorer-detail");
-    const listWrap = h("div.pv-table-wrap.pv-explorer-list");
-    const playAll = h("button.pv-btn", { type: "button" }, "Play all");
-    const countNote = h("p.pv-note");
-    const breakdownEl = h("div.pv-explorer-breakdown");
+    const base = hAttr("canvas.pv-explorer-base"), over = hAttr("canvas.pv-explorer-over");
+    const courtWrap = hAttr("div.pv-explorer-court", base, over);
+    const tiles = hAttr("div.pv-tiles.pv-explorer-tiles");
+    const detail = hAttr("div.pv-card.pv-explorer-detail");
+    const listWrap = hAttr("div.pv-table-wrap.pv-explorer-list");
+    const playAll = hAttr("button.pv-btn", { type: "button" }, "Play all");
+    const countNote = hAttr("p.pv-note");
+    const breakdownEl = hAttr("div.pv-explorer-breakdown");
     const inOutLegend = legend([{ colour: IN, label: "Bounce in" }, { colour: OUT, label: "Bounce out" }, { colour: UNK, label: "In/out unknown" }]);
     const outcomeLegend = legend(OUTCOMES.map((o) => ({ svg: markerSwatch(o.shape, o.cls), label: shortOutcome(o) })));
     const css = getComputedStyle(root);
     const OC = Object.fromEntries(OUTCOMES.map((o) => [o.id, css.getPropertyValue(OUTCOME_VAR[o.id]).trim() || OUTCOME_FALLBACK[o.id]]));
-    const heightLegend = h("div.pv-explorer-ramp", h("span", "0 m"), h("i", { style: { background: `linear-gradient(90deg, ${RAMP.join(",")})` } }), h("span", `${HEIGHT_MAX}+ m`));
+    const heightLegend = hAttr("div.pv-explorer-ramp", hAttr("span", "0 m"), hAttr("i", { style: { background: `linear-gradient(90deg, ${RAMP.join(",")})` } }), hAttr("span", `${HEIGHT_MAX}+ m`));
 
     const rerender = () => { shown = filterRecords(recs, f); renderAll(); };
-    const check = (label, key, title) => h("label.pv-check", { title }, h("input", { type: "checkbox", checked: opt[key] || null,
+    const check = (label, key, title) => hAttr("label.pv-check", { title }, hAttr("input", { type: "checkbox", checked: opt[key] || null,
       on: { change: (e) => { opt[key] = e.target.checked; renderAll(); } } }), label);
     root.append(
-      h("div.pv-toolbar",
+      hAttr("div.pv-toolbar",
         chips("Hitter", pids.map((p) => ({ id: p, label: playerName(match, p), colour: playerColour(match, p) })), f.players, (v) => { f.players = v; rerender(); }, { multi: true }),
         chips("Phase", PHASES, f.phases, (v) => { f.phases = v; rerender(); }, { multi: true }),
         chips("Contact", zoneOpts, f.zones, (v) => { f.zones = v; rerender(); }, { multi: true })),
-      h("div.pv-toolbar",
+      hAttr("div.pv-toolbar",
         chips("Type", types.map((t) => ({ id: t, label: t })), f.types, (v) => { f.types = v; rerender(); }, { multi: true })),
-      h("div.pv-toolbar",
+      hAttr("div.pv-toolbar",
         chips("Outcome", OUTCOMES.map((o) => ({ id: o.id, label: shortOutcome(o) })), f.groups, (v) => { f.groups = v; rerender(); }, { multi: true }),
         check("Hitter at near end", "mirror", "Rotate far-end shots so every shot travels up the court"),
         check("After the bounce", "after", "Also draw the flight after the first bounce, faint"),
         chips("Colour", COLOUR_BY, opt.colour, (v) => { opt.colour = v; renderAll(); })),
-      h("div.pv-explorer-main",
-        section(null, h("div.pv-court-card", courtWrap,
-          h("div.pv-explorer-legends", inOutLegend, outcomeLegend, heightLegend),
+      hAttr("div.pv-explorer-main",
+        section(null, hAttr("div.pv-court-card", courtWrap,
+          hAttr("div.pv-explorer-legends", inOutLegend, outcomeLegend, heightLegend),
           countNote)),
-        h("div.pv-explorer-side", tiles, h("div.pv-explorer-actions", playAll), detail, section("Shots", listWrap))),
+        hAttr("div.pv-explorer-side", tiles, hAttr("div.pv-explorer-actions", playAll), detail, section("Shots", listWrap))),
       section("Breakdown", breakdownEl));
 
     let shown = filterRecords(recs, f);
@@ -240,33 +240,33 @@ export default function explorerView() {
     // The placement breakdown of the filtered shots (the old Shots tab's side panel).
     function renderBreakdown() {
       const B = breakdown(shown);
-      const outcomeRows = h("table.pv-table.pv-compact", h("tbody", B.outcomes.map((o) => h("tr",
-        h("th", { scope: "row", title: o.label }, markerSwatch(o.shape, o.cls), ` ${shortOutcome(o)}`),
-        playable(h("td.pv-num", String(o.recs.length)), ctx, o.recs.map((r) => r.clip), `Shots: ${o.label}`),
-        h("td.pv-num.pv-muted", fmtNum(shown.length ? o.recs.length / shown.length : null, "pct"))))));
-      const dist = (title, items) => h("div.pv-dist", h("div.pv-card-title", title), items.map((it) => h("div.pv-hbar",
-        h("span.pv-hbar-label", it.label),
-        h("span.pv-hbar-track", h("span.pv-hbar-fill", { style: { width: `${(it.f ?? 0) * 100}%` } })),
-        playable(h("span.pv-hbar-val", `${fmtNum(it.f, "pct")} (${it.recs.length})`), ctx, it.recs.map((r) => r.clip), `${title}: ${it.label}`))));
-      const hitters = h("table.pv-table.pv-compact",
-        h("thead", h("tr", h("th", { scope: "col" }, "Hitter (shots)"), ZONES.map((z) => h("th.pv-num", { scope: "col" }, z.label)))),
-        h("tbody", B.hitters.map((x) => h("tr", h("th", { scope: "row" }, playerTag(match, x.player), h("span.pv-muted", ` (${x.n})`)),
-          ZONES.map((z) => { const st = x.depth[z.id]; return playable(h("td.pv-num", fmtNum(st.f, "pct")), ctx, st.recs.map((r) => r.clip), `${playerName(match, x.player)}: landed in ${z.label}`); })))));
+      const outcomeRows = hAttr("table.pv-table.pv-compact", hAttr("tbody", B.outcomes.map((o) => hAttr("tr",
+        hAttr("th", { scope: "row", title: o.label }, markerSwatch(o.shape, o.cls), ` ${shortOutcome(o)}`),
+        playable(hAttr("td.pv-num", String(o.recs.length)), ctx, o.recs.map((r) => r.clip), `Shots: ${o.label}`),
+        hAttr("td.pv-num.pv-muted", fmtNum(shown.length ? o.recs.length / shown.length : null, "pct"))))));
+      const dist = (title, items) => hAttr("div.pv-dist", hAttr("div.pv-card-title", title), items.map((it) => hAttr("div.pv-hbar",
+        hAttr("span.pv-hbar-label", it.label),
+        hAttr("span.pv-hbar-track", hAttr("span.pv-hbar-fill", { style: { width: `${(it.f ?? 0) * 100}%` } })),
+        playable(hAttr("span.pv-hbar-val", `${fmtNum(it.f, "pct")} (${it.recs.length})`), ctx, it.recs.map((r) => r.clip), `${title}: ${it.label}`))));
+      const hitters = hAttr("table.pv-table.pv-compact",
+        hAttr("thead", hAttr("tr", hAttr("th", { scope: "col" }, "Hitter (shots)"), ZONES.map((z) => hAttr("th.pv-num", { scope: "col" }, z.label)))),
+        hAttr("tbody", B.hitters.map((x) => hAttr("tr", hAttr("th", { scope: "row" }, playerTag(match, x.player), hAttr("span.pv-muted", ` (${x.n})`)),
+          ZONES.map((z) => { const st = x.depth[z.id]; return playable(hAttr("td.pv-num", fmtNum(st.f, "pct")), ctx, st.recs.map((r) => r.clip), `${playerName(match, x.player)}: landed in ${z.label}`); })))));
       clear(breakdownEl).append(
-        h("div.pv-card", h("div.pv-card-title", "Outcome"), outcomeRows),
-        h("div.pv-card", dist("Depth of rally shots in the opponents' half", B.depth),
-          h("p.pv-note", `${B.rally.length} rally shots (not serves) that bounced in the opponents' half and were not called out.`)),
-        h("div.pv-card", dist("Lane (hitter's view)", B.lanes)),
-        h("div.pv-card", h("div.pv-card-title", "Depth per hitter"), h("div.pv-table-wrap", hitters)));
+        hAttr("div.pv-card", hAttr("div.pv-card-title", "Outcome"), outcomeRows),
+        hAttr("div.pv-card", dist("Depth of rally shots in the opponents' half", B.depth),
+          hAttr("p.pv-note", `${B.rally.length} rally shots (not serves) that bounced in the opponents' half and were not called out.`)),
+        hAttr("div.pv-card", dist("Lane (hitter's view)", B.lanes)),
+        hAttr("div.pv-card", hAttr("div.pv-card-title", "Depth per hitter"), hAttr("div.pv-table-wrap", hitters)));
     }
 
     function renderDetail() {
       clear(detail);
       const r = hover;
-      if (!r) { detail.append(h("div.pv-card-title", "Hover a flight"), h("p.pv-note", "Hover a path on the court, or a row of the list, for the shot's details. Click to play it.")); return; }
-      const row = (k, v) => h("div.pv-explorer-kv", h("span", k), h("span", v));
+      if (!r) { detail.append(hAttr("div.pv-card-title", "Hover a flight"), hAttr("p.pv-note", "Hover a path on the court, or a row of the list, for the shot's details. Click to play it.")); return; }
+      const row = (k, v) => hAttr("div.pv-explorer-kv", hAttr("span", k), hAttr("span", v));
       detail.append(
-        h("div.pv-card-title", h("i.pv-dot", { style: { background: playerColour(match, r.player) } }), ` ${playerName(match, r.player)}: ${r.type}`),
+        hAttr("div.pv-card-title", hAttr("i.pv-dot", { style: { background: playerColour(match, r.player) } }), ` ${playerName(match, r.player)}: ${r.type}`),
         row("Rally", `${r.rally.index ?? r.rally.id}, shot ${r.shot.index} at ${fmtTime(r.t)}`),
         row("Phase", PHASES.find((p) => p.id === r.phase)?.label ?? r.phase),
         row("Contact", ZONES.find((z) => z.id === r.zone)?.label ?? "no position"),
@@ -280,18 +280,18 @@ export default function explorerView() {
     function renderList() {
       clear(listWrap);
       rowsById = new Map();
-      const tbl = h("table.pv-table.pv-compact");
-      tbl.append(h("thead", h("tr", ["Rally", "Time", "Hitter", "Type", "Phase", "Contact", "Outcome", "Depth", "Net +"].map((c) => h("th", { scope: "col" }, c)))));
-      const body = h("tbody");
+      const tbl = hAttr("table.pv-table.pv-compact");
+      tbl.append(hAttr("thead", hAttr("tr", ["Rally", "Time", "Hitter", "Type", "Phase", "Contact", "Outcome", "Depth", "Net +"].map((c) => hAttr("th", { scope: "col" }, c)))));
+      const body = hAttr("tbody");
       const sorted = [...shown].sort((a, b) => a.t - b.t).slice(0, MAX_ROWS);
       for (const r of sorted) {
-        const tr = h("tr.pv-play", { tabIndex: 0, title: "Play this shot" },
-          h("td", String(r.rally.index ?? r.rally.id)), h("td", fmtTime(r.t)),
-          h("td", h("span.pv-ptag", h("i.pv-dot", { style: { background: playerColour(match, r.player) } }), playerName(match, r.player))),
-          h("td", r.type), h("td", r.phase), h("td", ZONES.find((z) => z.id === r.zone)?.label ?? "no position"),
-          h("td", OUTCOME_LABELS[r.outcome] ?? r.outcome),
-          h("td.pv-num", r.depth != null ? `${r.depth.toFixed(1)} m` : "n/a"),
-          h("td.pv-num", r.netClear != null ? `${r.netClear.toFixed(2)} m` : "n/a"));
+        const tr = hAttr("tr.pv-play", { tabIndex: 0, title: "Play this shot" },
+          hAttr("td", String(r.rally.index ?? r.rally.id)), hAttr("td", fmtTime(r.t)),
+          hAttr("td", hAttr("span.pv-ptag", hAttr("i.pv-dot", { style: { background: playerColour(match, r.player) } }), playerName(match, r.player))),
+          hAttr("td", r.type), hAttr("td", r.phase), hAttr("td", ZONES.find((z) => z.id === r.zone)?.label ?? "no position"),
+          hAttr("td", OUTCOME_LABELS[r.outcome] ?? r.outcome),
+          hAttr("td.pv-num", r.depth != null ? `${r.depth.toFixed(1)} m` : "n/a"),
+          hAttr("td.pv-num", r.netClear != null ? `${r.netClear.toFixed(2)} m` : "n/a"));
         tr.addEventListener("pointerenter", () => setHover(r));
         tr.addEventListener("focus", () => setHover(r));
         tr.addEventListener("click", () => playRec(r));
@@ -301,7 +301,7 @@ export default function explorerView() {
       }
       tbl.append(body);
       listWrap.append(tbl);
-      if (shown.length > MAX_ROWS) listWrap.append(h("p.pv-note.pv-explorer-more", `First ${MAX_ROWS} of ${shown.length} shots by time. "Play all" plays every one.`));
+      if (shown.length > MAX_ROWS) listWrap.append(hAttr("p.pv-note.pv-explorer-more", `First ${MAX_ROWS} of ${shown.length} shots by time. "Play all" plays every one.`));
     }
 
     function setHover(r) {
