@@ -72,7 +72,7 @@ def stages(m: str) -> list[dict]:
                   [PY, "pipeline/astra_endings.py", "run", "--match", m],
                   [PY, "pipeline/astra_endings.py", "merge", "--match", m]]},
         {"name": "fuse", "inputs": [f"{d}/astra/annotations.json", f"{d}/astra/overview.json", f"{d}/astra/chunks.json",
-                                    f"{d}/astra/endings.json", f"{d}/calibration.json", f"{d}/match_config.json",
+                                    f"{d}/astra/endings.json", f"{d}/astra/adjudication.json", f"{d}/calibration.json", f"{d}/match_config.json",
                                     f"{w}/players.json", f"{w}/ball.json",
                                     "pipeline/fuse.py", "pipeline/score_model.py", "pipeline/model.py"],
          "outputs": [f"{d}/match.json", f"{d}/tracks.json", f"{w}/fuse_report.md"],
