@@ -17,9 +17,25 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
   `v === null` means "n/a". A percentage is `v` in 0..1 with `num/den`.
   `clips` are `[{ t0, t1, rally_id, label }]` windows that a view passes to
   `ctx.player.playlist(clips, { label })`, so clicking a number plays its evidence.
+* **Points only.** A stat counts points: `model.js isPoint(r)` is false for a rally a person marked
+  not a point (`not_a_point`), a let without a winner, `ext.flags` `adjudicated_not_a_point` and
+  `ext.score.map_not_a_point`; a manual winner wins over the pipeline. `util.js rallies(match)`,
+  `shots(match)` and `playWindows` return points only (use them); `allRallies` / `allShots` are for
+  the Viewer and the Rallies table, which list non-points marked "not a point". `decided(r)`,
+  `endingShot(r)` (the last hitter's last rally shot; null for a serve, so a lone serve fault is a
+  serve fault, not a rally error) and `hasShots(match)` are in `util.js` too.
+* **No shot data is n/a, not 0**: `countStat(clips, known)` gives `v: null` when `known` is false
+  (pass `hasShots(match)`, or whether the player hit any shot).
 * **Per player and per team**: results are keyed `players: { P1.. }` and
-  `teams: { A, B }`. Team values are re-aggregated from counts; they are not averages of percentages.
-  Inside one analysis a team is `players[].team` (`teamPlayers`), the starting line-up.
+  `teams: { A, B }`. Team values are re-aggregated from counts; they are not averages of percentages
+  (distance and speed: the partners' mean, per player). Build `teams` with `common/teams.js
+  perTeam(match, fn)`: on an unsliced match with rotating partners there are no fixed teams and it
+  returns `{}` (run on a slice instead). Per rally, `rallyPair(match, r, t)` / `servingTeam(r)` /
+  `receivingTeam(r)` are always right.
+* **Shared helpers** in `analyses/common/`: `formation.js` (formations, fast `positionAt`,
+  `pairRows`: the partners' joined samples per play window, cached per match and shared by
+  `formations`, `partners`, `coordination`), `clips.js runClips` (runs of samples as clips),
+  `teams.js`. A plugin can declare `needs: [ids]` to get their memoised results as `opts.deps`.
 * **Rotating partners** (`rally.teams`, SCHEMA.md §5; the real match has P1+P4 vs P2+P3 in set 3).
   `analyses/lineups.js` finds the line-ups (`lineups(match)`) and cuts the match into one slice
   per line-up (`sliceMatch`: its rallies, shots, events and play segments, players re-teamed to
@@ -37,7 +53,10 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
   Steps faster than `tracks.maxSpeed` and gaps longer than `tracks.maxGap` are not counted as running.
 * Rally summaries (`server`, `last_hitter`, ...) are derived from the shots at load time (SCHEMA.md §5), so
   a corrected hitter moves serve and error stats with it. Analyses read `r.server` / `r.last_hitter`.
-* `playerPlaySamples` is cached per match object (zones, movement, partners and heatmap share it).
+* `playerPlaySamples` is cached per match object (zones, movement, partners and heatmap share it); a
+  line-up slice filters its parent's samples instead of recomputing them.
+* **Speed.** `analyses/prewarm.js` runs the analyses the Insights, Stats and Player card need in
+  idle time while the video is paused; the app shows a "Computing …" placeholder while a tab mounts.
 * `run(match, id)` in `analyses/index.js` memoises results per match object and returns
   `{ error }` instead of throwing. Views use `run`.
 
@@ -99,7 +118,7 @@ Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has 
 | `serves` | Per server and team: serves, service lets, 1st/2nd serve in %, faults (a let is not a fault), double faults, serve winners, points won on serve (overall, on 1st, on 2nd: by the `attempt` of the deciding serve), and return points won (team). Attempts come from the shot's `attempt` (SCHEMA.md §6): a let keeps the attempt it replays, so a let on the second serve is still a second serve. Every serve has a fault reason (if a fault), a contact and a bounce, both raw and normalised (server at the near end), a box: the box it had to land in, from the server's half (deuce = receiver's right / ad), with `wrongBox` when it landed in the other one, a direction (T / body / wide by the bounce's distance from the centre line) and a depth. Per server and box: % in, direction %, deep %, a 1σ ellipse and the RMS spread. |
 | `returns` | Return of serve per player and team, overall and per serve side (`sides.deuce` / `sides.ad`, the box the serve had to land in: `serves.js servingBox`): returns, % in, errors (out / net, or the return ended the point as the returner's error), points won and lost when returning, **depth** in metres from the net (the return's bounce when the ball tracker has one, else where the serving pair hit the next shot, `depthFromBounce` counts the former), depth classes by `ZONES` (net = the next shot was played inside 4.5 m of the net: mostly where the incoming server stood, not proof of a volley; mid; back = deep) and points won by depth class (`wonByDepth`). `returns[]` lists every return. |
 | `rallies` | One row per rally (duration, length in shots without faulted or let serves (`rally.rally_length`; a double fault is 0), server, winner, end reason, score), histograms by shots and by seconds with win % per bucket for each team, the longest rallies, and a summary. |
-| `momentum` | Running point differential (A − B) after each decided rally, points won, the biggest lead per team, the longest run and the number of lead changes. |
+| `momentum` | One segment per line-up (`segments`; the differential restarts when partners change, so "team A" always means one pair): running point differential (A − B) after each decided point, points won, the biggest lead per team, the longest run and the number of lead changes. |
 | `zones` | Seconds and share of tracked play time in each depth zone (net / no-man's land / back, from `ZONES`), per player and team. Boundaries: net < 4.5 m, no-man's land 4.5–7 m, back ≥ 7 m (behind the service line); see "Court-zone time" below. |
 | `movement` | Distance run during play (total, per rally, per minute), average distance from the net, average lateral position in the player's own view, the average position mirrored to the near end, **top speed** (median of the 5 fastest per-rally peaks of the 0.4 s speed from raw positions; clips = those 5 moments; see "Top speed" below), **sprints** (≥ 3 m/s for ≥ 0.6 s, as clips) and the same per set (`bySet`). Tunables: `ANALYSIS.movement` (`lag`, `topN`, `minRallies`, `jumpDelta`, `sprintSpeed`, `sprintMin`). |
 | `partners` | Per team: partner spacing (mean, median, lateral, depth gap), plus the time and share spent in each formation: both at net, both back, split, other. Formation clips are the runs of ≥ 1 s. |
@@ -108,7 +127,7 @@ Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has 
 | `placement` | The landing point of every shot: the first bounce, or for a direct out the first wall/fence contact. Each point has outcome, type, raw and hitter-normalised coordinates, zone and lane. Per player: depth and lane distribution of rally shots that landed in. |
 | `comparison` | About 35 headline metrics side by side for P1–P4 and the team columns (`teamCols`, from `teamColumns`: both teams, or each partnership per line-up when partners rotate), grouped, each with a format and a "better" direction. `rows[].teams` is keyed by column id. The best player (and team column) is marked; ties of more than half the players are not marked. A cell that is `null` (not a stat) means the metric does not apply to that column. |
 | `partnerships` | Per pairing (merged over line-ups): rallies played, won, lost, unknown, lets, points won %, points won on serve and on return, opponents, sets, and how many decided results are unsure (`confidence.js isTentative`). |
-| `formations` | Pair formation per tracked play sample with the partners of the moment (`rally.teams`), from the config `ZONES`: both at net, split, both back, other (someone in no-man's land). Time share per pair (`pairs`) and per line-up (`lineups`), runs ≥ 1 s as clips, and points won by the formation held when the last shot of the point was hit (`lastShot`, serves excluded; `allClips` = every such point). Per player over all their partners. |
+| `formations` | Pair formation per tracked play sample with the partners of the moment (`rally.teams`), from the config `ZONES`: both at net, split, both back, other (someone in no-man's land). Time share per pair (`pairs`) and per line-up (`lineups`), runs ≥ 1 s as clips, and points won by the formation held one shot before the point-ending shot (`beforeEnd`, `shotBeforeEnd(r)`: the formation that led to the end, not the end itself; serves excluded; `allClips` = every such point). Shares leave out the first `formation.settle` = 1.5 s after the serve (`settled`), and `anyNet` is the share with at least one partner in the net zone. The partner rows come from `common/formation.js pairRows` (shared with `partners` and `coordination`). Per player over all their partners. |
 | `net-gaining` | Every lob (shot type `lob`, or any rally shot whose ball track rises above `netGain.lobHeight` = 4 m): did the lobbing pair get both players into the net zone within `netGain.window` = 2.5 s (`netWon`, excluding lobs hit while already both at the net), how long it took, did the lobber follow the lob in (`followed`), and points won after it. Per lobber and per pair. |
 | `chains` | Shot-outcome chains per player and shot type: points won by the hitter's pair, shots that ended the point (winner / error), and the opponents' reply (error, winner against, kept in play). `rally` = all non-serve shots. Faulted and let serves are skipped. |
 | `pressure` | Points won on game points (serving), break points faced and on return, deuce (golden point: the deciding point counts as both), and tie-break set points, against the other points, per player and pair. Rallies whose `score_before` confidence is below `CONFIDENCE.score` are skipped and counted (`skipped`, `used`). |
@@ -167,12 +186,12 @@ middle" fires only for a pairing with ≥ 10 located winners (P1+P2: 1/11).
 
 | id | View |
 |---|---|
-| `insights` | The match report (first tab after the Viewer): score by set with the pairs of each set ("?" note when the score is low confidence), points won per pair, duration, rallies, the longest rally (▶), a data-confidence note, the key takeaways, a card per player (top 3 strengths, top 3 things to work on) and every finding ranked, filterable by player, type and category. Each finding has a ▶ that plays its clips. Findings come from the insights engine (below). |
-| `stats` | Download CSV (player stats, rallies, shots). Partnerships (or Teams) table: points won per pairing with a won/lost bar, on serve, on return, unsure count. Comparison table (best value marked ▲, filterable by group, rows with no data hidden; team columns per partnership under a line-up header when partners rotate; "–" = not applicable, "n/a" = not in the data), a shot-mix table (player × shot type), and small multiples (one bar chart per metric). Every underlined number plays its clips. |
+| `insights` | The match report (first tab after the Viewer): score by set with the pairs of each set ("?" note when the score is low confidence, "incomplete (rallies deleted?)" for a set without a valid result), points won per pair, points (and how many rallies were not points), duration, rallies, the longest rally (▶), a data-confidence note, the key takeaways, a card per player (top 3 strengths, top 3 things to work on, "With your partner" for pair findings), match observations (patterns for everyone, descriptive figures), a method line (comparisons tested, kept, false discovery rate) and every finding ranked, filterable by player, type and category. Each finding has a ▶ that plays its clips. Findings come from the insights engine (below). |
+| `stats` | Download CSV (player stats, rallies, shots). Partnerships (or Teams) table: points won per pairing with a won/lost bar, on serve, on return, unsure count. Comparison table (▲ best / ▼ worst only on a rate with a direction, when the player's sample is ≥ 15 and a Fisher test against the other three pooled gives p < 0.05, `comparison.js MARK`; team marks only within one line-up; counts and time shares are never marked; filterable by group, rows with no data hidden; team columns per partnership under a line-up header when partners rotate; "–" = not applicable, "n/a" = not in the data), a shot-mix table (player × shot type), and small multiples (one bar chart per metric). Every underlined number plays its clips. |
 | `serves` | All serves on one court, rotated so the server is at the near end (contact → bounce, × for faults), filterable by server and box, with 1σ ellipses and T/body/wide guides. Also a bounce-density map per server, a consistency table (in, T/body/wide, deep, spread) and a serve summary. Click a serve to play it. |
 | `heatmaps` | Position heatmap per player on a shared scale. Layouts: mirrored to one end (with the average position), split by end, or as filmed. Players can be toggled. Each map shows the zone-time split. |
-| `rallies` | Download CSV (rallies, shots). Summary tiles, length histograms (shots and seconds) with who won each length bucket, and a sortable, filterable table of every rally (winner as the pair's names when partners rotate, "?" for unsure winners and low-confidence scores, ✓ for results checked by hand; filter "Result: Unsure / Checked by you"). Click a row to play it. The rally currently playing is highlighted. |
-| `momentum` | Step chart of the point differential over match time or point number, with team-coloured point markers (hollow = unsure result), set dividers (with the new partners when they rotate), a crosshair tooltip, click-to-play, and a playhead that follows the video. Tiles show points, biggest leads, the longest run and lead changes. |
+| `rallies` | Download CSV (rallies, shots). Summary tiles (points; non-points counted separately), length histograms (shots and seconds) with who won each length bucket (one strip per line-up, with its pairs), and a sortable, filterable table of every rally (non-points dimmed and marked "not a point"; winner as the pair's names when partners rotate, "?" for unsure winners and low-confidence scores, ✓ for results checked by hand; filter "Result: Unsure / Checked by you"). Click a row to play it. The rally currently playing is highlighted. |
+| `momentum` | Step chart of the point differential over match time or point number, with team-coloured point markers (hollow = unsure result), set dividers (with the new partners when they rotate), a crosshair tooltip, click-to-play, and a playhead that follows the video. The differential restarts at each line-up change (one segment per line-up, tiles per segment named by pair). Tiles show points, biggest leads, the longest run and lead changes. |
 | `highlights` | A card per reel (longest rallies, most hits, best points, comebacks; then winners per player): count and duration, "▶ Play reel" (the whole reel as a condensed playlist: rallies padded by the pre/post-roll, gaps skipped, in match order), "Copy link" (`?playlist=<id>`), and the list of rallies with their note (click to play one). The rally on screen is highlighted. |
 | `playercard` | One player (chips): avatar (initials on the player colour), pairings with points won, 16 key stats against the average of the four players (a bar of the difference, green / red where a direction is better, clickable values), strengths and things to work on from the insights engine (▶ plays the clips), and three thumbnails: position heatmap (mirrored, with the average spot), serve map (contacts from the near end, bounce lines where known, hollow = fault) and **error map** (contact point of each point-ending error by kind, mirrored to the near end; click to play). "Print" prints only the card (print CSS in `views.css`). |
 
@@ -180,38 +199,56 @@ middle" fires only for a pairing with ≥ 10 located winners (P1+P2: 1/11).
 
 `web/js/insights/engine.js` turns analysis results into plain-English findings. A rule (in
 `web/js/insights/rules/*.js`, listed in `rules/index.js`) is
-`{ id, category, needs: [analysis ids], minN?, evaluate(results, match) -> Finding[] }`.
-A finding is `{ headline, detail, magnitude (0..1), confidence (0..1), clips, players,
-polarity: "strength" | "weakness" | "info", n, evidence?, key?, dataNote? }`, or `{ note }` for a
-data note (shown, never ranked). `generate(match, { run })` runs every rule and:
+`{ id, category, needs: [analysis ids], evaluate(results, match, cfg) -> Candidate[] }`, where `cfg` is
+the rule's entry in `web/js/insights/settings.js` (`minN` and the rule's own constants; override any of
+them with `export const INSIGHTS = { engine: {...}, rules: { id: {...} } }` in `config.js`).
+A candidate is `{ headline, detail, magnitude (0..1), confidence (0..1), clips, players,
+polarity: "strength" | "weakness" | "info", n, evidence, key?, dataNote? }`, or `{ note }` for a
+data note (shown, never ranked). `players` with one id is personal, with two a pair ("With your
+partner"), empty the match.
 
-* drops a finding whose sample (`n`, `evidence.a.n`, `evidence.b.n`) is below
-  `max(rule.minN ?? 10, 8)`, or whose evidence does not hold up: `evidence: {a: {k, n}, b: {k, n}}`
-  needs non-overlapping 80% Wilson intervals, `evidence: {a, p0}` an interval that excludes `p0`
-  (helpers in `insights/util.js`: `wilson`, `separated`, `excludes`, `frac`, `name`, `clipsConfidence`);
-* scores `magnitude × confidence × n / (n + 10)`, dedupes by `key` (default rule + players +
-  polarity), and returns `{ findings (ranked), top, players: {P1: {strengths, weaknesses}}, notes, errors }`.
+Every comparative candidate is a **comparison with a test**, never a fixed threshold:
+`evidence: {a: {k, n}, b: {k, n}}` (two-sided Fisher exact test: the player against the other three
+pooled, a pair against the other pairs or the opponents), `{a, p0}` (exact binomial test, for a rate
+with a real reference such as "a third of the lanes"), or `{p, test}` (a p-value the rule computed:
+`insights/stats.js signFlipTest` for paired per-rally differences, `permutationTest` for per-rally
+values of two groups; rates over time are per second of play, not per point). `{descriptive: true}`
+marks a labelled observation that is not tested (shown under "Match observations" only).
+
+`generate(match, { run })` (memoised as `report(match)`, cleared on `invalidate`) runs every rule and:
+
+* drops a candidate below `max(cfg.minN, engine.floorN)` on any side (`small`);
+* computes every comparative candidate's p-value (`tested`), and keeps those that pass
+  **Benjamini–Hochberg at `engine.q` = 0.1 over all tested candidates of the match** (`rejected` =
+  the rest; rules never pre-filter on significance, so the counts are real and the page states them);
+* turns one rule's same-direction personal findings that cover every player into one match
+  observation (`mergedFrom`): a pattern of the match, not four personal weaknesses;
+* scores `magnitude × confidence × n / (n + 10)`, dedupes by `key`, and returns `{ findings (ranked),
+  top, observations, players: {P1: {strengths, weaknesses, partner}}, notes, errors, tested,
+  rejected, small, q }`.
 
 Put data quality in `confidence` (e.g. `clipsConfidence(match, clips)` = mean winner confidence of
 the rallies) and say why in `dataNote`; the view marks findings below 0.6 with ⚠. Headlines carry
-the numbers (`"P2 won 9/12 points (75%) when ..., but 4/15 (27%) when ..."`). Clips are what the
+the numbers (`"P2 won 9/12 points (75%) when ..., vs 4/15 (27%) when ..."`). Clips are what the
 player should watch, usually the points that make the case against them.
 
 ```js
-// web/js/insights/rules/smash.js  (then add `...smash` to rules/index.js)
-import { name, frac, pct, kn, excludes } from "../util.js";
-export default [{ id: "smash-finish", category: "Shots", needs: ["chains"], minN: 12,
-  evaluate({ chains }, match) {
-    return Object.entries(chains.players).map(([pid, p]) => [pid, p.types.smash?.winner]).filter(([, st]) => st && st.den >= 12)
-      .filter(([, st]) => excludes(kn(st), 0.3)).map(([pid, st]) => ({
-        polarity: st.v > 0.3 ? "strength" : "weakness", players: [pid], n: st.den, evidence: { a: kn(st), p0: 0.3 },
-        headline: `${name(match, pid)} finished ${frac(st.num, st.den)} smashes with a winner (typical: ${pct(0.3)}).`,
-        magnitude: Math.abs(st.v - 0.3), confidence: 0.7, clips: st.clips }));
+// web/js/insights/rules/smash.js  (then add `...smash` to rules/index.js, and its minN to settings.js)
+import { name, frac, pct, vsOthers } from "../util.js";
+export default [{ id: "smash-finish", category: "Shots", needs: ["chains"],
+  evaluate({ chains }, match, cfg) {
+    // vsOthers: per player, a = their {k, n}, b = the other three pooled.
+    const stats = Object.fromEntries(Object.entries(chains.players).map(([pid, p]) => [pid, p.types.smash?.winner]));
+    return vsOthers(stats).filter(({ a }) => a.n >= cfg.minN).map(({ pid, a, b, st }) => ({
+      polarity: a.k / a.n > b.k / b.n ? "strength" : "weakness", players: [pid], n: Math.min(a.n, b.n),
+      evidence: { a, b }, magnitude: Math.abs(a.k / a.n - b.k / b.n), confidence: 0.7, clips: st.clips,
+      headline: `${name(match, pid)} finished ${frac(a.k, a.n)} smashes with a winner, vs ${pct(b.k / b.n)} for the others.` }));
   } }];
 ```
 
-Tests: `node tests/analyses/insights.mjs` (synthetic, degraded and the real match; every finding
-respects its rule's minimum N).
+Tests: `node tests/analyses/insights.mjs` (the tests and BH in `stats.js`, the engine's counting and
+merging, synthetic, degraded and the real match: every finding respects its rule's minimum N and
+passed the false-discovery control; no rule states the same finding for every player).
 
 Rules on return of serve (`rules/returns.js`): `return-depth` (share of deep / short returns
 against the other returners), `return-side` (points won and errors, deuce against ad, per

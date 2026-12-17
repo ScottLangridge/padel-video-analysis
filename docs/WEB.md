@@ -262,7 +262,11 @@ export const views = [{ id: "serves", title: "Serves", mount(el, ctx) { ... }, u
 ```
 
 The shell adds a tab per entry, creates a pane for it, and calls `mount(el, ctx)` when the tab
-opens and `unmount()` when it closes (the pane is emptied afterwards). The registry import is
+opens and `unmount()` when it closes (the pane is emptied afterwards). The pane first shows a
+"Computing …" spinner and `mount` runs on the next frame (a view may compute its analyses on first
+open; a tab switch meanwhile cancels it). After load, `analyses/prewarm.js` computes the analyses of
+Insights, Stats and the Player card in idle time while the video is paused (restarted after a
+correction), so those tabs usually open from the cache. The registry import is
 dynamic and wrapped in a catch, so the app works without it.
 
 **Tab order and groups.** The registry's order is the tab order: Viewer (built in) | Insights,

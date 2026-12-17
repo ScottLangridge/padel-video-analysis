@@ -193,3 +193,35 @@
   Heatmaps | Rallies, Momentum, Highlights | Pipeline) with dividers; `ui/tabs.js` moves tabs that
   do not fit into "More ▾" (all 12 fit at 1280 px; below ~1150 px the menu appears). Playwright
   screenshots at 1000/1280/1440/1920 checked; the breakdown cards first overflowed at 1280 (fixed).
+
+## 2026-12-17 Review 2 fixes: points only, honest Insights, faster tabs (Claude subagent)
+
+- H1: `model.js isPoint(r)`; `analyses/util.js` `rallies()` / `shots()` / `playWindows()` give points
+  only (8 non-points on court7), `allRallies()` for the Viewer and the Rallies table (non-points
+  dimmed, "not a point"). `endingShot` skips serves: a lone serve fault is a serve fault only.
+  `tests/analyses/points.mjs`: every analysis and the Insights carry no trace of a non-point
+  (synthetic fixture with an adjudicated non-point, and the real match); one definition of points
+  on serve / return across the two Stats tables; a no-Astra copy of court7 gives n/a, not 0.
+- H2/H3: Insights rules return candidates with a real comparison (Fisher exact for counts,
+  sign-flip / permutation tests over rallies for shares and per-second rates, `insights/stats.js`);
+  the engine applies Benjamini–Hochberg at q = 0.1 over all candidates and the page says so.
+  A finding for every player becomes one match observation; pair findings go to "With your
+  partner". Thresholds in `insights/settings.js`. Court7: 123 tested, 6 kept (net presence x2,
+  middle gap P2+P3, transition zone P2+P3, volley winners P2 and P4), 117 rejected, 2 too small,
+  plus 1 labelled descriptive observation (lobbers moved up after 13% of lobs). Before: 25
+  findings, every rule firing for every player.
+- H4/H5/M8: `common/teams.js servingTeam / receivingTeam` everywhere; Stats ▲/▼ only on directed
+  rates with n >= 15 and Fisher p < 0.05 against the pooled others; team distance = per player.
+- M1: momentum per line-up segment (differential restarts, tiles named by pair); Rallies
+  histograms one win strip per line-up. M4/M5: `anyNet` from the samples, formation one shot
+  before the end, descriptive. M9: incomplete sets flagged; header shows position / count.
+- M3: "Computing …" placeholder and mount on the next frame; analyses faster (slices reuse parent
+  samples and partner rows, `common/formation.js pairRows`, per-window caches, memoised per-rally
+  line-ups, sequential stopping in permutation tests); `analyses/prewarm.js` computes in idle
+  time while paused. Browser (Playwright, load average ~24): first open 2-4 s before and after;
+  after 12 s on the Viewer, Insights 5.2 s -> 0.35 s, Stats 2.9 s -> 0.9 s, Player card
+  12.5 s -> 0.9 s.
+- Architecture: `analyses/common/{formation,clips,teams}.js`; `moments.js` reduced to
+  `nextShot` / `typeConfidence`; `partners` reads `formations`. Docs: ANALYSES.md, WEB.md.
+- Deferred: L7 (hide rows with < 5 events in Shot explorer / Serves), rule confidences are
+  still constants (L5).
