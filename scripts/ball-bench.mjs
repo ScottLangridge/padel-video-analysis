@@ -3,7 +3,6 @@
 // node scripts/ball-bench.mjs data/<match> [tracks.json | ball.json] --random [--split tune|test] [--errors]
 import fs from "node:fs";
 import { scoreSample, summarize, rateText, markerAt, loadBenchMatch } from "./ballbench-lib.mjs";
-import { LAYERS } from "../web/js/viewer/overlay.js";
 
 const args = process.argv.slice(2);
 const [dir, sidecar] = args.filter((a, i) => !a.startsWith("--") && args[i - 1] !== "--split");
@@ -12,9 +11,7 @@ const random = args.includes("--random");
 const labels = load(dir + (random ? "/labels/ball_random.json"
   : args.includes("--validation") ? "/labels/ball_validation.json" : "/labels/ball_stills.json"));
 const match = loadBenchMatch(dir, sidecar);
-const layer = LAYERS.find(l => l.id === "trail");
-
-const marker = t => markerAt(layer, match, t);
+const marker = t => markerAt(match, t);
 
 if (random) benchRandom(); else benchFixed();
 
