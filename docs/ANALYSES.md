@@ -98,7 +98,7 @@ Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has 
 | `returns` | Return of serve per player: count, % in, and points won when that player returned. |
 | `rallies` | One row per rally (duration, length in shots without faulted or let serves (`rally.rally_length`; a double fault is 0), server, winner, end reason, score), histograms by shots and by seconds with win % per bucket for each team, the longest rallies, and a summary. |
 | `momentum` | Running point differential (A − B) after each decided rally, points won, the biggest lead per team, the longest run and the number of lead changes. |
-| `zones` | Seconds and share of tracked play time in each depth zone (net / no-man's land / back, from `ZONES`), per player and team. |
+| `zones` | Seconds and share of tracked play time in each depth zone (net / no-man's land / back, from `ZONES`), per player and team. Boundaries: net < 4.5 m, no-man's land 4.5–7 m, back ≥ 7 m (behind the service line); see "Court-zone time" below. |
 | `movement` | Distance run during play (total, per rally, per minute), average distance from the net, average lateral position in the player's own view, and the average position mirrored to the near end. |
 | `partners` | Per team: partner spacing (mean, median, lateral, depth gap), plus the time and share spent in each formation: both at net, both back, split, other. Formation clips are the runs of ≥ 1 s. |
 | `heatmap` | Seconds per `heatmap.cell` m cell for each player: as filmed, split by the end the team occupied, and mirrored to one end. Samples outside the floor count in the nearest edge cell, so totals match `zones`. |
@@ -106,6 +106,20 @@ Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has 
 | `placement` | The landing point of every shot: the first bounce, or for a direct out the first wall/fence contact. Each point has outcome, type, raw and hitter-normalised coordinates, zone and lane. Per player: depth and lane distribution of rally shots that landed in. |
 | `comparison` | About 35 headline metrics side by side for P1–P4 and the team columns (`teamCols`, from `teamColumns`: both teams, or each partnership per line-up when partners rotate), grouped, each with a format and a "better" direction. `rows[].teams` is keyed by column id. The best player (and team column) is marked; ties of more than half the players are not marked. A cell that is `null` (not a stat) means the metric does not apply to that column. |
 | `partnerships` | Per pairing (merged over line-ups): rallies played, won, lost, unknown, lets, points won %, points won on serve and on return, opponents, sets, and how many decided results are unsure (`confidence.js isTentative`). |
+
+### Court-zone time: why the net zone ends at 4.5 m
+
+The net zone used to end at 3 m, and court7_2026-12-16 showed 2–7 % of play time at the net. The
+positions were checked first (court lines and foot points on 12 source frames, distributions per
+player and per end; docs/PLAYERS.md "Hidden feet"): visible feet sit on the painted lines within
+~0.2 m, and the time window is not the cause (counting from the serve instead of the play-segment
+start changes the shares by < 1 point). The cause was the 3 m cut: these players volley with their feet 2.5–4.5 m
+from the net (the net mode of the |y| histogram is 3–4 m, the valley 4.5–5.5 m, and the server's
+partner stands at a median 4.0 m at the serve), so a 3 m cut counted most net play as no-man's land.
+4.5 m splits the two populations; 7 m is the service line (6.95 m). With these zones (play
+segments): P1 net 8 % / mid 11 % / back 81 %, P2 17 / 31 / 52, P3 19 / 27 / 53, P4 19 / 29 / 52.
+That is low for padel, but it is what the footage shows: P1 plays almost entirely from the back and
+the others spend about a third of play around the service line.
 
 ## Catalogue: views
 

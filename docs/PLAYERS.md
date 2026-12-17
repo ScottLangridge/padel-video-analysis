@@ -193,6 +193,33 @@ Over the global 5 Hz grid (`t = i / 5`, `i = 0..n-1`, matching the schema's `rat
   and flagged `interpolated = 1`; their confidence is half the smaller neighbouring confidence.
 * Court x, y get a centred 3-sample moving average within each continuous run.
 
+**Hidden feet.** Before the series are built, the export re-places the boxes of the 4 players whose
+feet are hidden (`refine_hidden_feet`; the tracklets stage keeps its rough positions, they only
+drive association). The camera hangs ~3.9 m above the near back glass (y = -9.7), which hides feet
+in two places:
+
+| where | which boxes | before | after (this match) |
+|---|---|---|---|
+| frame bottom (near players deeper than y ~ -8.95) | box bottom within 10 px of the frame bottom (YOLO stops 1 to 8 px short; the old 4 px test missed ~380 boxes) | box top on the plane z = 1.75 m: median \|y\| 8.78, i.e. in front of the frame edge, where the feet would be visible | median \|y\| 9.03 (3075 boxes) |
+| net tape (far players closer than ~2.8 m to the net) | far box bottom within -2..+3 px of the tape's image row: through the mesh YOLO stops the box at the tape | the tape's ground line: a pile-up at 2.8-3.0 m and almost nothing at 2.0-2.5 m | median \|y\| 2.51 (2189 boxes) |
+
+The position comes from the box top: its viewing ray meets a plane at height z. z is calibrated on
+the match itself: the height at which, for boxes whose feet are visible in the 0.75 m band next to
+the hidden region, the box-top estimate lands on the feet in the median (2.32 m next to the frame
+edge, 1.73 m next to the net; right below the camera the box top behaves like a point well above the
+head). The estimate is then clamped to where the feet must be: behind the frame edge (down to the
+back glass), or between 0.3 m and the tape's ground line. `params.hidden_feet` records z, counts and
+the median \|y\| before and after. These estimates are noisier than visible feet (box-top
+estimates of visible feet scatter ±0.5 m near the camera and ±1 m at the far net), but no longer
+biased.
+
+**Checked by eye** (court lines and foot points drawn on 12 source frames: serves at both ends, net
+exchanges, far-end play): visible feet sit on the projected court lines within ~0.2 m at both ends,
+and the calibration's lines match the painted ones. Residual: the box bottom is the foot nearest the
+camera, so near players read up to ~0.15 m deeper and far players ~0.15 m closer to the net than
+their centre; back players read ~0.5 m closer to the net at the far end than at the near end
+(servers median 7.7 vs 8.25 m), part of which is this.
+
 ## Output: `work/<match>/players.json` (`padel-players/1`)
 
 ```jsonc
@@ -272,7 +299,7 @@ crops were players hidden or not detected (2 of 96).
   elimination and motion continuity, not through appearance.
 * **Detection misses.** Players crouched at the far back wall, half hidden by the net posts, or cut by
   the bottom frame edge (the camera covers the near baseline only partly) are missed or get truncated
-  boxes (feet from the box top at 1.75 m then). 1103 tracklets stay unassigned (mostly < 1 s pieces,
+  boxes (the export places them from the box top, see "Hidden feet"). 1103 tracklets stay unassigned (mostly < 1 s pieces,
   spectators on the edge, ball boys, duplicate boxes).
 * **Breaks.** During changeovers and between sets players leave the court through the side doors.
   `on_court_count` drops and the series have gaps; that is correct, not a tracking failure.

@@ -18,8 +18,16 @@ export const COURT = Object.freeze({
 
 // Depth zones by distance from the net d = |y| (metres). Ordered; `max` is exclusive.
 // Tweak the boundaries here and every zone stat follows (zones are derived at load).
+//  net  d < 4.5   the volley position. Club players volley from 2.5-4.5 m (rarely closer than
+//                 2.5 m); on court7_2026-12-16 the tracked net players peak at 3-4 m and the
+//                 distribution has its valley at 4.5-5.5 m, so 4.5 m splits the two populations.
+//                 A 3 m cut put the bulk of real net play in the middle zone.
+//  mid  4.5-7     no-man's land / transition: between the volley position and the service line
+//                 (6.95 m), where players pass through when moving up or back.
+//  back d >= 7    behind the service line: serving, receiving and defending off the glass.
+// Same boundaries in pipeline/model.py ZONES. Evidence: docs/ANALYSES.md "Court-zone time".
 export const ZONES = [
-  { id: "net",  label: "Net",            max: 3 },
+  { id: "net",  label: "Net",            max: 4.5 },
   { id: "mid",  label: "No-man's land",  max: 7 },
   { id: "back", label: "Back",           max: Infinity },
 ];

@@ -108,6 +108,9 @@ class Geometry:
     def __init__(self, cal: dict):
         self.cal = cal
         self.h = cal["image_size"][1]
+        cam = cal["camera"]   # the 3D camera is required (court_from_px_at_height needs it too)
+        R, t = np.array(M.rodrigues(cam["rvec"])), np.array(cam["tvec"])
+        self.camera_y = float((-R.T @ t)[1])   # court y of the camera centre
 
     def ground(self, px) -> np.ndarray:
         """Raw px (N,2) -> court (N,2) on the ground plane (vectorised: model.py works on arrays)."""
@@ -1333,6 +1336,90 @@ def lab_hex(lab3) -> str:
     return "#%02x%02x%02x" % tuple(rgb)
 
 
+# Hidden feet (export only). The box bottom is the feet only when the feet are visible. Two places
+# hide them systematically (docs/PLAYERS.md "Hidden feet"):
+#  * frame bottom: the camera hangs above the near back glass, so a near player deeper than the
+#    bottom frame edge (|y| ~ 8.95 m here) has no feet in the image;
+#  * net tape: from this camera height the far ground closer than ~2.8 m to the net is seen only
+#    through the net mesh, where YOLO stops the box at the tape. Such far players were all placed on
+#    the tape's ground line (a pile-up at 2.8-3.0 m, almost nothing at 2.0-2.5 m).
+# For these boxes the position comes from the box top: the ray through it meets a plane at height z,
+# where z is calibrated on the same match so that, for boxes whose feet ARE visible in the band next
+# to the hidden region, the box-top estimate lands on the feet in the median (top_height_for). z is
+# not the body height: right below the camera the box top lands like a point ~2.3 m up (the fixed
+# 1.75 m of the tracklets stage put those players ~0.5 m too close to the net). The result is then
+# clamped into the region where the feet must be (behind the frame edge, or between the net and the
+# tape's ground line).
+TRUNC_PX = 10                 # box bottom this close to the frame bottom: feet cut off (YOLO stops 1-8 px short)
+NET_TAPE_PX = (-2.0, 3.0)     # far box bottom within this of the net tape's image row: feet behind the tape
+NET_TAPE_Z = 0.9              # metres: height of the net tape (0.88 centre, 0.92 posts)
+REF_BAND_M = 0.75             # metres: band of visible feet next to a hidden region that calibrates z
+NET_MIN_Y = 0.3               # metres: a far player's feet cannot be closer than this to the net
+
+
+def top_height_for(geo: Geometry, boxes: np.ndarray, feet: np.ndarray, n_max: int = 2000) -> float:
+    """The plane height z (m) at which the box tops' viewing rays land, in the median, on the
+    visible feet's court y (bisection: a higher plane meets every ray closer to the camera)."""
+    if len(boxes) > n_max:
+        pick = np.random.default_rng(0).choice(len(boxes), n_max, replace=False)
+        boxes, feet = boxes[pick], feet[pick]
+    top = np.c_[(boxes[:, 0] + boxes[:, 2]) / 2, boxes[:, 1]]
+    toward_cam = np.sign(feet[:, 1] - geo.camera_y)           # +1: y decreases towards the camera
+    lo, hi = 0.5, 3.5
+    for _ in range(25):
+        z = (lo + hi) / 2
+        err = np.nanmedian((geo.plane(top, z)[:, 1] - feet[:, 1]) * toward_cam)
+        lo, hi = (z, hi) if err > 0 else (lo, z)
+    return (lo + hi) / 2
+
+
+def net_tape_row(geo: Geometry, u: np.ndarray) -> np.ndarray:
+    """Image row of the net tape at image column u (raw px)."""
+    xs = np.linspace(-6, 6, 121)
+    tape = geo.project(np.c_[xs, np.zeros_like(xs), np.full_like(xs, NET_TAPE_Z)])
+    return np.interp(u, tape[:, 0], tape[:, 1])
+
+
+def refine_hidden_feet(det: np.ndarray, geo: Geometry, use: np.ndarray):
+    """Court positions of the rows in `use` with hidden feet re-estimated from the box top.
+    Returns (xy (N, 2) for all rows, kind (N,) 0 visible / 1 frame bottom / 2 net tape, report)."""
+    boxes = det[:, 1:5]
+    cx = (boxes[:, 0] + boxes[:, 2]) / 2
+    xy = geo.ground(np.c_[cx, boxes[:, 3]])
+    kind = np.zeros(len(det), np.int8)
+    trunc = use & (boxes[:, 3] >= geo.h - TRUNC_PX)
+    dv = boxes[:, 3] - net_tape_row(geo, cx)
+    tape = use & ~trunc & (xy[:, 1] > 0) & (dv >= NET_TAPE_PX[0]) & (dv < NET_TAPE_PX[1])
+    edge = geo.ground(np.c_[cx, np.full(len(det), geo.h - 1.0)])       # ground at the frame bottom
+    tape_y = xy[:, 1].copy()                                             # ground under the tape row
+    visible = use & ~trunc & ~tape
+    # reference bands: visible feet within REF_BAND_M of the hidden region's boundary
+    y, edge_y = xy[:, 1], np.nanmedian(edge[:, 1])
+    tape_y0 = np.nanmedian(tape_y[tape]) if tape.any() else np.nan
+    ref_trunc = visible & (y < 0) & (y > edge_y) & (y < edge_y + REF_BAND_M)
+    ref_tape = visible & (y > 0) & (dv < NET_TAPE_PX[0]) & (y < tape_y0 + REF_BAND_M)
+    report = {}
+    for k, name, hidden, ref in ((1, "frame_bottom", trunc, ref_trunc), (2, "net_tape", tape, ref_tape)):
+        if not hidden.any() or ref.sum() < 50:
+            report[name] = {"n": int(hidden.sum()), "z_m": None, "note": "too few reference boxes; left as is"}
+            continue
+        z = top_height_for(geo, boxes[ref], xy[ref])
+        est = geo.plane(np.c_[cx[hidden], boxes[hidden, 1]], z)
+        if k == 1:      # the feet are behind the frame edge (y below the edge's ground y), inside the glass
+            est[:, 1] = np.clip(est[:, 1], -M.COURT["half_length"] - 0.2, edge[hidden, 1])
+        else:           # the feet are between the net and the tape's ground line
+            est[:, 1] = np.clip(est[:, 1], NET_MIN_Y, tape_y[hidden])
+        before = det[hidden, 7]          # the tracklets stage's estimate (box bottom; box top at PLAYER_HEIGHT)
+        ok = ~np.isnan(est).any(1)
+        idx = np.flatnonzero(hidden)[ok]
+        xy[idx] = est[ok]
+        kind[idx] = k
+        report[name] = {"n": int(ok.sum()), "z_m": round(z, 3), "n_ref": int(ref.sum()),
+                        "median_abs_y_before": round(float(np.median(np.abs(before[ok]))), 2),
+                        "median_abs_y_after": round(float(np.median(np.abs(est[ok, 1]))), 2)}
+    return xy, kind, report
+
+
 def _runs(mask: np.ndarray):
     """(start, end_exclusive) of runs of True."""
     m = np.r_[False, mask, False].astype(int)
@@ -1348,6 +1435,9 @@ def stage_export(ctx: Ctx, force=False):
     det, desc, tid = z["det"], z["desc"], z["tid"]
     idn = json.loads((ctx.dir / "identities.json").read_text())
     owner = np.array(idn["owner"])
+    # tracklets' positions are association-only; the exported ones re-place boxes with hidden feet
+    det = det.copy()
+    det[:, 6:8], _, hidden_feet = refine_hidden_feet(det, Geometry(ctx.cal), owner >= 0)
     n = int(math.ceil(ctx.duration * RATE))
     k_all = np.clip(np.round(det[:, 0] * RATE).astype(int), 0, n - 1)
     cols = {c: np.full((4, n), np.nan) for c in ("x", "y", "bx", "by", "bw", "bh", "conf")}
@@ -1432,7 +1522,8 @@ def stage_export(ctx: Ctx, force=False):
         "naming": naming,
         "params": {"tiles": ctx.tiles, "crop_y0": ctx.crop_y0, "det_conf": DET_CONF, "court_margin_m": COURT_MARGIN,
                    "gate_m": GATE_M, "close_m": CLOSE_M, "seed_s": SEED_S, "merge_max": MERGE_MAX,
-                   "assign_max": ASSIGN_MAX, "interp_max_samples": INTERP_MAX, "smooth": SMOOTH},
+                   "assign_max": ASSIGN_MAX, "interp_max_samples": INTERP_MAX, "smooth": SMOOTH,
+                   "hidden_feet": hidden_feet},
         "provenance": {"stage": "players", "model": MODEL.name, "ran_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
                        "video": str(ctx.video.relative_to(ROOT)),
                        "calibration_sha256": hashlib.sha256(ctx.cal_path.read_bytes()).hexdigest()[:16],

@@ -54,7 +54,7 @@ COURT = {
 }
 
 # Depth zones by distance from the net d = |y| (metres). Upper bounds, ascending.
-ZONES = [("net", 3.0), ("mid", 7.0), ("back", math.inf)]
+ZONES = [("net", 4.5), ("mid", 7.0), ("back", math.inf)]   # |y| upper bounds; rationale in web/js/config.js ZONES
 
 TEAMS = ("A", "B")
 SIDES = ("near", "far")
