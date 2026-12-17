@@ -1,0 +1,14 @@
+Fixed camera high behind the NEAR back glass of one padel court (doubles, 4 players). The near half of the court is the bottom of the frame, the far half (beyond the net) is the top of the frame. Neighbouring courts are visible through the glass at the left and right: IGNORE everyone who is not on this court. "left"/"right" are as seen in the image.
+This clip is the SECOND part of a recorded match session; the clip starts at 2680 s of the session, but give all times in seconds from the start of THIS clip. The match is already in progress at the clip start. Frames are sparse: one every 12.5 s.
+The players were identified earlier (copy these ids and descriptors into "players", refining a descriptor only if you see something clearer; keep start_end/start_position as given):
+- P1 (team A, started near-left): bright orange-red shirt, dark navy shorts, dark hair, black/fluorescent yellow-green racket.
+- P2 (team A, started near-right): charcoal / dark olive-grey shirt, black shorts, brown hair with a dark headband.
+- P3 (team B, started far-left): very pale grey / off-white shirt and light shorts, cream cap.
+- P4 (team B, started far-right): black / very dark long-sleeved top, dark shorts, short brown hair.
+At the start of this clip team B (pale + black) is on the NEAR end and team A (orange + charcoal) on the far end.
+Do the following from the frames:
+1. warmup_end_s and match_start_s: null (they were before this clip). match_end_s: when the match finishes (players shake hands, collect bags, leave), or null if play continues to the end.
+2. Split the clip into periods covering all of it: play (points being played, possibly with short pauses), break (players resting/drinking, long pause), changeover (teams walking to swap ends), after_match, other. For each period say which team (A or B) is on the near end.
+3. List every changeover (the two teams swap ends) with its time and which team is near afterwards.
+4. structure: in a sentence or two, any inference about game/set structure (e.g. a longer set break, a final handshake). A scoreboard may hang on the far wall; give the score only if you can actually read it.
+In notes: what was uncertain.

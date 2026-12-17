@@ -1,0 +1,150 @@
+{
+ "match": "court7_2026-12-16",
+ "source": "astra overview, 2 calls (0-2680 s, 2680-5354 s), fps 0.08, res 240, frames only",
+ "time_basis": "source seconds; overview times are +-12.5 s (one frame step)",
+ "players": [
+  {
+   "descriptor": "Bright orange-red short-sleeved shirt, dark navy shorts, dark hair, white shoes, distinctive black and fluorescent yellow-green racket. Wears a dark outer layer and reddish head covering during much of warmup.",
+   "id": "P1",
+   "start_end": "near",
+   "start_position": "left",
+   "team": "A"
+  },
+  {
+   "descriptor": "Charcoal or dark olive-grey short-sleeved shirt, black shorts with small white markings, brown hair with a dark headband, white shoes and dark racket. Initially wears a dark long-sleeved outer layer.",
+   "id": "P2",
+   "start_end": "near",
+   "start_position": "right",
+   "team": "A"
+  },
+  {
+   "descriptor": "Very pale grey or off-white shirt and matching light shorts, cream-coloured cap, dark shoes with white soles, yellow-green accented racket. Distinctively light outfit throughout match play.",
+   "id": "P3",
+   "start_end": "far",
+   "start_position": "left",
+   "team": "B"
+  },
+  {
+   "descriptor": "Black or very dark navy long-sleeved top, dark shorts, dark socks and shoes, short brown hair with a lighter crown, red or pink accented racket. Appears almost entirely dark at distance.",
+   "id": "P4",
+   "start_end": "far",
+   "start_position": "right",
+   "team": "B"
+  }
+ ],
+ "teams": {
+  "A": [
+   "P1",
+   "P2"
+  ],
+  "B": [
+   "P3",
+   "P4"
+  ]
+ },
+ "warmup_end_s": 537.5,
+ "match_start_s": 550,
+ "match_end_s": 5342.5,
+ "periods": [
+  {
+   "end_s": 537.5,
+   "kind": "warmup",
+   "near_team": "A",
+   "notes": "Practice exchanges with multiple loose balls, individual hitting drills and players removing outer layers. The near partners switch left and right during warmup.",
+   "start_s": 0.0
+  },
+  {
+   "end_s": 550.0,
+   "kind": "other",
+   "near_team": "A",
+   "notes": "Players gather near the net, collect balls and move into starting positions.",
+   "start_s": 537.5
+  },
+  {
+   "end_s": 1812.5,
+   "kind": "play",
+   "near_team": "A",
+   "notes": "Orange and charcoal shirts near, pale and dark shirts far. Repeated service formations, rallies and short pauses between points.",
+   "start_s": 550.0
+  },
+  {
+   "end_s": 1862.5,
+   "kind": "changeover",
+   "near_team": "mixed",
+   "notes": "Players leave their respective ends through the side openings. The near half briefly empties before the dark and pale players arrive.",
+   "start_s": 1812.5
+  },
+  {
+   "end_s": 3848.75,
+   "kind": "play",
+   "near_team": "B",
+   "notes": "Pale and dark shirts near, orange and charcoal shirts far. Brief gathering at the net around 2275 seconds, followed by continued play on the same ends. | Pale and black on the near end, orange and charcoal on the far end. Regular play with short pauses between points.",
+   "start_s": 1862.5
+  },
+  {
+   "end_s": 3905.0,
+   "kind": "break",
+   "near_team": "B",
+   "notes": "Players gather around the net and pause for about a minute before changing ends.",
+   "start_s": 3848.75
+  },
+  {
+   "end_s": 3930.0,
+   "kind": "changeover",
+   "near_team": "mixed",
+   "notes": "Players redistribute across the net. Orange moves to the near end and pale moves to the far end.",
+   "start_s": 3905.0
+  },
+  {
+   "end_s": 5336.25,
+   "kind": "play",
+   "near_team": "A",
+   "notes": "Orange and a dark-shirted partner occupy the near end throughout this passage. Play continues with ordinary pauses and changes of left/right positioning.",
+   "start_s": 3930.0
+  },
+  {
+   "end_s": 5354.04,
+   "kind": "after_match",
+   "near_team": "mixed",
+   "notes": "All four players approach the net, apparently for the concluding handshake. The clip ends shortly afterward.",
+   "start_s": 5336.25
+  }
+ ],
+ "changeovers": [
+  {
+   "confidence": 0.99,
+   "near_team_after": "B",
+   "t_s": 1837.5
+  },
+  {
+   "confidence": 0.98,
+   "near_team_after": "A",
+   "t_s": 3911.25
+  }
+ ],
+ "play_segments": [
+  {
+   "start_s": 537.5,
+   "end_s": 1825.0,
+   "near_team": "A"
+  },
+  {
+   "start_s": 1850.0,
+   "end_s": 3861.25,
+   "near_team": "B"
+  },
+  {
+   "start_s": 3917.5,
+   "end_s": 5348.75,
+   "near_team": "A"
+  }
+ ],
+ "structure": [
+  "[overview_1] Several apparent service games occur before the single confirmed end swap around 1837.5 seconds, possibly marking a set boundary. There is insufficient evidence to establish an odd-game changeover pattern, exact set boundaries or score.",
+  "[overview_2] Two extended passages of play are separated by a roughly one-minute gathering at the net and an apparent change of ends, possibly marking a set boundary. The final convergence at the net around 2662.5 s appears to mark the end of the match, but the score and set count cannot be established."
+ ],
+ "notes": [
+  "[overview_1] Times are approximate because frames are sampled every 12.5 seconds. The transition from warmup to competitive play is inferred from clothing changes, ball collection and subsequent serving formations. The exact first serve contact is uncertain. The changeover is clear from the reversal of shirt colours. The scoreboard is unreadable. Play continues beyond this clip.",
+  "[overview_2] Times are approximate because frames are 12.5 seconds apart. The orange and pale-shirted players clearly exchange ends around 1231 s. The two dark-shirted players are harder to distinguish, so the original partnerships after this transition are less certain. The final gathering at the net suggests the match ends, although departure and bag collection are not shown. The scoreboard is unreadable."
+ ]
+}

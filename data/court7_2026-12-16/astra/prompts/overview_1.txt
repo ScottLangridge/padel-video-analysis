@@ -1,0 +1,9 @@
+Fixed camera high behind the NEAR back glass of one padel court (doubles, 4 players). The near half of the court is the bottom of the frame, the far half (beyond the net) is the top of the frame. Neighbouring courts are visible through the glass at the left and right: IGNORE everyone who is not on this court. "left"/"right" are as seen in the image.
+This clip is the FIRST part of a recorded session (warmup, then a match). Frames are sparse: one every 12.5 s.
+Do the following from the frames:
+1. Find when the warmup ends and when the match starts (first serve of real play: players take serve/return positions, one player serves underhand from behind the service line). Use null if not visible in this part.
+2. Describe the 4 players with a stable appearance descriptor each (shirt colour, shorts, cap/headband/hair, anything distinctive) that lets someone tell them apart in small low-resolution frames, including at the far end. Assign ids: P1 and P2 = team A = the pair on the NEAR end at match start (P1 = the one on the LEFT at the first serve, P2 = RIGHT); P3 and P4 = team B = the far pair at match start (P3 = left, P4 = right as seen in the image). Put the descriptor first (e.g. "orange shirt, black shorts, dark hair").
+3. Split the clip into periods covering all of it: warmup, play (points being played, possibly with short pauses), break (players resting/drinking, long pause), changeover (teams walking to swap ends), other. For each period say which team (A or B) is on the near end.
+4. List every changeover (the two teams swap ends) with its time and which team is near afterwards.
+5. structure: in a sentence or two, any inference about game/set structure (e.g. changeovers after odd games, a longer set break). A scoreboard may hang on the far wall; give the score only if you can actually read it.
+In notes: what was uncertain.
