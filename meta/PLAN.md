@@ -50,3 +50,8 @@ web/ (static app, served by src/server.js; vanilla JS ES modules, no build step)
 7. Analyses + dedicated views (serve view, heatmaps, comparison table, ...)
 8. QA loop: Astra watches recordings of the app (AGENTS.md skill) sparingly; Claude QA via screenshots
 9. Polish, docs, keep iterating on features until the goal is met
+
+## Quality process (user directive, 00:55)
+- Rewrites are encouraged when a better approach appears (e.g. a more accurate ball-tracking method), even if it means rewriting large parts of the code.
+- Build quality in: after each major component, an **adversarial reviewer** subagent (fresh context, given the code, not my conclusion) hunts for bugs, bad abstractions and inaccuracy. Findings go to TASKS.md.
+- Measure accuracy against a ground-truth set wherever possible, so "better" is a number, not a feeling.
