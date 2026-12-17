@@ -68,3 +68,9 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [~] Rally replay 3D + shot explorer
 - [ ] Review: ball v2/v3 + fuse v2 (after ball v3)
 - [ ] Astra QA of the app (record_localhost) once features settle
+- [x] Client-side score recompute (web/js/score.js + pipeline/score.py, parity-tested)
+- [x] Rally replay 3D + shot explorer
+- [x] Astra adjudication (3 calls, 177k): no missing points; 4 non-points; game 2 resolved
+- [ ] Single test entrypoint (scripts/test.sh: every suite incl. .venv pytest), documented in AGENTS.md
+- [ ] Merge the old Shots (placement) tab into Shot explorer; 0.25x slow-mo; video inset in replay
+- [ ] Final review sweep (whole codebase, fresh eyes) + README for the user (morning summary)
