@@ -1,0 +1,35 @@
+# Tasks
+
+Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
+
+## Phase 0: Setup
+- [~] Astra capability research → meta/ASTRA.md
+- [~] Prototype analysis → meta/PROTOTYPE_NOTES.md
+- [~] Proxies, CV env, activity signal → meta/ENVIRONMENT.md
+- [x] Repo skeleton, .gitignore, meta/
+
+## Phase 1: Model + calibration + rally candidates
+- [ ] docs/SCHEMA.md + pipeline/model.py (dataclasses + JSON writer/validator)
+- [ ] Court calibration (homography) from a still → work/<m>/calibration.json
+- [ ] Rally candidate windows from activity → work/<m>/rally_candidates.json
+
+## Phase 2: Astra experiments
+- [ ] 1–2 rally clip test: cost vs accuracy at 360p and different fps
+- [ ] Settle the prompt + JSON schema + chunking recipe → meta/ASTRA.md
+
+## Phase 3: CV tracking
+- [ ] Player tracking full match → court coords, identity by team/side/colour
+- [ ] Ball candidate tracking (best effort)
+
+## Phase 4–5: Annotation + fusion
+- [ ] Astra batch annotation (resumable, cached)
+- [ ] Fusion → data/<m>/match.json
+
+## Phase 6–7: Web app + analyses
+- [ ] Viewer: condensed playback, rally timeline, skip controls
+- [ ] Overlays: ball trail, bounces, players
+- [ ] Minimap
+- [ ] Stats + comparison table
+- [ ] Serve view, heatmaps, shot placement, momentum
+
+## Phase 8–9: QA + polish
