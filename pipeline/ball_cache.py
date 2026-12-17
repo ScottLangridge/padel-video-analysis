@@ -43,6 +43,7 @@ class BallCache:
         self.cands_dir = os.path.join(self.root, "cands")
         self.verif_dir = os.path.join(self.root, "verif")
         self.rallies_dir = os.path.join(self.root, "rallies")
+        self.proxy_dir = os.path.join(self.root, "proxy")
         self.out = os.path.join(os.path.dirname(self.root), "ball.json")
 
     def cands(self, t0: float, t1: float) -> str:

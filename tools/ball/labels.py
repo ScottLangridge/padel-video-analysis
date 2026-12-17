@@ -38,6 +38,7 @@ CROP = 32           # half window of the proposal crops, proxy px (64 x 64: show
 ZOOM = 2
 PER_ROW = 3         # proposal crop triplets per row
 S_GAIN = 0.125      # top-hat score factor (its contrast is not a frame difference)
+SRC = 1.5           # proxy px -> source px (1280 x 720 proxy of the 1920 x 1080 source)
 
 
 def lab_dir(match):
@@ -116,7 +117,7 @@ class PlayerBoxes:
                 b = vals[0] or vals[1]
             else:
                 continue
-            x, y, w, h = (v / 1.5 for v in b)
+            x, y, w, h = (v / SRC for v in b)
             out.append((x, y, x + w, y + h))
         return out
 
@@ -743,7 +744,6 @@ def strips(match, ids=None, tracks=None, out=None, rate=25):
 
 # --- merge ---------------------------------------------------------------------------------
 AGREE_PX = 6        # two ball answers agree when within this many proxy px
-SRC = 1.5           # proxy px -> source px
 
 
 def labeller_of(path, entry):

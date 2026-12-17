@@ -6,9 +6,13 @@ positive temporal contrast at the predicted ball centre. Then centre motion-blur
 using peaks in a narrow ellipse along the trajectory.
 """
 import os
+from pathlib import Path
+
 import cv2
 import numpy as np
+
 import config
+from ball_cache import BallCache
 
 
 def phases(scores, penalty=.65):
@@ -31,7 +35,7 @@ def phases(scores, penalty=.65):
 
 def _peaks(match, path, first, count, size):
     """Cache moving local maxima independent of the current trajectory."""
-    cache = config.work_dir(match) / "ball" / "proxy"
+    cache = Path(BallCache(match).proxy_dir)
     name = cache / f"{first}_{count}_{path.stat().st_mtime_ns}.npy"
     if name.exists():
         return np.load(name)
