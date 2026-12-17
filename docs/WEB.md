@@ -42,9 +42,9 @@ The app opens on the Viewer in condensed mode at the first rally (condensed is r
 | Route | What |
 |---|---|
 | `GET /` | `web/` |
-| `GET /data/**` | `data/` (match.json, tracks.json, overrides.json) |
+| `GET /data/**` | `data/` (match.json, tracks.json, overrides.json); `overrides.json` of a match nobody corrected yet answers 204 (no body: no override layer), so a clean match loads without a failed request |
 | `GET /work/**` | `work/` (proxy videos), read-only |
-| `GET /api/matches` | `[{id, title, recorded_at, rallies, synthetic}]` for each `data/<id>/match.json` |
+| `GET /api/matches` | `[{id, title, recorded_at, rallies, synthetic, pipeline}]` for each `data/<id>/match.json` (`pipeline`: it has a `match_config.json`) |
 | `PUT /data/<id>/overrides.json` | replace user corrections; optional `If-Match: <ETag>` (412 if the file changed) |
 | `PATCH /data/<id>/overrides.json` | merge a patch into them on the server (RFC 7386, nulls kept as delete instructions) |
 | `GET /api/status[?match=<id>]` | pipeline state from `pipeline/run.py status --json` (stages, outputs, coverage, Astra usage, calibration); without `match`: the matches that have a `match_config.json` |
@@ -169,7 +169,7 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
 |---|---|
 | `web/index.html` | the app; loads `css/app.css` and `js/app.js` |
 | `web/calibrate.html`, `js/calibrate.js`, `css/calibrate.css` | court calibration for a new match: click landmarks on `work/<id>/calib/background.jpg`, live homography preview, save (docs/CALIBRATION.md "New match") |
-| `web/js/views/pipeline.js` | Pipeline tab: stage states, coverage, Astra usage, calibration, fuse report counts (`/api/status`) |
+| `web/js/views/pipeline.js` | Pipeline tab: stage states, coverage, Astra usage, calibration, fuse report counts (`/api/status`); a match with `pipeline: false` in `/api/matches` (no `match_config.json`, e.g. synthetic) gets a note instead |
 | `web/css/app.css` | all shell + viewer styles; design tokens at the top (`--team-a`, `--ball`, ...) |
 | `web/js/app.js` | boot: match list, load, header (match picker, tabs, scoreboard), view registry, ctx, deep-link restore |
 | `web/js/ui/viewhost.js` | tab panes: unmount, "Computing …" note, wait for `needs`, mount on the next frame, `?view` |

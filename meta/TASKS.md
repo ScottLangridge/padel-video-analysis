@@ -69,5 +69,5 @@ Details: meta/reviews/2026-12-17-tidy/PLAN.md "Deferred" and STATUS.md "Behaviou
 - [ ] fuse: no-Astra ball events keyed by ext.astra_id (last-rally fallback); endings matched by id in trimming but by time in evidence; the line-up lookup raises IndexError before the first from_s.
 - [ ] Astra jobs use different "usable answer" rules (kept, commented "deliberately preserved"). Parked: see "Broken answers" under Astra tooling.
 - [ ] Committed shots.json / rallies_local.json outputs are stale versus the current code; refreshing them changes outputs.
-- [ ] UI: two 404s on the synthetic match (/api/status, overrides.json).
+- [x] UI: two 404s on the synthetic match (/api/status, overrides.json). Done round 2 (server answers 204 for a not-yet-written overrides.json; /api/matches has `pipeline`, and the Pipeline tab shows a note instead of calling /api/status for a match without match_config.json).
 - [ ] Court constants drift: net height 0.90 (ball flight fitter) vs model.COURT 0.88/0.92 vs players 0.9.

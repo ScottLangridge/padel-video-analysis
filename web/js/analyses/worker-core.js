@@ -54,7 +54,7 @@ export function createWorkerHandler(post, { schedule = (fn) => setTimeout(fn, 0)
     if (!b) return fetchJson(url, init);
     const msg = await b.promise;
     if (msg.error) throw new Error(`${url}: ${msg.error}`);
-    if (msg.status === 404) return null;
+    if (msg.status === 404 || msg.status === 204) return null;
     if (!(msg.status >= 200 && msg.status < 300)) throw new Error(`${url}: HTTP ${msg.status}`);
     return JSON.parse(new TextDecoder().decode(msg.buffer));
   }

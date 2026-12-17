@@ -199,6 +199,16 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
     await rename({ id: "mt" }, state, { id: "P1", name: "x" }, "Al", { save: (id, ch) => corr.persist(id, ch, { fetchImpl: down }), notify: (t, o) => warn.push([t, o?.kind]) });
     check(warn[0][0] === "Renamed to Al in this browser only (server not reachable)" && warn[0][1] === "warn" && readLocalOverrides("mt")?.players?.P1?.name === "Al", "rename with the server down: kept locally, warned");
   }
+  // No overrides.json yet (the server answers 204): a removal PUTs a new file with If-Match "none".
+  {
+    const seen = [];
+    const fresh = async (url, o = {}) => {
+      seen.push(`${o.method ?? "GET"} ${o.headers?.["If-Match"] ?? ""}`.trim());
+      return (o.method ?? "GET") === "GET" ? { ok: true, status: 204, headers: { get: () => null }, json: async () => { throw new SyntaxError("no body"); } } : { ok: true, status: 200 };
+    };
+    const r = await corr.persist("mn", { rallyId: "R1", set: {}, remove: ["winner_team"] }, { fetchImpl: fresh });
+    check(r.saved === "server" && seen.join() === 'GET,PUT "none"', `204 means no file yet (${seen}, ${r.why ?? ""})`);
+  }
   // Saves of one match are serialised: two quick saves never clear each other's edits.
   const order = [];
   const slow = async (url, o = {}) => { order.push(JSON.parse(o.body ?? "{}").rallies ? Object.keys(JSON.parse(o.body).rallies).join("+") : "?"); await new Promise((r) => setTimeout(r, 20)); return { ok: true, status: 200 }; };

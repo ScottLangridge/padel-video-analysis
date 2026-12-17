@@ -48,6 +48,13 @@ try {
   check(!list.some((m) => m.id === ID2), "folder without match.json not listed");
   const firstSynth = list.findIndex((m) => m.synthetic);
   check(firstSynth < 0 || list.slice(firstSynth).every((m) => m.synthetic), "synthetic matches last");
+  check(list.find((m) => m.id === ID)?.pipeline === false, "a match without match_config.json: pipeline false");
+
+  // A match nobody corrected yet: overrides.json answers 204 (nothing to apply), not 404.
+  const none = await req("GET", ovUrl);
+  check(none.status === 204 && none.body === "", "overrides.json not written yet -> 204, no body");
+  check((await req("HEAD", ovUrl)).status === 204, "HEAD overrides.json not written yet -> 204");
+  check((await req("GET", `/data/${ID2}/overrides.json`)).status === 404, "overrides.json of a folder without match.json -> 404");
 
   // Ranges and conditional GET
   const full = await req("GET", "/index.html");

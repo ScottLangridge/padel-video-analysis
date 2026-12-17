@@ -149,8 +149,9 @@ async function persistNow(matchId, change, { fetchImpl = globalThis.fetch } = {}
       for (let attempt = 0; attempt < 2; attempt++) {
         const cur = await send(url, { cache: "no-store" });
         if (!cur.ok && cur.status !== 404) return failed(why(cur));
-        const etag = cur.ok ? cur.headers.get("ETag") : null;
-        const base = cur.ok ? await cur.json() : { schema: "padel-overrides/1", match_id: matchId };
+        const has = cur.ok && cur.status !== 204;   // 204: no overrides.json yet (server.js)
+        const etag = has ? cur.headers.get("ETag") : null;
+        const base = has ? await cur.json() : { schema: "padel-overrides/1", match_id: matchId };
         // The local layer holds this change and any edits that never reached the server.
         const { [PENDING]: _, ...data } = local;
         const next = stripPending(mergePatch(base, data, { keepNulls: true }), local);

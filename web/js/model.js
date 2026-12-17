@@ -48,7 +48,7 @@ export async function loadMatch(matchId, opts = {}) {
  * The fetching half of loadMatch (same options): resolves to { raw (tracks inlined), layers
  * (the override layers to apply, in order), warnings }. The analysis worker uses it with
  * prepareModel / finishModel to hand the match to the main thread in parts.
- * opts.fetchJson(url, init): JSON or null on a 404 (default: fetch); the worker's reads bytes
+ * opts.fetchJson(url, init): JSON or null on a 404 / 204 (default: fetch); the worker's reads bytes
  * the page fetched (analyses/client.js).
  */
 export async function fetchMatch(matchId, opts = {}) {
@@ -99,10 +99,10 @@ export function matchUrls(matchId, base = DATA_BASE) {
   return { match: `${dir}/match.json`, tracks: `${dir}/${TRACKS_GUESS}`, overrides: `${dir}/overrides.json` };
 }
 
-/** GET a JSON file: the parsed body, or null on a 404. */
+/** GET a JSON file: the parsed body, or null on a 404 or 204 (no content). */
 export async function fetchJson(url, init) {
   const res = await fetch(url, init);
-  if (res.status === 404) return null;
+  if (res.status === 404 || res.status === 204) return null;   // 204: overrides.json not written yet (server.js)
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
 }
