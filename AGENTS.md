@@ -20,9 +20,21 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 
 ## Browser video inspection
 
-Call the local-video MCP tool `record_localhost` to capture 15 seconds of `http://localhost:3000`. Pass the returned WebM path to Video Understanding's `get_metadata`, then pass its `source_ref` to `video_view`. Describe what you see in the footage without inferring behavior from application code.
+Use Playwright directly. Start `node src/server.js` if needed. In a persistent `node -i` terminal from the repo root, run the following one command at a time. The optional helper loads Playwright from the project or `~/browser-tools` (tested with 1.66.0 and its Chromium).
 
-Note that only OpenAI's 6.3 Astra can do this, since only it has the native video capability. Claude should not attempt it; instead it should call Astra as a tool. (The recorded WebMs have no audio track.)
+```js
+const { page, record, close } = await require('./scripts/browser.cjs').openBrowser()
+await page.waitForFunction(() => document.querySelector('video')?.readyState >= 3)
+const clip = () => record(async p => { await p.getByTitle('Play (space)', {exact:true}).click(); await p.waitForTimeout(10000); await p.getByTitle('Pause (space)', {exact:true}).click() })
+await clip()
+// Inspect the returned WebM before deciding what to do next.
+await page.getByTitle('Next rally (N)', {exact:true}).click()
+await clip()
+await close()
+```
+
+- `openBrowser({ url, viewport: { width, height }, dir })` defaults to localhost:3000, 1280×800 and `work/qa/browser/`. Use any Playwright actions inside or between recordings. Each `record` returns an absolute path to a silent WebM and keeps the page open. Pause playback explicitly during review. For exact playback durations use the media clock. The example waits ten seconds of wall time.
+- Only GPT 6.3 Astra should inspect the footage. Pass each WebM path once to Video Understanding's `get_metadata` (uploads the clip), then reuse its `source_ref` with `video_view`. Forward frames with `image(block)`, follow pagination and check coverage. Describe visible evidence separately from browser telemetry. Cache observations under `work/<match>/astra/browser/` and log usage as above. Claude should delegate video inspection to Astra as described in `meta/ASTRA.md`.
 
 ## Lessons learned the hard way
 - Source audio is 8 kHz mono and picks up the WHOLE hall (other courts). Local audio onsets do not track our court's hits (r≈0.04 vs motion). Never use them alone for hit timing; confirm visually.

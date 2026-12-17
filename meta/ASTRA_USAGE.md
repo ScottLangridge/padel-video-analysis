@@ -91,3 +91,6 @@ Credits refresh every 5h. Log every `codex exec` call here.
 | 2026-12-17 08:50 | adjudication round 2 k07 (8 rallies) | 70.4s @ 0s, view 0-70.4s, res 240, fps 2.5, frames | in 63,534 (cached 12,249) / out 1,139 (reasoning 73) | ok (verdict: see ASTRA.md) |
 | 2026-12-17 08:54 | adjudication round 2 k08 (8 rallies) | 72.8s @ 0s, view 0-72.8s, res 240, fps 2.5, frames | in 64,816 (cached 12,256) / out 1,135 (reasoning 69) | ok (verdict: see ASTRA.md) |
 | 2026-12-17 08:55 | SUMMARY adjudication round 2 k01-k08 | 64 rallies, 2.5 fps whole-rally clips (last 7 s of long ones), 838x240 two-panel | in 515,890 / out 9,238 | yes: adjudication.json round2; 19 flips (10 at conf >= 0.7) |
+| 2026-12-17 10:07 | Browser MCP inspection (direct video_view, c4024f54) | 15s WebM, res 300, 0.6 fps, silent | unavailable (no nested codex exec) | 9/9 samples, loads paused on Rally 1 |
+| 2026-12-17 10:10 | Direct Playwright rally navigation (video_view a43d1409) | 18.6s WebM, 4–18.6s, 0.5 fps res 320 | unavailable | 8/8 samples, play and skip confirmed |
+| 2026-12-17 | Visual-only player identification (36fd1a8b) | Playwright WebM, metadata and frame request interrupted | unavailable | No frames reviewed |
