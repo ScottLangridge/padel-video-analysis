@@ -1,6 +1,23 @@
 {
  "match_id": "court7_2026-12-16",
- "video": "assets/Court7___16-12-2026___20-00-46___21-30-17__000__2L_1L_192.168.194.7__04a0b816.mp4",
+ "title": "Court 7, Wed 16 Dec 2026, 20:00",
+ "recorded_at": "2026-12-16T20:00:46",
+ "recorded_end": "2026-12-16T21:30:17",
+ "video": {
+  "source": {
+   "path": "assets/Court7___16-12-2026___20-00-46___21-30-17__000__2L_1L_192.168.194.7__04a0b816.mp4",
+   "width": 1920,
+   "height": 1080,
+   "fps": 50,
+   "duration": 5354.04
+  },
+  "proxy": {
+   "path": "work/court7_2026-12-16/proxy/match_720p25.mp4",
+   "width": 1280,
+   "height": 720,
+   "fps": 25
+  }
+ },
  "activity_csv": "work/activity.csv",
  "astra": {
   "source": "work/proxy/match_360p10.mp4",

@@ -1,11 +1,30 @@
-"""Deterministic merge of cached Astra answers into clean JSON (no Astra calls).
+"""Deterministic merge of cached Astra answers into clean JSON (no Astra calls, zero credits).
 
-  overview     work/<m>/astra/overview_{1,2}.json            -> data/<m>/astra/overview.json
-  annotations  work/<m>/astra/chunk_cNN.json + chunks.json    -> data/<m>/astra/annotations.json
+  overview     work/<m>/astra/overview_*.json                -> data/<m>/astra/overview.json
+  annotations  work/<m>/astra/chunk_cNN_vV.json + chunks.json -> data/<m>/astra/annotations.json
 
-Usage: .venv/bin/python pipeline/astra_merge.py [overview|annotations|all]
+Usage: .venv/bin/python pipeline/astra_merge.py [overview|annotations|all] [--match M]
 
 All output times are source-video seconds (the proxy shares the source timeline).
+
+Chunk boundaries (consecutive chunks overlap by a few seconds, so a rally near a cut is seen by
+two calls, often differently):
+  1. Rallies of the two chunks near the overlap are paired when their spans overlap or lie within
+     RALLY_TOL of each other (one call's times can be off by several seconds), best pairs first
+     (span overlap + time-matched hits).
+  2. A pair becomes ONE rally with a single owner: the call that saw it furthest from its own
+     chunk edges. Its fields and hits are used; serve fields come from the other call only when
+     the owner's start was cut by its edge, ending fields only when its end was.
+  3. Hits of the two calls are matched by TIME (within HIT_TOL, order kept, by dynamic
+     programming), not split at the middle of the overlap. Agreeing pairs keep both chunks as sources. Disagreeing pairs keep the
+     better-placed call's player and list the other as an alternative, both with lower
+     confidence. A hit that only one call reports while the other call also saw that moment
+     reliably is kept with lower confidence; one in the other call's edge zone is dropped, and so
+     is any hit before the rally's serve.
+  4. An unpaired rally that touches its chunk edge (a fragment) is dropped when the neighbouring
+     chunk saw that time with margin, whether or not the neighbour reports anything there.
+Rally ids are kept from the previous annotations.json where a rally still exists (matched by
+time), so downstream references and overrides stay valid; dropped ids are not reused.
 """
 from __future__ import annotations
 
@@ -17,40 +36,33 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra_annotate as annotate  # noqa: E402
+import config as C  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[1]
-MATCH = "court7_2026-12-16"
-DATA = ROOT / "data" / MATCH / "astra"
-WORK = ROOT / "work" / MATCH / "astra"
-
-OVERVIEW_PARTS = ["overview_1", "overview_2"]
 OVERVIEW_STEP = 12.5     # s between overview frames (fps 0.08): pad play segments by one step
-# Who partners whom. The Astra overview assumed fixed teams; stills checked by Claude show the
-# partners rotate for set 3 (from the changeover at ~3905 s: orange P1 + black P4 near, pale P3 +
-# charcoal P2 far; stills at 3960, 4300, 4650, 4876-4968, 5000, 5300 s). The set-3 chunk prompts
-# described the near pair as P1+P2 and the far pair as P3+P4, and the model labels hitters by end,
-# so in set 3 its "P2" (near, not orange) is P4 and its "P4" (far, not pale) is P2. Team letters
-# keep "A = the team with P1", which is also the near team the prompts called A.
-LINEUPS = [
-    {"from_s": 0.0, "teams": {"A": ["P1", "P2"], "B": ["P3", "P4"]}, "relabel": {},
-     "evidence": "overview call 1 (match start)"},
-    {"from_s": 3905.0, "teams": {"A": ["P1", "P4"], "B": ["P2", "P3"]},
-     "relabel": {"P2": "P4", "P4": "P2"},
-     "evidence": "partners rotate for set 3: source stills at 3960/4300/4650/4900/5000/5300 s"},
-]
+
+EDGE = 1.5         # s; a rally start/end or hit this close to a chunk cut was probably cut by it
+RALLY_TOL = 4.0    # s; two calls' rallies this far apart (or overlapping) may be the same rally
+HIT_TOL = 1.2      # s; two calls' hits this close in time may be the same contact
+SERVE_TOL = 0.6    # s; a hit this much before the serve contact (a two-call mean) still counts
+PLAYER_PENALTY = 0.3  # s-equivalent cost of pairing two hits whose calls name different hitters
+COVER_MARGIN = 2.0  # s; a neighbour "saw" a fragment if its window extends this far beyond it
+DISAGREE_FACTOR = 0.5   # confidence multiplier when two calls name different hitters
+SINGLE_FACTOR = 0.7     # ... when only one of two calls that saw the moment reports the hit
+ERRORS = {"out", "net", "forced_error", "unforced_error", "double_fault"}
+SERVE_FIELDS = ("start_s", "serve_t", "server", "serving_team", "serve_side")
+END_FIELDS = ("end_s", "last_hitter", "end_reason", "out_wall", "winner_team", "end_confidence", "score")
 
 
-def lineup_at(t: float) -> dict:
-    return [x for x in LINEUPS if t >= x["from_s"]][-1]
-
-
-def team_of(player: str, t: float) -> str:
-    return next((k for k, ps in lineup_at(t)["teams"].items() if player in ps), "unknown")
+def other(team: str) -> str:
+    return {"A": "B", "B": "A"}.get(team, "unknown")
 
 
 # ----------------------------------------------------------------------------- overview
-def merge_overview() -> dict:
-    parts = [json.loads((WORK / f"{p}.json").read_text()) for p in OVERVIEW_PARTS]
+def merge_overview(m: annotate.Match, write: bool = True) -> dict:
+    tags = C.load(m.id).get("astra", {}).get("overview_parts") or \
+        sorted(p.stem for p in m.work.glob("overview_*.json"))
+    parts = [json.loads((m.work / f"{p}.json").read_text()) for p in tags]
+    parts.sort(key=lambda p: p["offset_s"])
     first = parts[0]["answer"]
     periods, changeovers, notes, structure = [], [], [], []
     match_end = None
@@ -77,13 +89,21 @@ def merge_overview() -> dict:
     play = [{"start_s": max(0.0, q["start_s"] - OVERVIEW_STEP),
              "end_s": min(duration, q["end_s"] + OVERVIEW_STEP), "near_team": q["near_team"]}
             for q in merged if q["kind"] == "play"]
+    v = parts[0]["view"]
+    spans = ", ".join(f"{p['offset_s'] + p['view']['start']:g}-{p['offset_s'] + p['view']['end']:g} s" for p in parts)
+    teams: dict = {}
+    for p in first["players"]:
+        teams.setdefault(p["team"], []).append(p["id"])
     doc = {
-        "match": MATCH,
-        "source": "astra overview, 2 calls (0-2680 s, 2680-5354 s), fps 0.08, res 240, frames only",
-        "time_basis": "source seconds; overview times are +-12.5 s (one frame step)",
+        "match": m.id,
+        "source": f"astra overview, {len(parts)} calls ({spans}), fps {v['fps']:g}, res {v['res']}, "
+                  f"{'+'.join(v['modalities'])}{' only' if len(v['modalities']) == 1 else ''}",
+        "time_basis": f"source seconds; overview times are +-{1 / v['fps']:g} s (one frame step)",
         "players": first["players"],
-        "teams": {"A": ["P1", "P2"], "B": ["P3", "P4"]},
-        "lineups": LINEUPS,
+        "teams": {k: sorted(x) for k, x in sorted(teams.items())},
+        "lineups": C.lineups(m.id),
+        "lineups_source": "pipeline/config.py lineups(): players.json line-ups, boundaries at the "
+                          "canonical changeover ends (match_config.json changeovers)",
         "warmup_end_s": first["warmup_end_s"],
         "match_start_s": first["match_start_s"],
         "match_end_s": match_end,
@@ -93,19 +113,12 @@ def merge_overview() -> dict:
         "structure": structure,
         "notes": notes,
     }
-    (DATA / "overview.json").write_text(json.dumps(doc, indent=1))
+    if write:
+        (m.data / "overview.json").write_text(json.dumps(doc, indent=1))
     return doc
 
 
 # ----------------------------------------------------------------------------- annotations
-EDGE = 1.5     # s; a rally start/end this close to its chunk edge was probably cut by the edge
-ERRORS = {"out", "net", "forced_error", "unforced_error", "double_fault"}
-
-
-def other(team: str) -> str:
-    return {"A": "B", "B": "A"}.get(team, "unknown")
-
-
 def out_direction(wall: str, hitter_end: str) -> str | None:
     """Camera-relative wall -> wall from the hitter's point of view (docs/SCHEMA.md §2).
     A near-end hitter faces away from the camera (image left = their left); a far-end hitter faces
@@ -118,51 +131,275 @@ def out_direction(wall: str, hitter_end: str) -> str | None:
     return None
 
 
-def load_chunks() -> tuple[dict, list[dict]]:
-    """Every planned chunk that has an answer, using the newest prompt version answered."""
-    plan = json.loads((DATA / "chunks.json").read_text())
+def answer_relabel(m: annotate.Match, c: dict, version: str, lus: list[dict]) -> dict:
+    """How to read one chunk answer's ids. The model names hitters with the ids its prompt listed
+    for each end. If the prompt's lists differ from the real line-up at that chunk (fixed_teams
+    prompts after a partner rotation), map them: per end, a player listed and really there keeps
+    the id; the one remaining listed id maps to the one remaining real player. Team letters map
+    prompt near/far team -> real near/far team. Returns {"players", "teams", "near_team",
+    "issues"}."""
+    pp = annotate.prompt_players(m, c, version)
+    mid = c["start_s"] + c["dur_s"] / 2
+    lu = C.lineup_at(lus, mid)
+    near = lu["near"] or c["near_team"]
+    real = {"near": list(lu["teams"].get(near, [])), "far": list(lu["teams"].get(other(near), []))}
+    players, issues = {}, []
+    for end in ("near", "far"):
+        said, there = pp[end], real[end]
+        for p in said:
+            if p in there:
+                players[p] = p
+        rest_s = [p for p in said if p not in there]
+        rest_t = [p for p in there if p not in said]
+        if len(rest_s) == 1 and len(rest_t) == 1:
+            players[rest_s[0]] = rest_t[0]
+        elif rest_s:
+            issues.append(f"{end}: prompt listed {said}, line-up has {there}: ids not mapped")
+    if C.straddles(lus, c["start_s"], c["start_s"] + c["dur_s"], C.changeovers(m.id)):
+        issues.append("chunk straddles a line-up change: ids after the change are unreliable")
+    teams = {pp["near_team"]: near, pp["far_team"]: other(near)}
+    return {"players": {k: v for k, v in players.items() if k != v}, "teams": teams, "near_team": near,
+            "issues": issues}
+
+
+def load_chunks(m: annotate.Match, lus: list[dict]) -> tuple[dict, list[dict]]:
+    """Every planned chunk with a usable answer (newest prompt version), with its id relabel."""
+    plan = json.loads((m.data / "chunks.json").read_text())
     done = []
     for c in plan["chunks"]:
-        v = annotate.best_version(c)
+        v = annotate.best_version(m, c)
         if v is None:
             continue
-        r = json.loads(annotate.answer_path(c, v).read_text())
+        r = json.loads(annotate.answer_path(m, c, v).read_text())
         done.append({**c, "end_s": c["start_s"] + c["dur_s"], "answer": r["answer"],
-                     "usage": r["usage"], "version": v})
+                     "usage": r["usage"], "version": v, "relabel": answer_relabel(m, c, v, lus)})
+    # which edges are cuts (an overlapping neighbour exists): a chunk start at a play-segment start
+    # is not a cut
+    for a, b in zip(done, done[1:]):
+        if a["end_s"] > b["start_s"]:
+            a["cut_after"], b["cut_before"] = True, True
     return plan, done
+
+
+def edge_margin(t0: float, t1: float, c: dict) -> float:
+    """Distance of [t0, t1] from the cut edges of chunk c (inf when neither edge is a cut)."""
+    d = [t0 - c["start_s"]] if c.get("cut_before") else []
+    d += [c["end_s"] - t1] if c.get("cut_after") else []
+    return min(d) if d else float("inf")
+
+
+def reliable(t: float, c: dict) -> bool:
+    """True if chunk c saw time t away from its cut edges (EDGE)."""
+    return c["start_s"] <= t <= c["end_s"] and edge_margin(t, t, c) >= EDGE
 
 
 def absolute_rallies(c: dict) -> list[dict]:
     off, out = c["start_s"], []
-    rl = lineup_at(off)["relabel"]
+    rl = c["relabel"]
+    pm, tm = rl["players"], rl["teams"]
+
+    def P(p):
+        return pm.get(p, p)
+
+    def T(t):
+        return tm.get(t, t)
     for r in c["answer"]["rallies"]:
-        hits = [{**h, "t": round(h["t"] + off, 2), "player": rl.get(h["player"], h["player"])}
+        hits = [{**h, "t": round(h["t"] + off, 2), "player": P(h["player"]), "chunk": c["id"]}
                 for h in r["hits"]]
-        out.append({**r, "server": rl.get(r["server"], r["server"]),
-                    "last_hitter": rl.get(r["last_hitter"], r["last_hitter"]),
-                    "start_s": round(r["start_s"] + off, 2), "end_s": round(r["end_s"] + off, 2),
-                    "serve_t": None if r["serve_t"] is None else round(r["serve_t"] + off, 2),
-                    "hits": hits, "chunks": [c["id"]], "near_team": c["near_team"],
-                    "_cut_start": r["start_s"] < EDGE and c["start_s"] > 0,
-                    "_cut_end": r["end_s"] > c["dur_s"] - EDGE})
+        a = {**r, "server": P(r["server"]), "last_hitter": P(r["last_hitter"]),
+             "serving_team": T(r["serving_team"]), "winner_team": T(r["winner_team"]),
+             "start_s": round(r["start_s"] + off, 2), "end_s": round(r["end_s"] + off, 2),
+             "serve_t": None if r["serve_t"] is None else round(r["serve_t"] + off, 2),
+             "hits": hits, "chunks": [c["id"]], "near_team": rl["near_team"], "owner": c["id"],
+             "_chunk": c, "overlap": None}
+        a["_cut_start"] = r["start_s"] < EDGE and bool(c.get("cut_before"))
+        a["_cut_end"] = r["end_s"] > c["dur_s"] - EDGE and bool(c.get("cut_after"))
+        out.append(a)
     return out
 
 
-def stitch(a: dict, b: dict, mid: float) -> dict:
-    """One rally seen by consecutive chunks a (earlier) and b. Hits are split at the middle of
-    the overlap; the serve fields come from the chunk that saw the start uncut, the ending
-    fields from the chunk that saw the end uncut."""
-    head = a if not a["_cut_start"] or b["_cut_start"] else b
-    tail = b if a["_cut_end"] or not b["_cut_end"] and b["end_s"] > a["end_s"] else a
-    hits = [h for h in a["hits"] if h["t"] < mid] + [h for h in b["hits"] if h["t"] >= mid]
-    r = dict(head)
-    for k in ("end_s", "last_hitter", "end_reason", "out_wall", "winner_team", "end_confidence",
-              "score"):
-        r[k] = tail.get(k)
-    r.update(hits=hits, start_s=min(a["start_s"], b["start_s"]), end_s=max(a["end_s"], b["end_s"]),
-             chunks=a["chunks"] + b["chunks"], _cut_start=head["_cut_start"], _cut_end=tail["_cut_end"],
-             notes=" | ".join(dict.fromkeys([a["notes"], b["notes"]])))
-    return r
+def match_hits(ha: list[dict], hb: list[dict]) -> list[tuple[int, int]]:
+    """Order-preserving alignment of two calls' hits (both sorted by time): pairs within HIT_TOL,
+    maximising the sum of (HIT_TOL - |dt| - PLAYER_PENALTY if the hitters differ). Dynamic
+    programming, so one call's systematic offset (0.5-1 s between calls here) cannot make a
+    greedy closest-first choice steal the neighbour's partner."""
+    n, k = len(ha), len(hb)
+    best = [[0.0] * (k + 1) for _ in range(n + 1)]
+    for i in range(n - 1, -1, -1):
+        for j in range(k - 1, -1, -1):
+            v = max(best[i + 1][j], best[i][j + 1])
+            dt = abs(ha[i]["t"] - hb[j]["t"])
+            if dt <= HIT_TOL:
+                gain = HIT_TOL - dt - (PLAYER_PENALTY if ha[i]["player"] != hb[j]["player"] else 0.0)
+                if gain > 0:
+                    v = max(v, gain + best[i + 1][j + 1])
+            best[i][j] = v
+    pairs, i, j = [], 0, 0
+    while i < n and j < k:
+        dt = abs(ha[i]["t"] - hb[j]["t"])
+        gain = HIT_TOL - dt - (PLAYER_PENALTY if ha[i]["player"] != hb[j]["player"] else 0.0)
+        if dt <= HIT_TOL and gain > 0 and abs(best[i][j] - (gain + best[i + 1][j + 1])) < 1e-9:
+            pairs.append((i, j))
+            i, j = i + 1, j + 1
+        elif abs(best[i][j] - best[i + 1][j]) < 1e-9:
+            i += 1
+        else:
+            j += 1
+    return pairs
+
+
+def _span_gap(r: dict, s: dict) -> float:
+    return max(r["start_s"], s["start_s"]) - min(r["end_s"], s["end_s"])
+
+
+def merge_hits(own: dict, oth: dict, span: tuple[float, float]) -> tuple[list[dict], dict]:
+    """Hits of one rally seen by two calls (see the module docstring, step 3)."""
+    co, cx = own["_chunk"], oth["_chunk"]
+    ho = sorted(own["hits"], key=lambda h: h["t"])
+    hx = sorted(oth["hits"], key=lambda h: h["t"])
+    pairs = match_hits(ho, hx)
+    stats = Counter()
+    out = []
+    mo, mx = {i for i, _ in pairs}, {j for _, j in pairs}
+    for i, j in pairs:
+        a, b = ho[i], hx[j]
+        # the better-placed call names the hitter
+        pa, pb = edge_margin(a["t"], a["t"], co), edge_margin(b["t"], b["t"], cx)
+        first, second = (a, b) if pa >= pb else (b, a)
+        h = {**first, "t": round((a["t"] + b["t"]) / 2, 2), "sources": [a["chunk"], b["chunk"]]}
+        if a["player"] == b["player"]:
+            h["confidence"] = max(a["confidence"], b["confidence"])
+            h["overlap"] = "agree"
+            stats["agree"] += 1
+        else:
+            h["confidence"] = round(first["confidence"] * DISAGREE_FACTOR, 2)
+            h["alternatives"] = [{"player": second["player"], "shot_type": second["shot_type"],
+                                  "serve_result": second["serve_result"], "chunk": second["chunk"],
+                                  "confidence": round(second["confidence"] * DISAGREE_FACTOR, 2)}]
+            h["overlap"] = "disagree"
+            stats["disagree"] += 1
+        out.append(h)
+    for hits, matched, mine, theirs, owner in ((ho, mo, co, cx, True), (hx, mx, cx, co, False)):
+        for i, h in enumerate(hits):
+            if i in matched:
+                continue
+            if not owner and (not reliable(h["t"], mine) or not span[0] - 0.5 <= h["t"] <= span[1] + 0.5):
+                stats["dropped_edge"] += 1
+                continue
+            if reliable(h["t"], theirs):     # the other call saw this moment too and reports no contact
+                h = {**h, "confidence": round(h["confidence"] * SINGLE_FACTOR, 2), "overlap": "single"}
+                stats["single"] += 1
+            out.append({**h, "sources": [h["chunk"]]})
+    out.sort(key=lambda h: h["t"])
+    return out, dict(stats)
+
+
+def merge_pair(r: dict, s: dict) -> dict:
+    """One rally seen by two calls -> one rally (module docstring, step 2)."""
+    mr = edge_margin(r["start_s"], r["end_s"], r["_chunk"])
+    ms = edge_margin(s["start_s"], s["end_s"], s["_chunk"])
+    own, oth = (r, s) if (mr, len(r["hits"])) >= (ms, len(s["hits"])) else (s, r)
+    out = dict(own)
+    if own["_cut_start"] and not oth["_cut_start"]:
+        out.update({k: oth.get(k) for k in SERVE_FIELDS})
+        out["_cut_start"] = False
+    if own["_cut_end"] and not oth["_cut_end"]:
+        out.update({k: oth.get(k) for k in END_FIELDS})
+        out["_cut_end"] = False
+    hits, stats = merge_hits(own, oth, (out["start_s"], out["end_s"]))
+    if out["serve_t"] is not None:        # nothing before the serve belongs to the point
+        n0 = len(hits)
+        hits = [h for h in hits if h["t"] >= out["serve_t"] - SERVE_TOL]
+        if len(hits) < n0:
+            stats["dropped_before_serve"] = n0 - len(hits)
+    if hits:
+        out["start_s"] = min(out["start_s"], hits[0]["t"])
+        out["end_s"] = max(out["end_s"], hits[-1]["t"])
+    out.update(hits=hits, chunks=sorted({*r["chunks"], *s["chunks"]}), owner=own["owner"],
+               notes=" | ".join(dict.fromkeys([own["notes"], oth["notes"]])),
+               overlap={"chunks": sorted({*r["chunks"], *s["chunks"]}), "owner": own["owner"],
+                        "other_span": [oth["start_s"], oth["end_s"]], **stats})
+    return out
+
+
+def stitch_boundary(prev: list[dict], cur: list[dict], ca: dict, cb: dict, dropped: list) -> tuple[list, list]:
+    """Rallies of chunk ca (already merged list `prev`) and of the next chunk cb (`cur`) around
+    their overlap -> (prev, cur) with pairs merged into prev and fragments removed."""
+    near_a = [i for i, r in enumerate(prev) if ca["id"] in r["chunks"] and r["end_s"] > cb["start_s"] - RALLY_TOL]
+    near_b = [j for j, s in enumerate(cur) if s["start_s"] < ca["end_s"] + RALLY_TOL]
+    cand = []
+    for i in near_a:
+        for j in near_b:
+            r, s = prev[i], cur[j]
+            gap = _span_gap(r, s)
+            if gap > RALLY_TOL:
+                continue
+            nm = len(match_hits(sorted(r["hits"], key=lambda h: h["t"]), sorted(s["hits"], key=lambda h: h["t"])))
+            cand.append((-gap + nm, i, j))
+    used_a, used_b = set(), set()
+    for _, i, j in sorted(cand, reverse=True):
+        if i in used_a or j in used_b:
+            continue
+        used_a.add(i)
+        used_b.add(j)
+        prev[i] = merge_pair(prev[i], cur[j])
+    keep_prev = []
+    for i, r in enumerate(prev):
+        if i in near_a and i not in used_a and r["_cut_end"] and ca["id"] in r["chunks"] \
+                and cb["start_s"] <= r["start_s"] - COVER_MARGIN:
+            dropped.append(_dropped(r, f"fragment cut by the end of {ca['id']}; {cb['id']} saw "
+                                       f"{r['start_s']:.1f}-{r['end_s']:.1f} s and reports no rally there"))
+            continue
+        keep_prev.append(r)
+    keep_cur = []
+    for j, s in enumerate(cur):
+        if j in used_b:
+            continue
+        if j in near_b and s["_cut_start"] and ca["end_s"] >= s["end_s"] + COVER_MARGIN:
+            dropped.append(_dropped(s, f"fragment cut by the start of {cb['id']}; {ca['id']} saw "
+                                       f"{s['start_s']:.1f}-{s['end_s']:.1f} s and reports no rally there"))
+            continue
+        keep_cur.append(s)
+    return keep_prev, keep_cur
+
+
+def _dropped(r: dict, why: str) -> dict:
+    return {"chunk": r["owner"], "start_s": r["start_s"], "end_s": r["end_s"],
+            "hits": [{"t": h["t"], "player": h["player"]} for h in r["hits"]],
+            "winner_team": r["winner_team"], "reason": why}
+
+
+def stable_ids(rallies: list[dict], previous: dict | None) -> tuple[list[str], dict]:
+    """Ids from the previous annotations.json for rallies that still exist (best time overlap,
+    one to one); new rallies get ids after the highest one ever used. Without a previous file:
+    r001.. in time order."""
+    if not previous or not previous.get("rallies"):
+        return [f"r{i + 1:03d}" for i in range(len(rallies))], {"reused": len(rallies), "dropped": [], "new": []}
+    old = previous["rallies"]
+    cand = []
+    for i, r in enumerate(rallies):
+        for o in old:
+            ov = min(r["end_s"], o["end_s"]) - max(r["start_s"], o["start_s"])
+            if ov > -0.5:
+                cand.append((ov, i, o["id"]))
+    ids: dict[int, str] = {}
+    taken = set()
+    for ov, i, oid in sorted(cand, reverse=True):
+        if i in ids or oid in taken:
+            continue
+        ids[i] = oid
+        taken.add(oid)
+    used = [int(o["id"][1:]) for o in old] + [int(x[1:]) for x in previous.get("summary", {}).get("ids", {}).get("retired", [])]
+    nxt = max(used, default=0) + 1
+    new = []
+    for i in range(len(rallies)):
+        if i not in ids:
+            ids[i] = f"r{nxt:03d}"
+            new.append(ids[i])
+            nxt += 1
+    dropped = sorted(o["id"] for o in old if o["id"] not in taken)
+    retired = sorted(set(previous.get("summary", {}).get("ids", {}).get("retired", [])) | set(dropped))
+    return [ids[i] for i in range(len(rallies))], {"dropped": dropped, "new": new, "retired": retired}
 
 
 def _game_ends_exactly(seq: tuple[str, ...]) -> bool:
@@ -205,7 +442,8 @@ def game_fit(rs: list[dict]) -> list[str] | None:
     return [next(fitted) if r["end_reason"] != "let" else r["winner_team"] for r in rs]
 
 
-def game_check(rallies: list[dict], chunks: list[dict]) -> list[dict]:
+
+def game_check(rallies: list[dict], chunks: list[dict], lus: list[dict]) -> list[dict]:
     """Group rallies into games (one server per game) and test the point winners against padel
     scoring: the game ends on the first point where a team has >= 4 points and a 2-point lead
     (advantage scoring; `golden_ok` if instead it ends 4-3 under golden point). A game whose
@@ -254,8 +492,8 @@ def game_check(rallies: list[dict], chunks: list[dict]) -> list[dict]:
                 verdict = "golden_ok"
             else:
                 verdict = "too_few_points"
-        team = team_of(g["server"], rs[0]["start_s"])
-        prev_team = team_of(games[i - 1]["server"], games[i - 1]["rallies"][0]["start_s"]) if i else None
+        team = C.team_of(lus, g["server"], rs[0]["start_s"])
+        prev_team = C.team_of(lus, games[i - 1]["server"], games[i - 1]["rallies"][0]["start_s"]) if i else None
         complete = covered(rs[0]["start_s"] - 20, rs[-1]["end_s"] + 20) and 0 < i < len(games) - 1
         fit = game_fit(rs) if complete and verdict not in ("valid", "golden_ok") else None
         if fit:
@@ -274,44 +512,55 @@ def game_check(rallies: list[dict], chunks: list[dict]) -> list[dict]:
     return out
 
 
-def merge_annotations() -> dict:
-    plan, chunks = load_chunks()
+
+def set_starts(m: annotate.Match, ov: dict) -> list[float]:
+    """Set start times: match start, then each canonical changeover flagged as a set break
+    (match_config.json changeovers; ends also change within sets, so not every changeover is one)."""
+    cos = C.changeovers(m.id)
+    return [ov.get("match_start_s") or 0.0] + [c["t_from"] for c in cos if c.get("set_break")]
+
+
+def merge_annotations(m: annotate.Match, write: bool = True, previous: dict | None = None) -> dict:
+    """Merge every usable chunk answer. `previous` (default: the current annotations.json) only
+    supplies rally ids; pass {} for fresh ids."""
+    lus = C.lineups(m.id)
+    plan, chunks = load_chunks(m, lus)
+    if previous is None:
+        p = m.data / "annotations.json"
+        previous = json.loads(p.read_text()) if p.exists() else {}
     rallies: list[dict] = []
+    dropped: list[dict] = []
     prev = None
     for c in chunks:
         cur = absolute_rallies(c)
         if prev is not None and prev["end_s"] > c["start_s"]:       # consecutive, overlapping
-            mid = (c["start_s"] + prev["end_s"]) / 2
-            keep_prev, matched = [], set()
-            for r in rallies:
-                if r["end_s"] < c["start_s"] - 1:
-                    keep_prev.append(r)
-                    continue
-                j = next((i for i, s in enumerate(cur) if i not in matched
-                          and min(r["end_s"], s["end_s"]) - max(r["start_s"], s["start_s"]) > -1.0), None)
-                if j is None:
-                    keep_prev.append(r)
-                else:
-                    matched.add(j)
-                    keep_prev.append(stitch(r, cur[j], mid))
-            rallies = keep_prev + [s for i, s in enumerate(cur) if i not in matched]
-        else:
-            rallies += cur
+            rallies, cur = stitch_boundary(rallies, cur, prev, c, dropped)
+        rallies += cur
         prev = c
     rallies.sort(key=lambda r: r["start_s"])
 
-    ov = json.loads((DATA / "overview.json").read_text())
-    set_starts = [ov["match_start_s"] or 0] + [x["t_s"] for x in ov["changeovers"]]
+    ov = json.loads((m.data / "overview.json").read_text())
+    sets = set_starts(m, ov)
+    ids, id_info = stable_ids(rallies, previous)
     out = []
-    for i, r in enumerate(rallies):
+    for rid, r in zip(ids, rallies):
         flags = []
         near = r["near_team"]
         end_of = {near: "near", other(near): "far"}
-        hits = [{"t": h["t"], "player": h["player"], "team": team_of(h["player"], r["start_s"]),
-                 "shot_type": h["shot_type"], "serve_result": h["serve_result"],
-                 "confidence": h["confidence"]} for h in sorted(r["hits"], key=lambda h: h["t"])]
+        hits = []
+        for h in sorted(r["hits"], key=lambda h: h["t"]):
+            team = C.team_of(lus, h["player"], r["start_s"])
+            x = {"t": h["t"], "player": h["player"], "team": team, "shot_type": h["shot_type"],
+                 "serve_result": h["serve_result"], "confidence": h["confidence"],
+                 "sources": h.get("sources", [h["chunk"]])}
+            if h.get("overlap"):
+                x["overlap"] = h["overlap"]
+            if h.get("alternatives"):
+                x["alternatives"] = [{**a, "team": C.team_of(lus, a["player"], r["start_s"])}
+                                     for a in h["alternatives"]]
+            hits.append(x)
         lh = r["last_hitter"]
-        lh_team = team_of(lh, r["start_s"])
+        lh_team = C.team_of(lus, lh, r["start_s"])
         reason, direction = r["end_reason"], None
         if reason == "out":
             direction = out_direction(r["out_wall"], end_of.get(lh_team, "unknown"))
@@ -334,9 +583,13 @@ def merge_annotations() -> dict:
             flags.append("hit_gap_over_3s")
         if r["_cut_start"] or r["_cut_end"]:
             flags.append("cut_by_chunk_edge")
-        out.append({
-            "id": f"r{i + 1:03d}", "start_s": r["start_s"], "end_s": r["end_s"], "serve_t": r["serve_t"],
-            "set": sum(1 for s in set_starts if r["start_s"] >= s) or 1,
+        if any(h.get("overlap") == "disagree" for h in hits):
+            flags.append("chunks_disagree_on_hitter")
+        if r["_chunk"]["relabel"]["issues"]:
+            flags.append("ids_unmapped")
+        rec = {
+            "id": rid, "start_s": r["start_s"], "end_s": r["end_s"], "serve_t": r["serve_t"],
+            "set": sum(1 for s in sets if r["start_s"] >= s) or 1,
             "game_seq": None,
             "near_team": near, "server": r["server"], "serving_team": r["serving_team"],
             "serve_side_camera": r["serve_side"], "hits": hits, "last_hitter": lh,
@@ -344,19 +597,26 @@ def merge_annotations() -> dict:
             "winner_team": r["winner_team"], "end_confidence": r.get("end_confidence"),
             "score": r["score"], "notes": r["notes"],
             "chunks": r["chunks"], "flags": flags,
-        })
+        }
+        if r.get("overlap"):
+            rec["overlap"] = r["overlap"]
+        out.append(rec)
 
-    games = game_check(out, chunks)
+    games = game_check(out, chunks, lus)
+    by_id = {r["id"]: r for r in out}
     for g in games:
         for rid in g["rallies"]:
-            next(r for r in out if r["id"] == rid)["game_seq"] = g["seq"]
+            by_id[rid]["game_seq"] = g["seq"]
     changeovers, serves = [], []
     for c in chunks:
-        changeovers += [{**x, "t": round(x["t"] + c["start_s"], 2), "chunk": c["id"]}
+        pm = c["relabel"]["players"]
+        tm = c["relabel"]["teams"]
+        changeovers += [{**x, "near_team_after": tm.get(x.get("near_team_after"), x.get("near_team_after")),
+                         "t": round(x["t"] + c["start_s"], 2), "chunk": c["id"]}
                         for x in c["answer"]["changeovers"]]
         for x in c["answer"]["serve_observations"]:
             t = round(x["t"] + c["start_s"], 2)
-            x = {**x, "server": lineup_at(c["start_s"])["relabel"].get(x["server"], x["server"])}
+            x = {**x, "server": pm.get(x["server"], x["server"])}
             if serves and serves[-1]["server"] == x["server"] and abs(serves[-1]["t"] - t) < 10:
                 continue      # same observation reported by both chunks of an overlap
             serves.append({**x, "t": t, "chunk": c["id"]})
@@ -369,8 +629,18 @@ def merge_annotations() -> dict:
     usage = Counter()
     for c in chunks:
         usage.update({k: v for k, v in c["usage"].items() if k != "tool_calls"})
+    ovl = Counter()
+    for r in out:
+        for h in r["hits"]:
+            if h.get("overlap") in ("agree", "disagree"):
+                ovl["pairs"] += 1
+                ovl["same_player"] += h["overlap"] == "agree"
+                ovl["same_team"] += h["overlap"] == "agree" or h["alternatives"][0]["team"] == h["team"]
+            elif h.get("overlap") == "single":
+                ovl["one_call_only"] += 1
     summary = {
         "chunks_done": len(chunks), "chunks_planned": len(plan["chunks"]),
+        "chunks_missing": [c["id"] for c in plan["chunks"] if c["id"] not in {x["id"] for x in chunks}],
         "match_span_s": [m0, m1],
         "coverage_of_match_span": round(covered / (m1 - m0), 3),
         "coverage_of_planned_play": round(covered / planned, 3),
@@ -380,26 +650,46 @@ def merge_annotations() -> dict:
         "flags": dict(Counter(f for r in out for f in r["flags"])),
         "chunk_tokens": dict(usage),
         "frames_incomplete_chunks": [c["id"] for c in chunks if not c["answer"]["frames_complete"]],
+        "overlap_self_agreement": {
+            **dict(ovl), "player_agreement": round(ovl["same_player"] / ovl["pairs"], 3) if ovl["pairs"] else None,
+            "team_agreement": round(ovl["same_team"] / ovl["pairs"], 3) if ovl["pairs"] else None,
+            "note": "the only repeat measurement of Astra: hits in chunk overlaps reported by both "
+                    "calls (pairs), by one call while the other saw the moment (one_call_only)"},
+        "rallies_merged_across_chunks": sum(1 for r in out if r.get("overlap")),
+        "fragments_dropped": len(dropped),
+        "ids": id_info,
+        "relabelled_chunks": {c["id"]: c["relabel"]["players"] for c in chunks if c["relabel"]["players"]},
         "games": len(games),
         "game_verdicts": dict(Counter(g["verdict"] for g in games)),
         "games_same_team_serving_twice": sum(g["same_team_served_previous_game"] for g in games),
         "winners_changed_by_game_fit": sum(g["fit_changes"] for g in games),
     }
     doc = {
-        "match": MATCH, "schema": "astra-annotations/1",
+        "match": m.id, "schema": "astra-annotations/1",
         "source": "GPT-6.3 Astra via pipeline/astra_annotate.py, fps 1, res 240, frames+audio; prompt "
-                  "versions per chunk in chunk_versions (data/<m>/astra/prompts/)",
+                  "versions per chunk in chunk_versions (data/<m>/astra/prompts/); merged by "
+                  "pipeline/astra_merge.py",
         "chunk_versions": {c["id"]: c["version"] for c in chunks},
         "time_basis": "source-video seconds; hit times are Astra's own (+-0.1-0.25 s, fps 1 + audio), "
                       "deliberately NOT snapped to local audio onsets (hall-wide 8 kHz audio: "
                       "onsets do not track this court); refine later in fusion from visual ball "
-                      "direction changes. hits[].confidence is Astra's confidence in the player id",
+                      "direction changes. A hit seen by two calls has the mean of their times",
         "conventions": {
             "players": {p["id"]: p["descriptor"].split(".")[0] for p in ov["players"]},
-            "teams": "per set, see lineups: A = the team with P1 (sets 1-2: P1+P2; set 3: P1+P4)",
+            "teams": "per line-up (see lineups, from players.json): A = the team with P1",
+            "ids": "player ids are the real players: answers from prompts that listed the wrong "
+                   "players for an end (fixed_teams prompts after a partner rotation) are relabelled "
+                   "(summary.relabelled_chunks)",
             "end_reason": "out_left/out_right/out_back = wall hit first, from the last hitter's view "
                           "(derived from the camera-relative out_wall_camera and the hitter's end)",
-            "set": "ends swap only between sets in this match (overview changeovers)",
+            "set": "1 + set-break changeovers before the rally (match_config.json changeovers)",
+            "hits[].confidence": "Astra's confidence in the player id, lowered x0.5 where two calls "
+                                 "disagree (hits[].alternatives holds the other call's hitter) and "
+                                 "x0.7 where only one of two calls that saw the moment reports it",
+            "hits[].sources": "chunk ids that reported this contact; hits[].overlap = agree | "
+                              "disagree | single for contacts inside a chunk overlap",
+            "overlap": "rallies seen by two calls: owner = the call whose fields are used, counts of "
+                       "agreeing/disagreeing/single hits",
             "game_seq": "index into games[]: a game = consecutive rallies with the same server",
             "games": "verdict = whether the point winners fit padel game scoring (a plausibility "
                      "check on winner_team); incomplete = touches unannotated time",
@@ -407,14 +697,27 @@ def merge_annotations() -> dict:
                                     "(cost = end_confidence) that makes the game valid differs from "
                                     "Astra's winner_team; a suggestion, not ground truth",
         },
-        "lineups": LINEUPS,
+        "lineups": [{**lu, "relabel": _lineup_relabel(lu, chunks)} for lu in lus],
         "summary": summary, "rallies": out, "changeovers": changeovers,
         "games": games,
         "serve_observations": serves,
+        "dropped_fragments": dropped,
         "chunk_notes": {c["id"]: c["answer"]["notes"] for c in chunks},
     }
-    (DATA / "annotations.json").write_text(json.dumps(doc, indent=1))
+    if write:
+        (m.data / "annotations.json").write_text(json.dumps(doc, indent=1))
     return doc
+
+
+def _lineup_relabel(lu: dict, chunks: list[dict]) -> dict:
+    """The id map applied to the answers of the chunks in this line-up (kept for readers of the
+    older format, where the relabel was a property of the line-up)."""
+    out: dict = {}
+    for c in chunks:
+        mid = c["start_s"] + c["dur_s"] / 2
+        if lu["from_s"] <= mid and (lu.get("to_s") is None or mid < lu["to_s"]):
+            out.update(c["relabel"]["players"])
+    return out
 
 
 def _union(spans: list[tuple[float, float]]) -> float:
@@ -430,15 +733,17 @@ def _union(spans: list[tuple[float, float]]) -> float:
 
 
 def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__)
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", nargs="?", default="all", choices=["overview", "annotations", "all"])
+    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
     a = ap.parse_args()
+    m = annotate.Match(a.match or C.default_match())
     if a.what in ("overview", "all"):
-        d = merge_overview()
+        d = merge_overview(m)
         print("overview:", [(round(s["start_s"]), round(s["end_s"]), s["near_team"])
                             for s in d["play_segments"]])
     if a.what in ("annotations", "all"):
-        d = merge_annotations()
+        d = merge_annotations(m)
         print(json.dumps(d["summary"], indent=1))
     return 0
 

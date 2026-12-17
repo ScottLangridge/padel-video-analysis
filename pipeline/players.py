@@ -78,7 +78,7 @@ class Ctx:
             d.mkdir(parents=True, exist_ok=True)
         self.cal_path = ROOT / "data" / match / "calibration.json"
         self.cal = json.loads(self.cal_path.read_text())
-        self.video = C.path(match, "video") or ROOT / self.cal["ext"]["provenance"]["video"]
+        self.video = C.video(match) or ROOT / self.cal["ext"]["provenance"]["video"]
         self.size = tuple(self.cal["image_size"])
         self.duration = video_duration(self.video)
         self.out = self.work / "players.json"

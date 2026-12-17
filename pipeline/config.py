@@ -1,8 +1,9 @@
 """Per-match configuration and the facts every stage shares (one owner each).
 
-`data/<match>/match_config.json` holds only what cannot be inferred from the data: file paths,
-the Astra prompt descriptors that were actually sent, explicit overrides, and the canonical
-changeover record (see `changeovers`). Everything else is read from the stage that owns it:
+`data/<match>/match_config.json` holds only what cannot be inferred from the data: file paths
+(`video.source.path`, `video.proxy.path`, `astra.source`, `activity_csv`), title and recording
+times, the Astra prompt descriptors that were actually sent (`players`), explicit overrides
+(`detect`, `warmup_end_s`, `lineups`), and the canonical changeover record (see `changeovers`). Everything else is read from the stage that owns it:
 
   line-ups (who partners whom, who is near)  players.json `lineups`  (detected by players.py)
   changeovers                                players.json `changeovers`, recorded in match_config
@@ -56,12 +57,17 @@ def load(match: str) -> dict:
 
 
 def path(match: str, key: str, default: str | None = None) -> Path | None:
-    """A repo-relative path from the config (`video`, `astra.source`, `activity_csv`, ...)."""
+    """A repo-relative path from the config (`video.source.path`, `astra.source`, ...)."""
     v = load(match)
     for k in key.split("."):
         v = v.get(k) if isinstance(v, dict) else None
     v = v if v is not None else default
     return None if v is None else ROOT / v
+
+
+def video(match: str) -> Path | None:
+    """The source video (match_config `video.source.path`)."""
+    return path(match, "video.source.path")
 
 
 def data_dir(match: str) -> Path:
@@ -166,10 +172,19 @@ def team_of(lus: list[dict], player: str, t: float) -> str:
 
 
 def straddles(lus: list[dict], t0: float, t1: float, cos: list[dict] | None = None) -> bool:
-    """True if [t0, t1] contains a line-up boundary or overlaps a changeover interval."""
-    if any(t0 < x["from_s"] < t1 for x in lus[1:]):
+    """True if [t0, t1] holds play under two different line-ups: a line-up boundary lies inside it
+    and the window starts before that changeover began (a window that starts while the players are
+    still changing ends holds no play under the old line-up). `cos` defaults to the boundaries
+    alone (no changeover intervals known)."""
+    for x in lus[1:]:
+        b = x["from_s"]
+        if not t0 < b < t1:
+            continue
+        co = next((c for c in (cos or []) if abs(c["t_to"] - b) < 1.0), None)
+        if co is not None and t0 >= co["t_from"]:
+            continue
         return True
-    return any(t0 < c["t_to"] and c["t_from"] < t1 for c in (cos or []))
+    return False
 
 
 def main(argv=None) -> int:

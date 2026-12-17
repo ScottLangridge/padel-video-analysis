@@ -1,6 +1,6 @@
 {
  "match": "court7_2026-12-16",
- "source": "astra overview, 2 calls (0-2680 s, 2680-5354 s), fps 0.08, res 240, frames only",
+ "source": "astra overview, 2 calls (0-2680 s, 2680-5354.04 s), fps 0.08, res 240, frames",
  "time_basis": "source seconds; overview times are +-12.5 s (one frame step)",
  "players": [
   {
@@ -45,6 +45,7 @@
  "lineups": [
   {
    "from_s": 0.0,
+   "to_s": 1857.4,
    "teams": {
     "A": [
      "P1",
@@ -55,11 +56,28 @@
      "P4"
     ]
    },
-   "relabel": {},
-   "evidence": "overview call 1 (match start)"
+   "near": "A",
+   "evidence": "players.json lineups (pairing score 0.998)"
   },
   {
-   "from_s": 3905.0,
+   "from_s": 1857.4,
+   "to_s": 3917.2,
+   "teams": {
+    "A": [
+     "P1",
+     "P2"
+    ],
+    "B": [
+     "P3",
+     "P4"
+    ]
+   },
+   "near": "B",
+   "evidence": "players.json lineups (pairing score 0.982)"
+  },
+  {
+   "from_s": 3917.2,
+   "to_s": null,
    "teams": {
     "A": [
      "P1",
@@ -70,13 +88,11 @@
      "P3"
     ]
    },
-   "relabel": {
-    "P2": "P4",
-    "P4": "P2"
-   },
-   "evidence": "partners rotate for set 3: source stills at 3960/4300/4650/4900/5000/5300 s"
+   "near": "A",
+   "evidence": "players.json lineups (pairing score 0.996)"
   }
  ],
+ "lineups_source": "pipeline/config.py lineups(): players.json line-ups, boundaries at the canonical changeover ends (match_config.json changeovers)",
  "warmup_end_s": 537.5,
  "match_start_s": 550,
  "match_end_s": 5342.5,
