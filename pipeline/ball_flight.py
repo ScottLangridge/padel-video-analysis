@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from court import G, HL, HW, K_DRAG, NET_H_FLAT as NET_H, SERVICE_LINE as SERVICE
+from court import G, HL, HW, K_DRAG, SERVICE_LINE as SERVICE, net_tape_height
 
 # contact kinds
 HIT, END, FLOOR, BACK_NEAR, BACK_FAR, LEFT, RIGHT, NET = "hit", "end", "F", "BN", "BF", "L", "R", "N"
@@ -291,17 +291,19 @@ def violations(path: Path, theta, net_ok=False, dt=0.02, cam_c=None):
         cross = np.nonzero((np.sign(y[:-1]) * np.sign(y[1:]) < 0) & (pk[:-1] == pk[1:]))[0]
         for j in cross:
             jj = j if abs(y[j]) < abs(y[j + 1]) else j + 1
-            if X[jj, 2] < NET_H + 0.05 and abs(X[jj, 0]) < HW:
-                tot += NET_H + 0.05 - X[jj, 2]
-                out.append(Prior(A[jj, 2], NET_H + 0.15 - bb[jj, 2], 0.05))
+            tape = net_tape_height(X[jj, 0])
+            if X[jj, 2] < tape + 0.05 and abs(X[jj, 0]) < HW:
+                tot += tape + 0.05 - X[jj, 2]
+                out.append(Prior(A[jj, 2], tape + 0.15 - bb[jj, 2], 0.05))
     else:
         # a net contact is below the tape
         for k in range(1, path.np_):
             if path.kinds[k] == NET:
                 z = float(path.M[k][2] @ theta + path.m[k][2])
-                if z > NET_H:
-                    tot += z - NET_H
-                    out.append(Prior(path.M[k][2], NET_H - 0.1 - path.m[k][2], 0.05))
+                tape = net_tape_height(float(path.M[k][0] @ theta + path.m[k][0]))
+                if z > tape:
+                    tot += z - tape
+                    out.append(Prior(path.M[k][2], tape - 0.1 - path.m[k][2], 0.05))
     return out, tot
 
 
@@ -901,7 +903,7 @@ def refine(cam, C: WindowCands, res: FitResult, start_prior, end_prior, sigma_px
             e, se, a_t, sa = REST[kind]
             r = [(Pk[ax] - val) / 0.003]
             if kind == NET:         # the net is a wall below the tape only
-                r.append(max(0.0, float(Pk[2]) - NET_H) / 0.02)
+                r.append(max(0.0, float(Pk[2]) - net_tape_height(float(Pk[0]))) / 0.02)
                 r.append(max(0.0, abs(float(Pk[0])) - HW) / 0.02)
             for d in range(3):
                 if d == ax:
@@ -920,7 +922,7 @@ def refine(cam, C: WindowCands, res: FitResult, start_prior, end_prior, sigma_px
             pen += [np.maximum(0, np.abs(X[:, 0]) - (HW + 0.3)), np.maximum(0, np.abs(X[:, 1]) - (HL + 0.3))]
         if not net_ok:
             cross = np.sign(X[:-1, 1]) * np.sign(X[1:, 1]) < 0
-            pen.append(np.maximum(0, NET_H - X[:-1, 2]) * cross * (np.abs(X[:-1, 0]) < HW))
+            pen.append(np.maximum(0, net_tape_height(X[:-1, 0]) - X[:-1, 2]) * cross * (np.abs(X[:-1, 0]) < HW))
         out.append(np.concatenate(pen) / 0.03)
         return np.concatenate(out)
 

@@ -363,7 +363,7 @@ Constraints per flight:
 | `F` floor | z = 0 | 0.72 | 0.72 |
 | `BN`, `BF` back glass | y = ∓10 | 0.75 | 0.8 |
 | `L`, `R` side glass / fence | x = ∓5 | 0.7 | 0.8 |
-| `N` net | y = 0, below 0.9 m | 0.1 | — |
+| `N` net | y = 0, below the tape | 0.1 | — |
 
 The restitutions are soft priors, not hard rules: real glass and fence rebounds vary.
 
@@ -383,7 +383,9 @@ One-sided penalty rows keep the path physical. They are re-derived each round, n
 - inside the walls below the enclosure height (4 m at the back glass, 3 m along the fences);
 - inside a global box;
 - at least 3 m from the camera;
-- over the net tape unless there is a net contact.
+- over the net tape unless there is a net contact. The tape is `court.net_tape_height(x)`:
+  `schema.COURT` 0.88 m at the centre rising to 0.92 m at the posts as a parabola in x (the shape
+  the camera calibration fits).
 
 Each row is weighted by f / (depth · σ), so that the cost is in pixels.
 
@@ -426,7 +428,7 @@ is fitted again from the hitter prior, with its hit time free: the previous end 
 It runs twice, with one re-association in between. This removes the bias of the linear-drag
 approximation near bounces (15–25 px before). v3 adds two one-sided penalties: a non-terminal
 flight (the point went on) stays inside the court volume at any height (|x| ≤ 5.3, |y| ≤ 10.3 m),
-and a net contact is below the tape (z ≤ 0.9 m, |x| ≤ 5 m; the linear stage has the same penalty).
+and a net contact is below the tape (z ≤ `net_tape_height(x)`, |x| ≤ 5 m; the linear stage has the same penalty).
 v2 had fitted a "net" contact at 2.4 m.
 
 **Sanity flags** (v3): `ray_s` and `energy_gain` (see Outputs) flag degenerate fits (a still

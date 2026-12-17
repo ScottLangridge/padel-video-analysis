@@ -201,7 +201,7 @@ in two places:
 | where | which boxes | before | after (this match) |
 |---|---|---|---|
 | frame bottom (near players deeper than y ~ -8.95) | box bottom within 10 px of the frame bottom (YOLO stops 1 to 8 px short; the old 4 px test missed ~380 boxes) | box top on the plane z = 1.75 m: median \|y\| 8.78, i.e. in front of the frame edge, where the feet would be visible | median \|y\| 9.03 (3075 boxes) |
-| net tape (far players closer than ~2.8 m to the net) | far box bottom within -2..+3 px of the tape's image row: through the mesh YOLO stops the box at the tape | the tape's ground line: a pile-up at 2.8-3.0 m and almost nothing at 2.0-2.5 m | median \|y\| 2.51 (2189 boxes) |
+| net tape (far players closer than ~2.8 m to the net) | far box bottom within -2..+3 px of the tape's image row (the tape sags from 0.92 m at the posts to 0.88 m at the centre, `court.net_tape_height`): through the mesh YOLO stops the box at the tape | the tape's ground line: a pile-up at 2.8-3.0 m and almost nothing at 2.0-2.5 m | median \|y\| 2.45 (1955 boxes) |
 
 The position comes from the box top: its viewing ray meets a plane at height z. z is calibrated on
 the match itself: the height at which, for boxes whose feet are visible in the 0.75 m band next to
