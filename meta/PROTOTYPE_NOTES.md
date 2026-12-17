@@ -5,7 +5,7 @@ formats or results are taken for granted. The new version is designed from scrat
 "lessons and ideas to consider", not "things to reuse". Its derived data (CSVs, JSON) must **not** seed the new
 pipeline; at most it is an unverified rough cross-check, and section 5 shows it is for a different recording anyway.
 
-Source: `prototype/Padel-Video-Source.zip` (text-only snapshot, zip mtimes 2026-12-16 23:15). Extracted to
+Source: `prototype/Padel-Video-Source.zip` (text-only snapshot, zip mtimes 2026-12-16 23:15), removed from the tree on 2026-12-17; recover it with `git show b4faaf5:prototype/Padel-Video-Source.zip > Padel-Video-Source.zip`. Extracted to
 `meta/scratch/prototype/Padel-Video-Source/` (gitignored). No footage, caches or binaries are included.
 The README states that no Claude/OpenAI API was used; nothing in the code references Astra, codex or GPT.
 The prototype was **not** produced by Astra. It is hand-tuned classical CV and DSP.

@@ -7,7 +7,7 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - Session history: `meta/sessions/` (detailed session reports + condensed transcripts; latest: 2026-12-17, ball overlay: `2026-12-17-ball-overlay-blind-benchmark.md`).
 - Data model: `docs/SCHEMA.md`. Environment and setup: `meta/ENVIRONMENT.md` (venv, Node, Playwright, proxies, CPU speeds).
 - GPT 6.3 Astra (video model): read `meta/ASTRA.md` before any Astra call. Log every call in `meta/ASTRA_USAGE.md`.
-- `prototype/` is a throwaway reference only (`meta/PROTOTYPE_NOTES.md`). Never reuse its data or assume its decisions.
+- The earlier throwaway prototype is summarised in `meta/PROTOTYPE_NOTES.md` (the zip is only in git history). Never reuse its data or assume its decisions.
 
 ## Commands
 - App: `node src/server.js` (http://localhost:3000). Tests: `scripts/test.sh` (every suite: node, python incl. .venv, `model.py validate` on each match; exits non-zero on any failure). Run it before committing.

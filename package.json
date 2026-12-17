@@ -1,0 +1,13 @@
+{
+  "name": "padel-video-coach",
+  "private": true,
+  "description": "Fixed-camera padel match analysis: pipeline (Python) + web app (vanilla JS). No npm dependencies.",
+  "engines": { "node": ">=22" },
+  "scripts": {
+    "start": "node src/server.js",
+    "test": "scripts/test.sh",
+    "golden": "scripts/golden.sh check",
+    "ui-snapshots": "node scripts/ui-snapshots.mjs check",
+    "ball-bench": "node scripts/ball-bench.mjs data/court7_2026-12-16"
+  }
+}
