@@ -387,14 +387,12 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["sample", "sheets", "collect", "fit", "eval"])
     ap.add_argument("files", nargs="*", help="collect: labelling answers (JSON lines)")
     ap.add_argument("--set-name", default="post_endings", help="collect: set of keys not in the sample")
-    # default resolved while the parser is built (unlike match_cli.add_match_arg/match_arg): with two
-    # match configs this exits even when --match is given. Known, kept (deferred in
-    # meta/reviews/2026-12-17-tidy/PLAN.md).
-    ap.add_argument("--match", default=match_cli.default_match())
+    match_cli.add_match_arg(ap)
     ap.add_argument("--n", type=int, default=60)
     ap.add_argument("--seed", type=int, default=1217)
     ap.add_argument("--keys")
     a = ap.parse_args(argv)
+    a.match = match_cli.match_arg(a)
     {"sample": cmd_sample, "sheets": cmd_sheets, "collect": cmd_collect, "fit": cmd_fit, "eval": cmd_eval}[a.cmd](a)
 
 
