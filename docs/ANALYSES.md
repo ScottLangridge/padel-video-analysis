@@ -36,11 +36,13 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
   `pairRows`: the partners' joined samples per play window, cached per match and shared by
   `formations`, `partners`, `coordination`), `clips.js runClips` (runs of samples as clips),
   `teams.js`, `serve.js` (`servingBox`, `receivedPoints`), `stats.js` (Wilson intervals, the
-  significance tests and Benjamini–Hochberg; insights import it too). A plugin can declare
+  significance tests and Benjamini–Hochberg; insights import it too), `cache.js` (`matchCache`,
+  `forgetMatch`), `vocab.js` (`SHOT_TYPES`, `NAMED_SHOT_TYPES`, `OUT_OUTCOMES`,
+  `ERROR_END_REASONS`), `shots.js` (`prevShot`, `nextShot`, `typeConfidence`), `num.js` (`isNum`). A plugin can declare
   `needs: [ids]`: `run()` then calls `compute(match, opts, ctx)` with their memoised results as
   `ctx.deps`, and `ctx.depsOf(slice)` gives them on a line-up slice (the comparison uses both).
   Called directly (tests), a plugin gets no `ctx` and computes what it needs itself.
-  A per-match cache goes through `util.js matchCache()`: `index.invalidate(match)` clears every
+  A per-match cache goes through `common/cache.js matchCache()`: `index.invalidate(match)` clears every
   such cache for the match and its slices (`forgetMatch`). The line-ups and slices (`lineups.js`)
   are deliberately not cleared: a correction never changes `rally.teams` or the set of rallies.
 * **Rotating partners** (`rally.teams`, SCHEMA.md §5; the real match has P1+P4 vs P2+P3 in set 3).
@@ -148,7 +150,7 @@ row to `ROWS` in `comparison.js`:
 import { run } from "../analyses/index.js";
 import { hAttr } from "./kit/dom.js";
 import { playable } from "./kit/play.js";
-import { playerName } from "./kit/labels.js";
+import { playerLabel } from "./kit/labels.js";
 import { fmtStat } from "./kit/format.js";
 export default function lobsView() {
   let root;
@@ -157,7 +159,7 @@ export default function lobsView() {
     mount(el, ctx) {
       const r = run(ctx.match, "lobs");
       root = hAttr("div.pv-view", Object.entries(r.players ?? {}).map(([p, x]) =>
-        playable(hAttr("div", `${playerName(ctx.match, p)}: ${fmtStat(x.lobShare, "pct")}`), ctx, x.lobShare.clips, "Lobs")));
+        playable(hAttr("div", `${playerLabel(ctx.match, p)}: ${fmtStat(x.lobShare, "pct")}`), ctx, x.lobShare.clips, "Lobs")));
       el.append(root);
     },
     unmount() { root?.remove(); } };
@@ -171,7 +173,7 @@ the recomputed results first.
 
 Then add `lobsView()` to `views` in `web/js/views/registry.js`. `views/kit/` has the shared parts:
 `dom.js` (`hAttr`/`s`, DOM/SVG), `court.js` (`court()`: top-down court in metres, near end at the bottom),
-`controls.js` (`chips()` filters), `tooltip.js` (`tip()`), `play.js` (`playable()`/`play()`), `outcomes.js`
+`controls.js` (`chips()` filters, sections, tiles), `export.js` (`exportBar`, CSV export), `tooltip.js` (`tip()`), `play.js` (`playable()`/`play()`), `outcomes.js`
 (outcome markers), `format.js`, `labels.js`, `lifecycle.js` and `uncertainty.js`. Styles go in
 `web/css/views.css` (class prefix `pv-`, variables from the shell's `app.css` with fallbacks).
 `registry.js` loads that stylesheet itself.
@@ -327,7 +329,7 @@ player should watch, usually the points that make the case against them.
 
 ```js
 // web/js/insights/rules/smash.js  (then add `...smash` to rules/index.js, and its minN to settings.js)
-import { name, frac, pct, vsOthers, versus } from "../util.js";
+import { nameOrId, frac, pct, vsOthers, versus } from "../util.js";
 export default [{ id: "smash-finish", category: "Shots", needs: ["chains"],
   evaluate({ chains }, match, cfg) {
     // vsOthers: per player, a = their {k, n}, b = the other three pooled.
@@ -335,7 +337,7 @@ export default [{ id: "smash-finish", category: "Shots", needs: ["chains"],
     return vsOthers(stats).filter(({ a }) => a.n >= cfg.minN).map(({ pid, a, b, st }) => ({
       polarity: a.k / a.n > b.k / b.n ? "strength" : "weakness", players: [pid], ...versus(a, b),
       magnitude: Math.abs(a.k / a.n - b.k / b.n), confidence: 0.7, clips: st.clips,
-      headline: `${name(match, pid)} finished ${frac(a.k, a.n)} smashes with a winner, vs ${pct(b.k / b.n)} for the others.` }));
+      headline: `${nameOrId(match, pid)} finished ${frac(a.k, a.n)} smashes with a winner, vs ${pct(b.k / b.n)} for the others.` }));
   } }];
 ```
 

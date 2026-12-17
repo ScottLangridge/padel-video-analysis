@@ -119,7 +119,7 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
   match nothing) show as a toast, with the full list in the console.
 * **Rally results.** `winner_team: null` is a let only when `end_reason` is `"let"`; otherwise
   the ribbon, tooltip and rally card show it as "Result unknown". "Min shots" counts shots the
-  way the Rallies view does (`rally.rally_length`: no faulted or let serves).
+  way the Rallies view does (`rally.rally_length`: no faulted or let serves; `model.js rallyShotCount`).
 * **Confidence** (`confidence.js`, thresholds `CONFIDENCE` in config.js). A rally is *unsure*
   when its winner confidence (`prov.winner_team.confidence`, else `rally.confidence`) is below
   `CONFIDENCE.tentative` (0.5), or it has no winner and is not a let; a manual result is never
@@ -183,12 +183,12 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
 | `web/js/score.js` | pure: padel score tally (`rescore` after corrections, `goldenForSet`); port `pipeline/score.py` |
 | `web/js/corrections.js` | pure: result fields, apply / revert / restore in place, override-layer changes, `persist` |
 | `web/js/viewer/controls.js` | transport bar, icons |
-| `web/js/viewer/speed.js` | playback speeds, step faster / slower, slow motion (Viewer and Rally replay) |
+| `web/js/ui/speed.js` | playback speeds, step faster / slower, slow motion (Viewer and Rally replay) |
 | `web/js/viewer/keyboard.js` | global shortcuts |
 | `web/js/viewer/viewer.js` | Viewer tab: assembles the parts above plus the side panels |
 | `web/js/viewer/rallycard.js`, `banner.js` | the "On court" rally card (shot list, result editor, review link); the playlist banner on the picture |
 | `web/js/ui/*.js` | `dom` (the shell's h/svg, format helpers, `ensureStylesheet`), `emitter`, `store`, `rallyfilter`, `filters`, `scoreboard`, `players` (rename), `results` (correct a rally result), `names` (short names), `tooltip`, `toast` (with an optional action), `help`, `keys` (shared shortcut-handler pieces), `urlstate` (deep links, `videoUrl`), `viewhost`, `tabs`, `share` (clipboard, file download), `csv` (CSV tables) |
-| `web/js/views/kit/*.js` | the views' building blocks: `dom` (`hAttr`, `s`: attribute-setting, unlike ui/dom.js `h`), `format`, `labels`, `tooltip` (`.pv-tip`), `play`, `controls` (chips, sections, tiles, export bar), `court` (SVG court, markers, heat ramp), `outcomes`, `lifecycle`, `uncertainty` |
+| `web/js/views/kit/*.js` | the views' building blocks: `dom` (`hAttr`, `s`: attribute-setting, unlike ui/dom.js `h`), `format`, `labels`, `tooltip` (`.pv-tip`), `play`, `controls` (chips, sections, tiles), `export` (export bar), `court` (SVG court, markers, heat ramp), `outcomes`, `lifecycle`, `uncertainty` |
 | `web/js/ballpath.js` | pure: ball samples, runs (break at gaps and flight changes), confidence pieces (`CONFIDENT` = 0.5), net crossing, a shot's own flight |
 | `web/js/views/camera3d.js` | pure: orbit perspective camera, near-plane clipping, the orbit view of the calibrated video camera |
 | `web/js/views/replay.js`, `replayscene.js`, `videoinset.js` | Rally Replay view; scene data and the canvas renderer; the synced video inset |

@@ -8,8 +8,9 @@ node scripts/ball-bench.mjs data/court7_2026-12-16 work/court7_2026-12-16/ball.j
 node scripts/ball-bench.mjs data/court7_2026-12-16 --validation
 ```
 
-The benchmark calls the viewer's trail layer with a canvas stub and records the
-centre of its circular marker at a labelled proxy frame time. Both the solid
+The benchmark calls `ballMarker(match, t)` from `web/js/balltrail.js`, the rule the
+overlay's trail layer draws by, and records the centre of its circular marker at a
+labelled proxy frame time. Both the solid
 marker and the uncertain ring count. Coverage is the fraction with a marker,
 and accuracy counts missing markers as failures. The two tolerances are 12 and
 24 source pixels (8 and 16 px in the 720p proxy). The stricter tolerance is
