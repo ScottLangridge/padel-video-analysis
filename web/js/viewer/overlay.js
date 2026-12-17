@@ -15,6 +15,7 @@ import * as model from "../model.js";
 import { eventsBetween, sampleTrack, trackSamples, pxFromCourt } from "../model.js";
 import { COURT } from "../config.js";
 import { alpha } from "../ui/dom.js";
+import { CONFIDENT } from "../ballpath.js";
 import { shortName } from "../ui/names.js";
 
 const BALL = "#e4f25c";         // optic yellow: the ball and nothing else
@@ -80,23 +81,36 @@ export const LAYERS = [
       const pts = [...trackSamples(f.match, "ball", "ball", f.t - 1, f.t)]
         .filter((s) => Number.isFinite(s.u) && Number.isFinite(s.v));
       if (!pts.length) return;
-      g.lineCap = "round";
+      // Butt caps: round caps of translucent neighbours overlap and read as beads.
+      g.lineCap = "butt";
+      // Samples below conf 0.5 are the tracker's physics fill between detections (docs/BALL.md):
+      // drawn dashed and paler, and the ball as a ring, so the picture never claims a sighting.
+      const seen = (s) => !Number.isFinite(s.conf) || s.conf >= CONFIDENT;
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i];
         if (b.t - a.t > 0.25) continue;                 // don't bridge detection gaps
+        if (Number.isFinite(a.flight) && Number.isFinite(b.flight) && a.flight !== b.flight) continue;   // a hit
         const age = f.t - b.t;
-        g.strokeStyle = alpha(BALL, Math.max(0, 0.85 * (1 - age)));
-        g.lineWidth = (2 + 4 * (1 - age)) / f.scale;
+        const sure = seen(a) && seen(b);
+        g.setLineDash(sure ? [] : [5 / f.scale, 4 / f.scale]);
+        g.strokeStyle = alpha(BALL, Math.max(0, (sure ? 0.85 : 0.5) * (1 - age)));
+        g.lineWidth = (sure ? 2 + 4 * (1 - age) : 1.5 + 2 * (1 - age)) / f.scale;
         g.beginPath(); g.moveTo(a.u, a.v); g.lineTo(b.u, b.v); g.stroke();
       }
+      g.setLineDash([]);
       const last = pts[pts.length - 1];
       if (f.t - last.t < 0.15) {
         const cur = sampleTrack(f.match, "ball", "ball", f.t) ?? last;
         const u = Number.isFinite(cur.u) ? cur.u : last.u, v = Number.isFinite(cur.v) ? cur.v : last.v;
-        g.fillStyle = BALL;
-        g.shadowColor = BALL; g.shadowBlur = 12 / f.scale;
-        g.beginPath(); g.arc(u, v, 6 / f.scale, 0, Math.PI * 2); g.fill();
-        g.shadowBlur = 0;
+        if (seen(cur)) {
+          g.fillStyle = BALL;
+          g.shadowColor = BALL; g.shadowBlur = 12 / f.scale;
+          g.beginPath(); g.arc(u, v, 6 / f.scale, 0, Math.PI * 2); g.fill();
+          g.shadowBlur = 0;
+        } else {
+          g.strokeStyle = alpha(BALL, 0.85); g.lineWidth = 2 / f.scale;
+          g.beginPath(); g.arc(u, v, 6 / f.scale, 0, Math.PI * 2); g.stroke();
+        }
       }
     },
   },
