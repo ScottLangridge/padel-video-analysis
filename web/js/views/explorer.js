@@ -5,7 +5,7 @@
 // are drawn as a straight dashed line from the contact to the bounce.
 
 import { h, clear, chips, section, empty, tile, play, playerName, playerColour, fmtTime, fmtNum, legend } from "./common.js";
-import { shotRecords, filterRecords, summarise, mirrored, PHASES, OUTCOMES, ZONES } from "./shotdata.js";
+import { shotRecords, filterRecords, summarise, mirrored, PHASES, OUTCOMES, ZONES, NO_ZONE } from "./shotdata.js";
 import { COURT, OUTCOME_LABELS } from "../config.js";
 import { isConfident } from "../ballpath.js";
 import { alpha } from "../ui/dom.js";
@@ -40,7 +40,8 @@ export default function explorerView() {
     const pids = [...new Set(recs.map((r) => r.player).filter(Boolean))].sort();
     const types = [...new Set(recs.map((r) => r.type))].sort((a, b) => (a === "unknown") - (b === "unknown") || a.localeCompare(b));
     const all = (ids) => new Set(ids);
-    f.players ??= all(pids); f.types ??= all(types); f.zones ??= all(ZONES.map((z) => z.id));
+    f.players ??= all(pids); f.types ??= all(types); const zoneOpts = [...ZONES.map((z) => ({ id: z.id, label: z.label })), ...(recs.some((r) => r.zone === NO_ZONE) ? [{ id: NO_ZONE, label: "No position" }] : [])];
+    f.zones ??= all(zoneOpts.map((z) => z.id));
     f.groups ??= all(OUTCOMES.map((o) => o.id)); f.phases ??= all(PHASES.map((p) => p.id));
 
     const base = h("canvas.pv-explorer-base"), over = h("canvas.pv-explorer-over");
@@ -59,7 +60,7 @@ export default function explorerView() {
       h("div.pv-toolbar",
         chips("Hitter", pids.map((p) => ({ id: p, label: playerName(match, p), colour: playerColour(match, p) })), f.players, (v) => { f.players = v; rerender(); }, { multi: true }),
         chips("Phase", PHASES, f.phases, (v) => { f.phases = v; rerender(); }, { multi: true }),
-        chips("Contact", ZONES.map((z) => ({ id: z.id, label: z.label })), f.zones, (v) => { f.zones = v; rerender(); }, { multi: true })),
+        chips("Contact", zoneOpts, f.zones, (v) => { f.zones = v; rerender(); }, { multi: true })),
       h("div.pv-toolbar",
         chips("Type", types.map((t) => ({ id: t, label: t })), f.types, (v) => { f.types = v; rerender(); }, { multi: true })),
       h("div.pv-toolbar",
@@ -189,7 +190,7 @@ export default function explorerView() {
       clear(tiles).append(
         tile("Shots", String(S.n), `${S.tracked} with a ball flight`),
         tile("In", fmtNum(S.inShare, "pct"), S.nKnown ? `in or winner, of ${S.nKnown} with a known outcome` : "no known outcome"),
-        tile("Avg depth", S.avgDepth != null ? `${S.avgDepth.toFixed(1)} m` : "n/a", S.nDepth ? `bounce from the net, ${S.nDepth} bounces in the opponents' half` : "no bounce in the opponents' half"),
+        tile("Avg depth", S.avgDepth != null ? `${S.avgDepth.toFixed(1)} m` : "n/a", S.nDepth ? `first bounce from the net, ${S.nDepth} in the opponents' half (not out)` : "no bounce in the opponents' half"),
         tile("Over the net", S.avgNetClear != null ? `${S.avgNetClear >= 0 ? "+" : ""}${S.avgNetClear.toFixed(2)} m` : "n/a",
           S.nNetZ ? `clearance over the tape (height ${S.avgNetZ.toFixed(2)} m), ${S.nNetZ} flights, ${S.nNetConfident} seen at the net` : "needs the ball height"));
       playAll.disabled = !shown.length;
@@ -207,7 +208,7 @@ export default function explorerView() {
         h("div.pv-card-title", h("i.pv-dot", { style: { background: playerColour(match, r.player) } }), ` ${playerName(match, r.player)}: ${r.type}`),
         row("Rally", `${r.rally.index ?? r.rally.id}, shot ${r.shot.index} at ${fmtTime(r.t)}`),
         row("Phase", PHASES.find((p) => p.id === r.phase)?.label ?? r.phase),
-        row("Contact", ZONES.find((z) => z.id === r.zone)?.label ?? "n/a"),
+        row("Contact", ZONES.find((z) => z.id === r.zone)?.label ?? "no position"),
         row("Outcome", OUTCOME_LABELS[r.outcome] ?? r.outcome),
         row("Bounce", r.bounce ? (r.bounce.in === true ? "in" : r.bounce.in === false ? "out" : "in/out unknown") + (r.depth != null ? `, ${r.depth.toFixed(1)} m from the net` : "") : "none recorded"),
         row("Over the net", r.netZ != null ? `${r.netZ.toFixed(2)} m high (${r.netClear >= 0 ? "+" : ""}${r.netClear.toFixed(2)} m over the tape)${r.netConfident ? "" : ", inferred"}` : "n/a"),
@@ -226,7 +227,7 @@ export default function explorerView() {
         const tr = h("tr.pv-play", { tabIndex: 0, title: "Play this shot" },
           h("td", String(r.rally.index ?? r.rally.id)), h("td", fmtTime(r.t)),
           h("td", h("span.pv-ptag", h("i.pv-dot", { style: { background: playerColour(match, r.player) } }), playerName(match, r.player))),
-          h("td", r.type), h("td", r.phase), h("td", ZONES.find((z) => z.id === r.zone)?.label ?? "n/a"),
+          h("td", r.type), h("td", r.phase), h("td", ZONES.find((z) => z.id === r.zone)?.label ?? "no position"),
           h("td", OUTCOME_LABELS[r.outcome] ?? r.outcome),
           h("td.pv-num", r.depth != null ? `${r.depth.toFixed(1)} m` : "n/a"),
           h("td.pv-num", r.netClear != null ? `${r.netClear.toFixed(2)} m` : "n/a"));

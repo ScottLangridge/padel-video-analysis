@@ -107,8 +107,24 @@ export default function replayView() {
       dirty = true;
     }
 
+    // The rally in play at t; between rallies keep the one shown while t is in its padded
+    // window (a seek to the next rally's pre-roll can lie in the previous one's post-roll, so
+    // rallyNow's first match would flip back); else the nearest.
     function resolveRally(t) {
-      return ctx.player?.rallyNow?.() ?? rallies.find((r) => t >= r.start_t && t <= r.end_t) ?? null;
+      const inPlay = rallies.find((r) => t >= r.start_t && t <= r.end_t);
+      if (inPlay) return inPlay;
+      const cur = scene?.rally;
+      if (cur && t >= cur.start_t - 2.5 && t <= cur.end_t + 2.5) return cur;
+      return ctx.player?.rallyNow?.() ?? null;
+    }
+    // Previous / next rally: step through the match's rallies (the Viewer's N / P step through
+    // playlist clips, which merge rallies with short gaps) and seek the video to its pre-roll.
+    function step(dir) {
+      const i = rallies.indexOf(scene?.rally);
+      const r = rallies[Math.max(0, Math.min(rallies.length - 1, (i < 0 ? 0 : i + dir)))];
+      if (!r) return;
+      ctx.player?.seekRally?.(r.id);
+      setRally(r);
     }
 
     function setPreset(id) {
@@ -182,7 +198,7 @@ export default function replayView() {
       else {
         const conf = isConfident(b);
         ballChip.classList.add(conf ? "seen" : "fill");
-        ballChip.textContent = `${conf ? "Ball tracked" : "Ball inferred (physics)"}${b.z != null ? ` · ${b.z.toFixed(1)} m high` : ""}`;
+        ballChip.textContent = `${b.conf == null ? "Ball (confidence unknown)" : conf ? "Ball tracked" : "Ball inferred (physics)"}${b.z != null ? ` · ${b.z.toFixed(1)} m high` : ""}`;
       }
       const playing = !ctx.player?.paused;
       playBtn.textContent = playing ? "❚❚" : "▶";
@@ -270,8 +286,8 @@ export default function replayView() {
     canvas.addEventListener("dblclick", () => setPreset(opts.preset));
 
     rallySel.addEventListener("change", () => { ctx.player?.seekRally?.(rallySel.value); setRally(match.index.rallies.get(rallySel.value)); });
-    prevBtn.addEventListener("click", () => ctx.player?.prevRally?.());
-    nextBtn.addEventListener("click", () => ctx.player?.nextRally?.());
+    prevBtn.addEventListener("click", () => step(-1));
+    nextBtn.addEventListener("click", () => step(1));
     playBtn.addEventListener("click", () => ctx.player?.toggle?.());
 
     const onKey = (e) => {
@@ -286,7 +302,7 @@ export default function replayView() {
       };
       const actions = {
         " ": () => p?.toggle?.(), k: () => p?.toggle?.(),
-        n: () => p?.nextRally?.(), p: () => p?.prevRally?.(),
+        n: () => step(1), p: () => step(-1),
         ArrowLeft: () => seek(t - 2), ArrowRight: () => seek(t + 2),
         ",": () => { p?.pause?.(); seek(t - 0.04); }, ".": () => { p?.pause?.(); seek(t + 0.04); },
         ArrowUp: () => speed(1), ArrowDown: () => speed(-1),

@@ -15,7 +15,7 @@ import * as model from "../model.js";
 import { eventsBetween, sampleTrack, trackSamples, pxFromCourt } from "../model.js";
 import { COURT } from "../config.js";
 import { alpha } from "../ui/dom.js";
-import { CONFIDENT } from "../ballpath.js";
+import { isConfident } from "../ballpath.js";
 import { shortName } from "../ui/names.js";
 
 const BALL = "#e4f25c";         // optic yellow: the ball and nothing else
@@ -85,7 +85,7 @@ export const LAYERS = [
       g.lineCap = "butt";
       // Samples below conf 0.5 are the tracker's physics fill between detections (docs/BALL.md):
       // drawn dashed and paler, and the ball as a ring, so the picture never claims a sighting.
-      const seen = (s) => !Number.isFinite(s.conf) || s.conf >= CONFIDENT;
+      const seen = (s) => isConfident({ conf: Number.isFinite(s.conf) ? s.conf : null });
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i];
         if (b.t - a.t > 0.25) continue;                 // don't bridge detection gaps

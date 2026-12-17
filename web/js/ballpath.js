@@ -28,7 +28,9 @@ export function ballSamples(match, t0, t1) {
   return out;
 }
 
-export const isConfident = (s) => s?.conf != null && s.conf >= CONFIDENT;
+/** Seen by the tracker? A sample without a conf (a detector-only track, no physics fill) counts
+ *  as seen; views that can, say "confidence unknown" for it. */
+export const isConfident = (s) => s != null && (s.conf == null || s.conf >= CONFIDENT);
 
 /**
  * Split samples into continuous runs: a new run starts after a time gap (missing samples) or
@@ -106,10 +108,20 @@ export function shotFlight(match, tHit, tEnd, samples = null) {
   const win = samples ? samples.filter((s) => s.t >= tHit - 0.5 && s.t <= end + 0.5) : ballSamples(match, tHit - 0.5, end + 0.5);
   if (!win.length) return [];
   if (win.every((s) => s.flight == null)) return win.filter((s) => s.t >= tHit && s.t <= end);
-  // The flight that owns most of the first 0.3 s after the hit.
-  const counts = new Map();
-  for (const s of win) if (s.t >= tHit && s.t <= tHit + 0.3 && s.flight != null) counts.set(s.flight, (counts.get(s.flight) ?? 0) + 1);
-  if (!counts.size) return win.filter((s) => s.t >= tHit && s.t <= end);
-  const flight = [...counts.entries()].sort((a, b) => b[1] - a[1])[0][0];
+  // The tracker refines hit times by up to ±0.5 s, so take the flight that starts nearest the
+  // stored hit, among flights that go on at least 0.2 s past it (not the incoming ball).
+  const span = new Map();
+  for (const s of win) {
+    if (s.flight == null) continue;
+    const f = span.get(s.flight);
+    if (!f) span.set(s.flight, { first: s.t, last: s.t }); else f.last = s.t;
+  }
+  let flight = null, best = Infinity;
+  for (const [id, f] of span) {
+    if (f.last < tHit + 0.2) continue;
+    const d = Math.abs(f.first - tHit);
+    if (d < best) { best = d; flight = id; }
+  }
+  if (flight == null || best > 0.6) return win.filter((s) => s.t >= tHit && s.t <= end);
   return win.filter((s) => s.flight === flight);
 }

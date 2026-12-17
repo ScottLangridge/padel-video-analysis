@@ -6,6 +6,9 @@ import { sideIn, toNear, shotClip } from "../analyses/util.js";
 import { outcomeGroup, OUTCOMES } from "./common.js";
 import { shotFlight, netCrossing, isConfident, ballSamples } from "../ballpath.js";
 
+/** Zone id of a shot without a contact position. */
+export const NO_ZONE = "none";
+
 export const PHASES = [
   { id: "serve", label: "Serve" }, { id: "return", label: "Return" }, { id: "rally", label: "Rally" },
 ];
@@ -17,10 +20,10 @@ const cache = new WeakMap();
 
 /** Rally phase of a shot: the serves, the first shot after the deciding serve, then the rest. */
 export function phaseOf(shot, rally) {
-  if (shot.type === "serve") return "serve";
-  const list = rally?.shots ?? [];
-  const before = list.filter((s) => s.index < shot.index);
-  const prev = before[before.length - 1];
+  if (shot?.type === "serve") return "serve";
+  const list = (rally?.shots ?? []).filter(Boolean);
+  const i = list.indexOf(shot);
+  const prev = i > 0 ? list[i - 1] : list.filter((s) => fin(s.index) && fin(shot?.index) && s.index < shot.index).pop();
   return prev?.type === "serve" ? "return" : "rally";
 }
 
@@ -29,7 +32,7 @@ export function phaseOf(shot, rally) {
  * { id, shot, rally, player, team, type, outcome, group, phase, zone (of contact), side, t,
  *   path: [{t, x, y, z, conf}] the flight (mirrored with the hitter at the near end when
  *   `norm` points are asked for, see pathOf), iBounce, bounce: {court, in, t} | null,
- *   depth (m from the net, bounce in the opponents' half), netZ / netClear / netConfident
+ *   depth (m from the net, a bounce not called out in the opponents' half), netZ / netClear / netConfident
  *   (height where the flight crossed the net, its clearance over the tape, seen or not), tracked (has a ball flight), clip: {t0, t1, rally_id} }
  */
 export function shotRecords(match) {
@@ -50,7 +53,7 @@ export function shotRecords(match) {
       let iBounce = -1;
       if (bounce && fin(bounce.t)) iBounce = path.findIndex((p) => p.t >= bounce.t);
       const nc = netCrossing(iBounce > 0 ? path.slice(0, iBounce + 1) : path);
-      const opp = side && bounce ? (side === "near" ? bounce.court[1] > 0 : bounce.court[1] < 0) : false;
+      const opp = side && bounce && bounce.in !== false ? (side === "near" ? bounce.court[1] > 0 : bounce.court[1] < 0) : false;
       // The clip: from 1 s before the hit to 1 s after the bounce (else the first contact, else
       // the next hit).
       const firstContact = (s.events ?? []).find((e) => e !== s.hit && fin(e.t) && e.t > s.t && ["bounce", "wall", "net", "out"].includes(e.type) && !e.pre_serve);
@@ -58,7 +61,7 @@ export function shotRecords(match) {
       out.push({
         id: s.id, shot: s, rally: r, player: s.player ?? null, team: s.team ?? null,
         type: s.type ?? "unknown", outcome: s.outcome ?? "unknown", group: outcomeGroup(s.outcome ?? "unknown"),
-        phase: phaseOf(s, r), zone: okPt(s.contact_court) ? zoneOf(s.contact_court) : null, side, t: s.t,
+        phase: phaseOf(s, r), zone: okPt(s.contact_court) ? zoneOf(s.contact_court) : NO_ZONE, side, t: s.t,
         contact: okPt(s.contact_court) ? s.contact_court : null,
         path, iBounce, bounce, tracked: path.length > 1,
         depth: opp ? Math.abs(bounce.court[1]) : null,
@@ -81,12 +84,12 @@ export function mirrored(rec, pt) {
 
 /**
  * Filter records. f: { players, types, zones, groups, phases } — each a Set of allowed ids, or
- * null for "any". A record with no zone passes only when the zone filter is null.
+ * null for "any". A shot without a contact position has zone NO_ZONE.
  */
 export function filterRecords(recs, f = {}) {
   const ok = (set, v) => !set || set.has(v);
   return recs.filter((r) => ok(f.players, r.player) && ok(f.types, r.type) && ok(f.groups, r.group)
-    && ok(f.phases, r.phase) && (!f.zones || (r.zone != null && f.zones.has(r.zone))));
+    && ok(f.phases, r.phase) && ok(f.zones, r.zone));
 }
 
 /** Height of the net tape at court x (0.88 m at the centre, 0.92 m at the posts). */

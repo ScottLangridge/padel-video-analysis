@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { buildModel } from "../../web/js/model.js";
-import { ballSamples, ballRuns, confidencePieces, netCrossing, shotFlight, CONFIDENT } from "../../web/js/ballpath.js";
+import { ballSamples, ballRuns, confidencePieces, netCrossing, shotFlight, isConfident, CONFIDENT } from "../../web/js/ballpath.js";
 import { makeCamera, viewFromCalibration } from "../../web/js/views/camera3d.js";
 import { rallyScene, drawScene, sceneBall, shotAt } from "../../web/js/views/replayscene.js";
 import { PRESETS, presetView } from "../../web/js/views/replay.js";
@@ -100,6 +100,13 @@ function exercise(match, label) {
   check(nc && Math.abs(nc.t - 0.06) < 1e-9 && nc.conf === 0.3, "net crossing interpolated, lower conf");
   check(netCrossing([s(0, 1, 1), s(0.04, 2, 1)]) === null, "no crossing -> null");
   check(CONFIDENT === 0.5, "BALL.md threshold");
+  // shotFlight: the flight that starts nearest the hit and goes on past it, not the incoming one.
+  const fl = [];
+  for (let i = 0; i < 30; i++) fl.push({ t: 10 + i * 0.04, x: 0, y: -3 + i * 0.2, z: 1, conf: 1, flight: i < 12 ? 0 : 1 });
+  const fakeMatch = { tracks: null };
+  const got = shotFlight(fakeMatch, 10.3, 11.5, fl);
+  check(got.length && got.every((p) => p.flight === 1), "shotFlight skips the incoming flight when the boundary is after the stored hit");
+  check(isConfident({ conf: null }) && !isConfident({ conf: 0.3 }) && !isConfident(null), "isConfident: missing conf = detector track");
   check(Math.abs(netTape(0) - 0.88) < 1e-9 && Math.abs(netTape(5) - 0.92) < 1e-9, "net tape height");
   check(heightColour(0) !== heightColour(4) && heightColour(NaN) === "#8a8f8e" && /^#[0-9a-f]{6}$/.test(heightColour(2.2)), "height colours");
 }
@@ -180,6 +187,10 @@ if (realRaw) {
     check(recs.filter((r) => r.tracked).length > recs.length * 0.8, "real: most shots have a flight");
     // A flight starts at its hit: the first sample is within 0.5 s of the stored hit time.
     check(recs.filter((r) => r.tracked).every((r) => Math.abs(r.path[0].t - r.t) <= 0.55), "real: flights start at their hit");
+    const incoming = recs.filter((r) => r.tracked && r.path[r.path.length - 1].t < r.t + 0.2);
+    check(incoming.length === 0, `real: no shot gets the incoming flight (${incoming.length}: ${incoming.slice(0, 3).map((r) => r.id)})`);
+    check(recs.every((r) => r.zone != null), "real: every record has a zone (or NO_ZONE)");
+    check(recs.filter((r) => r.depth != null).every((r) => r.bounce.in !== false), "real: depth only for bounces not called out");
     const S = summarise(recs);
     check(S.nNetZ > 500 && S.avgNetZ > 0.9 && S.avgNetZ < 4, `real: plausible average net height (${S.avgNetZ?.toFixed(2)} m over ${S.nNetZ})`);
     const r0 = real.rallies.find((r) => rallyScene(real, r).hasBall);
