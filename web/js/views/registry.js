@@ -3,6 +3,19 @@
 // ctx = { match, player (the Player facade: seek, play, currentTime, on, playlist, ...), config, state, analyses }
 // Each view module exports a factory so a view keeps its own filter state between mounts.
 // Styles: web/css/views.css, loaded below (the shell links only app.css).
+//
+// What each view listens to while mounted. The sets are not uniform; they are kept as built, so
+// change one only deliberately. "players"/"results" are state signals
+// (a rename, a corrected rally); the others are Player events.
+//   insights, playercard   re-render on players + results (kit/lifecycle.js rerenderOn)
+//   highlights             re-render on players + results; rally (marks the reel on screen)
+//   review                 players (head + item), results (item), muted
+//   explorer               players (redraw everything)
+//   replay                 frame, source, play, pause; state rate (speed chips), players (redraw)
+//   rallies                rally (highlights the row on screen)
+//   momentum               frame (playhead, at most every 250 ms)
+//   serves                 source (draws the frame gallery once the video is known)
+//   stats, heatmaps, pipeline   nothing: a remount picks up renames and corrections
 import { ensureStylesheet } from "../ui/dom.js";
 import insightsView from "./insights.js";
 import reviewView from "./review.js";
