@@ -417,3 +417,4 @@
   - as a fifth feature in fuse's phantom model it moves the LOO AUC from 0.827 to 0.829, so there
     is no fuse hook.
   Fuse was re-run on the v3 ball.json; scripts/test.sh passes (24 suites).
+- 09:28 User correction: warm-up → set 1 → ends swap → set 2 → match end (same team won both) → unscored practice with swapped partners. 'Set 3' is practice. Match-phases work started (schema phases, practice not points, Include-practice toggle).
