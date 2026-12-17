@@ -161,13 +161,7 @@
   "rallies_merged_across_chunks": 18,
   "fragments_dropped": 2,
   "ids": {
-   "dropped": [
-    "r040",
-    "r066",
-    "r067",
-    "r150",
-    "r192"
-   ],
+   "dropped": [],
    "new": [],
    "retired": [
     "r040",

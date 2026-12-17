@@ -1,6 +1,6 @@
 {
  "match": "court7_2026-12-16",
- "source": "astra overview, 2 calls (0-2680 s, 2680-5354.04 s), fps 0.08, res 240, frames",
+ "source": "astra overview, 2 calls (0-2680 s, 2680-5354.04 s), fps 0.08, res 240, frames only",
  "time_basis": "source seconds; overview times are +-12.5 s (one frame step)",
  "players": [
   {
