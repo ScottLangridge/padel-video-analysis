@@ -26,6 +26,7 @@ from ball_camera import Camera
 from ball_detect import detect_all, load_window_cands
 from ball_params import P
 from ball_seeds import contact_candidates, seed_points, seed_segments
+from player_tracks import PlayerTracks
 
 # hit height prior by Astra shot type: (mean z, sigma z) in metres
 HIT_Z = {"serve": (0.9, 0.35), "smash": (2.4, 0.6), "bandeja": (2.2, 0.6), "lob": (0.9, 0.5),
@@ -36,37 +37,6 @@ SEED_MARGIN_S = 0.02       # a free hit time stays this far outside the neighbou
 TERMINAL_END_PAD_S = 0.8   # a last flight may run this long past Astra's rally end
 TERMINAL_NEXT_GAP_S = 0.4  # ... and must end this long before a next (serve) hit
 CHAINED_START_SIGMA = (0.35, 0.35, 0.35)   # m: start prior when a flight starts at the previous flight's good end
-
-
-class Players:
-    """players.json (players stage, 5 Hz): court position and source-px bbox per player, interpolated."""
-
-    def __init__(self, path: str):
-        with open(path) as fh:
-            d = json.load(fh)
-        self.rate, self.t0, self.n = d["rate_hz"], d["t0"], d["n"]
-        self.p = {}
-        for pid, v in d["players"].items():
-            self.p[pid] = {k: np.array([np.nan if a is None else a for a in v[k]], float)
-                           for k in ("x", "y", "bx", "by", "bw", "bh")}
-
-    def at(self, pid: str, t: float, max_gap=1.0):
-        """{x, y, box (x1, y1, x2, y2)} at time t (linear interpolation between valid samples within
-        max_gap s), or None."""
-        P_ = self.p.get(pid)
-        if P_ is None:
-            return None
-        i = (t - self.t0) * self.rate
-        lo, hi = int(np.floor(i - max_gap * self.rate)), int(np.ceil(i + max_gap * self.rate))
-        lo, hi = max(lo, 0), min(hi, self.n - 1)
-        ks = np.arange(lo, hi + 1)
-        ok = np.isfinite(P_["x"][ks])
-        if not ok.any():
-            return None
-        ks = ks[ok]
-        out = {k: float(np.interp(i, ks, P_[k][ks])) for k in ("x", "y", "bx", "by", "bw", "bh")}
-        out["box"] = (out["bx"], out["by"], out["bx"] + out["bw"], out["by"] + out["bh"])
-        return out
 
 
 def flight_hypotheses(terminal: bool, opp: str) -> list:
@@ -80,10 +50,10 @@ def flight_hypotheses(terminal: bool, opp: str) -> list:
     return hyps
 
 
-def hit_prior(players: Players, hit: dict, t: float, side_hint: str | None):
+def hit_prior(players: PlayerTracks, hit: dict, t: float, side_hint: str | None):
     """(mean xyz, sigma xyz, side) for the ball at a racket contact."""
     zm, zs = HIT_Z.get(hit.get("shot_type"), HIT_Z_DEFAULT)
-    p = players.at(hit.get("player"), t)
+    p = players.interpolated_box(hit.get("player"), t)
     if p is not None:
         side = bf.side_of(p["y"])
         return np.array([p["x"], p["y"], zm]), [0.9, 0.9, zs], side
@@ -176,7 +146,7 @@ def restart_bounds(specs: list, k: int, T0: float, dtm: float):
     return float(np.clip(T0, *b0)), b0
 
 
-def track_rally(rally: dict, cam: Camera, players: Players, match: str, pad=1.0, log=True,
+def track_rally(rally: dict, cam: Camera, players: PlayerTracks, match: str, pad=1.0, log=True,
                 cache: BallCache | None = None) -> dict | None:
     """Fit every flight of one Astra rally. Returns the rally record (see docs/BALL.md)."""
     t_start = time.time()
@@ -285,7 +255,7 @@ def _flight_record(fitter, best, allr, chain, hit, side, terminal, players, i, e
     is_serve = hit.get("shot_type") == "serve"
     sx = None
     if is_serve:
-        p = players.at(hit.get("player"), hit["t"])
+        p = players.interpolated_box(hit.get("player"), hit["t"])
         sx = p["x"] if p else float(chain.p0[0])
     contacts, outcome, first_in = flight_outcome(chain, side, is_serve, sx, terminal)
     inl, res, _, nfr = fitter.associate_fn(chain.pos, chain.T[0], chain.T[-1], strict=True)
@@ -419,7 +389,8 @@ def _track_job(args):
     cv2.setNumThreads(1)
     if "cam" not in _W:
         _W["cam"] = Camera(load_calibration(match))
-        _W["players"] = Players(players_path(match))
+        with open(players_path(match)) as fh:
+            _W["players"] = PlayerTracks(json.load(fh))
     out = BallCache(match).rally(rally["id"])
     try:
         rec = track_rally(rally, _W["cam"], _W["players"], match)

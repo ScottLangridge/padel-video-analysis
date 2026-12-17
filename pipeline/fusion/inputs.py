@@ -2,7 +2,6 @@
 from __future__ import annotations
 
 import bisect
-import math
 import os
 from collections.abc import Callable
 from dataclasses import dataclass
@@ -10,8 +9,9 @@ from pathlib import Path
 
 import config as C
 import model
+from player_tracks import PlayerTracks
 
-from .common import BALL_MIN_CONF, FLIGHT_KEY_DIGITS, HIT_TRACK_TOL, median, read_json
+from .common import BALL_MIN_CONF, FLIGHT_KEY_DIGITS, HIT_TRACK_TOL, read_json
 
 # Video facts come from data/<m>/match_config.json (`run.py new` writes them from ffprobe);
 # these are only the shape and the proxy defaults.
@@ -25,61 +25,32 @@ INPUT_ARTEFACTS = ("annotations", "overview", "calibration", "players", "ball", 
                    "adjudication", "rallies_local", "shots")
 
 
-class Tracks:
-    """Player tracks from work/<m>/players.json (padel-players/1), sampled by time."""
+class Tracks(PlayerTracks):
+    """Player tracks from work/<m>/players.json (padel-players/1), sampled by time. A missing
+    players.json gives ok False and samplers that find nothing."""
 
     def __init__(self, doc):
         self.doc = doc
         self.ok = bool(doc)
         if not self.ok:
             return
-        self.rate, self.t0, self.n = doc["rate_hz"], doc.get("t0", 0.0), doc["n"]
-        self.p = doc["players"]
-        # The last sample where any player has a value: coverage may be partial while the
-        # players stage is still running.
-        last = -1
-        for pl in self.p.values():
-            for i in range(self.n - 1, -1, -1):
-                if pl["x"][i] is not None:
-                    last = max(last, i)
-                    break
-        self.t_end = self.t0 + last / self.rate if last >= 0 else None
+        super().__init__(doc)
+        self.t_end = self.last_tracked_t()
 
     def at(self, pid, t, tol=HIT_TRACK_TOL):
         """(x, y, i) of player pid at time t (nearest sample within tol), or None."""
-        if not self.ok or pid not in self.p:
-            return None
-        i0 = int(round((t - self.t0) * self.rate))
-        k = int(math.ceil(tol * self.rate))
-        best = None
-        for i in range(max(0, i0 - k), min(self.n, i0 + k + 1)):
-            if self.p[pid]["x"][i] is not None and abs(self.t0 + i / self.rate - t) <= tol + 1e-9:
-                if best is None or abs(i - i0) < abs(best - i0):
-                    best = i
-        return None if best is None else (self.p[pid]["x"][best], self.p[pid]["y"][best], best)
+        return self.nearest(pid, t, tol) if self.ok else None
 
     def median_xy(self, pid, t0, t1):
         """Median (x, y) of player pid over [t0, t1], or None if no sample."""
-        if not self.ok or pid not in self.p:
-            return None
-        a, b = max(0, int(math.floor((t0 - self.t0) * self.rate))), min(self.n, int((t1 - self.t0) * self.rate) + 1)
-        pl = self.p[pid]
-        xs = [pl["x"][i] for i in range(a, b) if pl["x"][i] is not None]
-        ys = [pl["y"][i] for i in range(a, b) if pl["y"][i] is not None]
-        return (median(xs), median(ys)) if xs and ys else None
+        return super().median_xy(pid, t0, t1) if self.ok else None
 
     def ys(self, pid, t0, t1):
-        if not self.ok or pid not in self.p:
-            return []
-        a, b = max(0, int((t0 - self.t0) * self.rate)), min(self.n, int((t1 - self.t0) * self.rate) + 1)
-        return [y for y in self.p[pid]["y"][a:b] if y is not None]
+        return super().ys(pid, t0, t1) if self.ok else []
 
     def lineup_at(self, t):
         """The partner pairs the player tracker found at time t (players.json `lineups`), or None."""
-        for x in ((self.doc or {}).get("lineups") or []) if self.ok else []:
-            if x["t0"] <= t < x["t1"]:
-                return x["teams"]
-        return None
+        return super().lineup_at(t) if self.ok else None
 
 
 class Ball:

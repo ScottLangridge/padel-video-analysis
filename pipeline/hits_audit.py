@@ -27,7 +27,6 @@ import argparse
 import json
 import math
 import random
-import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -35,7 +34,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as C  # noqa: E402
 import jsonio  # noqa: E402
+import media  # noqa: E402
 import model  # noqa: E402
+from player_tracks import PlayerTracks  # noqa: E402
 
 OFFS = [round(-0.8 + 0.1 * i, 2) for i in range(17)]
 
@@ -113,18 +114,6 @@ def ball_px(b, t):
     return s["u"], s["v"]
 
 
-def player_box(p, pid, t):
-    pl = p["players"].get(pid)
-    if not pl:
-        return None
-    i0 = int(round((t - p.get("t0", 0.0)) * p["rate_hz"]))
-    for d in (0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5):
-        i = i0 + d
-        if 0 <= i < p["n"] and pl["bx"][i] is not None:
-            return pl["bx"][i], pl["by"][i], pl["bw"][i], pl["bh"][i]
-    return None
-
-
 def crop_rect(box, W, H):
     bx, by, bw, bh = box
     cx, cy = bx + bw / 2, by + bh / 2
@@ -137,20 +126,16 @@ def crop_rect(box, W, H):
 def decode(video, t0, dur, W, H, idx):
     """Frames (BGR) at the frame indices idx (relative to t0) of the source video."""
     import numpy as np
-    proc = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t0:.3f}", "-i", video, "-t", f"{dur:.3f}",
-                             "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE)
-    want, got, k, n = set(idx), {}, 0, W * H * 3
-    while True:
-        buf = proc.stdout.read(n)
-        if len(buf) < n:
-            break
-        if k in want:
-            got[k] = np.frombuffer(buf, np.uint8).reshape(H, W, 3).copy()
-        k += 1
-        if k > max(want):
-            break
-    proc.kill()
-    proc.wait()
+    want, got = set(idx), {}
+    frames = media.pipe_frames(media.window_argv(video, t0, dur, nostdin=True), W * H * 3, kill=True)
+    try:
+        for k, buf in enumerate(frames):
+            if k in want:
+                got[k] = np.frombuffer(buf, np.uint8).reshape(H, W, 3).copy()
+            if k + 1 > max(want):
+                break
+    finally:
+        frames.close()
     last = max(got) if got else None
     return {i: got.get(i, got.get(last)) for i in idx}
 
@@ -159,6 +144,7 @@ def cmd_sheets(a):
     import cv2
     import numpy as np
     m, b, p = load_docs(a.match)
+    tracks = PlayerTracks(p)
     smp = json.loads((C.work_dir(a.match) / "hits_audit" / "sample.json").read_text())
     items = {h["key"]: h for h in fused_hits(m)}       # any fused hit can be drawn by key
     items.update({h["key"]: h for h in smp["random"] + smp["flagged"] + smp.get("extra", [])})
@@ -186,7 +172,7 @@ def cmd_sheets(a):
         others = [f"{tt - t:+.2f} {pp} {st}" for tt, pp, st, rid in ahits if rid == h["astra_rally"] and 0.01 < abs(tt - t) <= 1.0]
         rows = []
         for pid in mates:
-            box = player_box(p, pid, t)
+            box = tracks.box_near(pid, t)
             if not box:
                 continue
             x0, y0, x1, y1 = crop_rect(box, W, H)
