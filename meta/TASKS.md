@@ -23,7 +23,10 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [ ] Ground-truth set: ~3 rallies densely labelled (Astra + Claude frame checks) to MEASURE accuracy of every stage
 - [ ] Auto end-change detection (teams swap sides)
 - [~] Player tracking full match → court coords, identity by team/side/colour
-- [~] Ball tracking R&D (3D physics fit with camera P)
+- [x] Ball tracking R&D: pipeline/ball.py, ~85% position precision, bounce 13/15
+- [ ] Ball full-match run (after players done; ~1–2 h, 3 procs)
+- [ ] Ball v2: segment flights using Astra hit times (audio-snapped) as anchors; arcs across gaps/lobs; wall contacts; hitter from player tracks
+- [ ] Ball: CNN verifier for seed candidates (precision)
 
 ## Phase 4–5: Annotation + fusion
 - [~] Astra batch annotation: overview → pilot → full (resumable, cached)
