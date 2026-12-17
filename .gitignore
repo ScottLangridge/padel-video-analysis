@@ -1,0 +1,13 @@
+# Source footage and heavy derived media (regenerable)
+assets/
+work/
+*.mp4
+*.webm
+*:Zone.Identifier
+*:user.library-file-*
+node_modules/
+__pycache__/
+.venv/
+*.pt
+*.onnx
+meta/scratch/

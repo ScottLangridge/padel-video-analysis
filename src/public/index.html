@@ -1,0 +1,52 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <title>Bouncing balls</title>
+  <style>
+    html, body { margin: 0; height: 100%; background: #0d1b2a; overflow: hidden; }
+    canvas { display: block; }
+  </style>
+</head>
+<body>
+  <canvas id="c"></canvas>
+  <script>
+    // Padel balls bouncing around the screen with gravity and trails. Click to add more.
+    const canvas = document.getElementById("c");
+    const ctx = canvas.getContext("2d");
+    const resize = () => { canvas.width = innerWidth; canvas.height = innerHeight; };
+    addEventListener("resize", resize);
+    resize();
+
+    const balls = [];
+    const spawn = (x = Math.random() * canvas.width, y = Math.random() * canvas.height / 2) => balls.push({
+      x, y,
+      vx: (Math.random() - 0.5) * 12,
+      vy: (Math.random() - 0.5) * 12,
+      r: 10 + Math.random() * 14,
+      hue: 60 + Math.random() * 30, // padel-ball yellows
+    });
+    for (let i = 0; i < 12; i++) spawn();
+    canvas.addEventListener("click", e => spawn(e.clientX, e.clientY));
+
+    function frame() {
+      ctx.fillStyle = "rgba(13, 27, 42, 0.25)"; // translucent wipe leaves trails
+      ctx.fillRect(0, 0, canvas.width, canvas.height);
+      for (const b of balls) {
+        b.vy += 0.35;
+        b.x += b.vx;
+        b.y += b.vy;
+        if (b.x < b.r || b.x > canvas.width - b.r) { b.vx *= -1; b.x = Math.max(b.r, Math.min(canvas.width - b.r, b.x)); }
+        if (b.y > canvas.height - b.r) { b.y = canvas.height - b.r; b.vy *= -0.9; if (Math.abs(b.vy) < 4) b.vy = -12 - Math.random() * 6; }
+        if (b.y < b.r) { b.y = b.r; b.vy *= -1; }
+        ctx.beginPath();
+        ctx.arc(b.x, b.y, b.r, 0, Math.PI * 2);
+        ctx.fillStyle = `hsl(${b.hue}, 95%, 55%)`;
+        ctx.fill();
+      }
+      requestAnimationFrame(frame);
+    }
+    frame();
+  </script>
+</body>
+</html>
