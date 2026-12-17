@@ -7,10 +7,11 @@
 // A Clip is a playable time window: { t0, t1, rally_id, label? } (source-video seconds).
 
 import { sideOf, isServeFault as shotIsFault, isPoint } from "../model.js";
+import { isNum } from "./common/num.js";
 
 export { isPoint };
 
-export const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+export { isNum };
 export const num = (x) => (isNum(x) ? x : null);
 export const ratio = (a, b) => (isNum(a) && isNum(b) && b > 0 ? a / b : null);
 export const sum = (arr) => arr.reduce((a, b) => a + (isNum(b) ? b : 0), 0);
