@@ -170,21 +170,36 @@ disagreed. Fuse v2 without endings (after the review fixes):
   becomes the point-ending contact + 1.5 s, capped at Astra's end; play segments follow. For
   those rallies Astra's end reason is replaced (endings, else the ball, else unknown) and the
   chunk answer's (last hitter, end reason) rule is not used as winner evidence.
-* Final run (all inputs: annotations, players, ball padel-ball/2, endings with the 33-rally redo;
-  low-confidence answers such as the 3 contradictory redos carry confidence 0.3):
+* Adjudication (`data/<m>/astra/adjudication.json`, targeted Astra answers to the model's open
+  questions) is the highest-weight evidence: an adjudicated winner enters with its own confidence
+  as reliability (capped 0.97, not re-calibrated by EM); "not a point" sets q_skip = 1 - 0.01 (1 -
+  conf) and drops the winner sources; "real point" sets q_skip = 0.01 (1 - conf); "no point missed
+  in this gap" scales the gap's missed-point prior by 1 - conf. Answers are matched to rallies by
+  window overlap.
+* `winner_team` is the winner on the MAP score path (`ext.score.map_winner`), so winner, score
+  path, `score_before` and `pipeline/score.py`'s tally agree (checked: 0 mismatches);
+  `confidence` is the posterior P(point won by that team); the per-rally argmax is in
+  `prov.winner_team.candidates.posterior_argmax` (4 rallies differ, flagged).
+* Final run (all inputs: annotations, players, ball padel-ball/2, endings with the 33-rally redo,
+  adjudication):
   * Trimming: 34 post-point hits cut in 18 rallies (endings' last hit 11, ball + endings 6,
     already over 1); 21 ends moved earlier, 43 s; play-segment time 2723 -> 2684 s. 48 ball
-    mid-rally net/out readings contradicted by endings were not cut; 4 team mismatches flagged.
-  * Fitted reliabilities: endings hi 0.91, astra hi 0.89 / mid 0.81, ball hi 0.71.
-  * Viterbi sets **3-6, 7-5, 4-5 (set 3 unfinished)**; P(set won) A/B: 0.30/0.25, 0.99/0.00,
-    0.08/0.01. Set 1 is not settled: it hinges on game 2 (R009-R012) and has flipped between
-    6-3 and 3-6 with each evidence change.
-  * Games: v1 raw fit 3/30 (v1 itself: 7/30 on its own looser measure), fully accounted for by
-    the observed rallies 23/30, servers and sides agree 20/30.
-  * Winner confidence over 190 rallies: >= 0.9: 130, 0.8-0.9: 30, 0.7-0.8: 15, 0.6-0.7: 4,
-    0.5-0.6: 9 (median 0.96); 38 winners changed from the chunk answer.
-  * Suspected missing points before R126, R132, R140, R178 (set 3); suspected non-points R001,
-    R121, R134, R141, R153.
+    mid-rally net/out readings contradicted by endings were not cut.
+  * Viterbi sets **3-6, 7-5, 4-5 (set 3 unfinished)**; P(set won) A/B: 0.31/0.27, 0.99/0.00,
+    0.02/0.02. Set 1 is still not settled (game 9 and R001 below).
+  * Games: v1 raw fit 3/30, fully accounted for by the observed rallies 23/30, servers and sides
+    agree 19/30. No suspected missing points remain (the 4 set-3 gaps were adjudicated empty);
+    the set-3 misfits are now explained by non-points (R121, R134, R141, R153 adjudicated; R126
+    0.62, R138 0.81, R176 0.73 inferred) and server/side noise.
+  * Set 1 game 2 (R009-R012): adjudicated A, A, B, A cannot finish a game in 4 points with the
+    observed alternating sides and no gap for a missed point; the path gives all four to A
+    (R011 at 0.75 against the adjudication's B 0.82); game 2 goes to A either way.
+  * R001: adjudicated a real point (server P3, winner B 0.68), but it is not placed: a P3 serve
+    from the deuce side before P2's game, followed by P3's game, breaks the service rotation, and
+    as part of game 1 it would make 8 points with two deuce serves in a row. Flagged
+    `adjudicated_real_point_not_placed` (posterior not-a-point 0.92).
+  * Winner confidence over 187 rallies: >= 0.9: 132, 0.8-0.9: 21, 0.7-0.8: 15, 0.6-0.7: 6,
+    0.5-0.6: 9 (median 0.97); score_before confidence median 0.77.
 
 ## Known limits
 

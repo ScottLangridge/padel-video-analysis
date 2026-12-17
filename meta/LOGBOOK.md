@@ -109,3 +109,15 @@
   re-run (only `format` and `generated_at` changed). Rules in SCHEMA §5 "Recomputed score".
 - Tests: `tests/model/score.mjs` (62: rules, fuse reproduction, corrections, Python/JS parity on
   14 cases incl. seeded random flips), `tests/pipeline/test_score.py`.
+
+## 2026-12-17 10:00 fuse: adjudication.json, winner = MAP path
+
+- adjudication.json integrated as the highest-weight source (winners at their stated
+  confidence, not-a-point / real-point q_skip, "no missed point" gap priors via
+  score_model.Obs.missed_scale). winner_team now = MAP path winner, so score.py's tally of fuse's
+  own winners reproduces score_before exactly (0 mismatches; R051/R146 disagreement gone).
+- Sets 3-6, 7-5, 4-5; no suspected missing points; non-points R121, R134, R141, R153 (adjudicated)
+  plus R126, R138, R176 (inferred); R001 adjudicated real but unplaceable (rotation + sides),
+  flagged. games fully accounted for 23/30.
+- tests/model/score.mjs (score agent's) has 2 data-snapshot checks that assumed fuse's previous
+  output (4 phantom points; R135 label after a manual R134 winner): now fail by design.

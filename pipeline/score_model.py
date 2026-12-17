@@ -146,6 +146,7 @@ class Obs:
     q_skip: float = 0.03             # prior that the rally is not a point
     gap_s: float = 10.0              # dead time before the rally
     uncovered_s: float = 0.0         # part of that gap no Astra chunk saw
+    missed_scale: float = 1.0        # multiplies the prior rate of missed points in that gap
 
 
 def _lognorm_pdf(x, median, sigma):
@@ -155,7 +156,7 @@ def _lognorm_pdf(x, median, sigma):
     return math.exp(-0.5 * z * z) / (x * sigma * math.sqrt(2 * math.pi))
 
 
-def gap_table(gap_s: float, uncovered_s: float, informative: bool = True):
+def gap_table(gap_s: float, uncovered_s: float, informative: bool = True, missed_scale: float = 1.0):
     """T[k][b] = P(k missed points) x p(dead time | k, b): the likelihood of the dead time before a
     rally if k points nobody saw were played in it, and b = a game ended in it.
 
@@ -165,7 +166,7 @@ def gap_table(gap_s: float, uncovered_s: float, informative: bool = True):
     BROAD_W) absorbs long pauses (balls, drinks) without forcing missed points. The prior rate of
     missed points is P_MISSED per gap, plus the time no Astra chunk saw. Gaps that open or close a
     set (changeovers) are not informative about missed points: only the prior applies."""
-    lam = P_MISSED + uncovered_s / 20.0
+    lam = (P_MISSED + uncovered_s / 20.0) * missed_scale
     prior = [math.exp(-lam) * lam ** k / math.factorial(k) for k in range(MAX_MISSED + 1)]
     z = sum(prior)
     prior = [p / z for p in prior]
@@ -306,7 +307,8 @@ class SetModel:
         self.ss = StateSpace.get(golden)
         self.p_unf = p_unfinished
         self.team_of = {p: t for t, ps in lineup.items() for p in ps}
-        self.gp = [gap_table(*open_gap, informative=False)] + [gap_table(o.gap_s, o.uncovered_s) for o in obs[1:]]
+        self.gp = [gap_table(*open_gap, informative=False, missed_scale=obs[0].missed_scale if obs else 1.0)] + \
+            [gap_table(o.gap_s, o.uncovered_s, missed_scale=o.missed_scale) for o in obs[1:]]
         self.gp_close = gap_table(*close_gap, informative=False)
         # rally factors independent of the state: not a point (winner evidence uninformative), A, B
         self.f = [(o.q_skip * 0.5, (1 - o.q_skip) * o.p_a, (1 - o.q_skip) * (1 - o.p_a)) for o in obs]

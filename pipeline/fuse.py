@@ -285,6 +285,7 @@ class Fuser:
             "ball": self.work / "ball.json",
             "endings": self.data / "astra" / "endings.json",
             "chunks": self.data / "astra" / "chunks.json",
+            "adjudication": self.data / "astra" / "adjudication.json",
         }
         self.cfg = cfg
         self.ann = read_json(self.paths["annotations"])
@@ -296,6 +297,7 @@ class Fuser:
         self.endings = load_endings(self.paths["endings"]) if use_endings else []
         self.endings_by_id = {e["id"]: e for e in self.endings}
         self.trim_stats = Counter()
+        self.adj = read_json(self.paths["adjudication"]) or {}
         chunks = read_json(self.paths["chunks"]) or {}
         self.chunk_spans = sorted((c["start_s"], c["start_s"] + c["dur_s"]) for c in chunks.get("chunks", []))
         if not self.ann or not self.ov:
@@ -840,6 +842,89 @@ class Fuser:
                 "rule": rule, "astra": astra, "endings": e_pick, "game_fit": r["ext"]["winner_team_game_fit"]}}
         self.evidence_stats = stats
 
+    # --- adjudication: targeted Astra answers to the score model's open questions
+    ADJ_MAX_REL = 0.97      # cap on an adjudicated winner's reliability (its own confidence)
+
+    def adjudication(self):
+        """data/<m>/astra/adjudication.json (pipeline/astra_adjudicate.py). Keys are fuse rally
+        ids; each answer is matched to the rally its window overlaps most (ids can shift between
+        runs), and the id is the tie-break. Returns {rally id: {"winner": (team, conf) | None,
+        "real": (bool, conf) | None, "no_missed_before": conf | None, "note": str}}."""
+        out = {}
+        if not self.adj:
+            return out
+        def match(key, win):
+            best, ov = None, 0.0
+            if win:
+                for r in self.rallies:
+                    o = min(win[1], r["end_t"]) - max(win[0], r["start_t"])
+                    if o > ov or (o == ov and o > 0 and r["id"] == key):
+                        best, ov = r, o
+            return best or next((r for r in self.rallies if r["id"] == key), None)
+        def answer(key, a, src):
+            r = match(key, a.get("window_s"))
+            if r is None:
+                return
+            d = out.setdefault(r["id"], {"winner": None, "real": None, "no_missed_before": None, "note": []})
+            real = a.get("is_real_point")
+            if real in ("yes", "no"):
+                d["real"] = (real == "yes", float(a.get("confidence") or 0.5))
+            pts = a.get("points") or []
+            if real == "yes" and len(pts) == 1 and pts[0].get("winner_team") in ("A", "B"):
+                d["winner"] = (pts[0]["winner_team"], float(pts[0].get("confidence") or a.get("confidence") or 0.5))
+            d["note"].append(f"{src} {key}")
+        for k, a in sorted((self.adj.get("q1_set1_game2_winners") or {}).items()):
+            answer(k, a, "q1")
+        for k, a in sorted((self.adj.get("q3_real_points") or {}).items()):
+            answer(k, a, "q3")
+        for k, a in sorted((self.adj.get("q2_missing_points") or {}).items()):
+            r = match(k, None)
+            if r is None or a.get("missing_point_played") is not False:
+                continue
+            c = min(float(s.get("confidence") or 0.5) for s in a.get("segments") or [{}])
+            out.setdefault(r["id"], {"winner": None, "real": None, "no_missed_before": None, "note": []})
+            out[r["id"]]["no_missed_before"] = c
+            out[r["id"]]["note"].append(f"q2 {k}")
+        return out
+
+    def apply_adjudication(self):
+        """Adjudicated answers are the highest-weight evidence: a winner enters as the source
+        `adjudication` with its own confidence as reliability (not re-calibrated); a non-point sets
+        q_skip = 1 - 0.01 (1 - conf) and drops the winner sources; a real point sets q_skip =
+        0.01 (1 - conf); 'no point was missed' scales the gap's missed-point prior by 1 - conf."""
+        st = Counter()
+        for rid, d in sorted(self.adjudication().items()):
+            r = self._rally(rid)
+            r["ext"]["adjudication"] = {"winner": d["winner"][0] if d["winner"] else None,
+                                        "winner_confidence": d["winner"][1] if d["winner"] else None,
+                                        "is_real_point": d["real"][0] if d["real"] else None,
+                                        "real_confidence": d["real"][1] if d["real"] else None,
+                                        "no_missed_point_before": d["no_missed_before"],
+                                        "answers": d["note"]}
+            if d["real"] is not None:
+                real, c = d["real"]
+                if real:
+                    r["_q_skip"] = min(r["_q_skip"], 0.01 * (1 - c))
+                    st["adjudicated_real_points"] += 1
+                else:
+                    r["_q_skip"] = 1 - 0.01 * (1 - c)
+                    r["_src"] = []
+                    st["adjudicated_not_points"] += 1
+            if d["winner"] is not None and (d["real"] is None or d["real"][0]):
+                team, c = d["winner"]
+                r["_src"] = [x for x in r["_src"] if x[0] != "adjudication"] + [("adjudication", team, c)]
+                r["prov"]["winner_team"]["candidates"]["adjudication"] = team
+                st["adjudicated_winners"] += 1
+                others = {x[1] for x in r["_src"] if x[0] != "adjudication"}
+                if others and team not in others:
+                    st["adjudicated_winner_against_all_sources"] += 1
+                elif len(others) > 1:
+                    st["adjudicated_winner_settles_conflict"] += 1
+            if d["no_missed_before"] is not None:
+                r["_missed_scale"] = 1 - d["no_missed_before"]
+                st["adjudicated_no_missed_gaps"] += 1
+        self.adj_stats = st
+
     @staticmethod
     def conf_bin(c):
         return "lo" if c < 0.6 else "mid" if c < 0.75 else "hi"
@@ -848,7 +933,7 @@ class Fuser:
         """P(winner = A | evidence): independent sources combined as log-odds."""
         llr = 0.0
         for name, pick, c in r["_src"]:
-            a = rel[(name, self.conf_bin(c))]
+            a = min(self.ADJ_MAX_REL, c) if name == "adjudication" else rel[(name, self.conf_bin(c))]
             llr += (1 if pick == "A" else -1) * math.log(a / (1 - a))
         return 1 / (1 + math.exp(-llr))
 
@@ -883,7 +968,7 @@ class Fuser:
             obs.append(SM.Obs(p_a=self.p_a(r, rel), server=g["server_obs"],
                               server_rel=rel["server:right"], server_mate=rel["server:partner"],
                               side=g["side"], side_rel=rel["side:" + g["side_cat"]] if g["side"] else 0.5,
-                              q_skip=r["_q_skip"],
+                              q_skip=r["_q_skip"], missed_scale=r.get("_missed_scale", 1.0),
                               gap_s=r["start_t"] - prev_end, uncovered_s=self.uncovered_s(prev_end, r["start_t"])))
         return obs
 
@@ -920,6 +1005,8 @@ class Fuser:
             for i, (r, p) in enumerate(zip(w["rallies"], post)):
                 pp = p["A"] + p["B"]
                 for name, pick, c in r["_src"]:
+                    if name == "adjudication":          # stated reliability, not calibrated
+                        continue
                     key = (name, self.conf_bin(c))
                     num[key] += p[pick]                 # P(point and pick won)
                     den[key] += pp
@@ -966,6 +1053,8 @@ class Fuser:
         stated = {}
         for r in self.rallies:
             for name, _, c in r["_src"]:
+                if name == "adjudication":
+                    continue
                 stated.setdefault((name, self.conf_bin(c)), []).append(c)
         self.rel_prior = {k: min(REL_MAX, max(REL_MIN, sum(v) / len(v))) for k, v in stated.items()}
         self.rel_n = {k: REL_PRIOR_N for k in self.rel_prior}
@@ -1027,19 +1116,26 @@ class Fuser:
                 s = step["state"]
                 pp = p["A"] + p["B"]
                 pa = p["A"] / pp if pp > 1e-12 else 0.5
-                # confidence = P(this rally is a point won by that team); a suspected non-point
-                # gets no winner (its posterior stays in prov)
-                win = ("A" if pa >= 0.5 else "B") if pp >= 0.5 else None
-                conf = pp * max(pa, 1 - pa) if win else 0.0
+                # winner = the winner on the jointly most likely score path (so winner_team, the
+                # path's score_before and score.py's tally all agree); confidence = its posterior
+                # P(this rally is a point won by that team). The per-rally argmax stays in prov.
                 map_w = step["act"] if step["act"] in ("A", "B") else None
-                if map_w and win and map_w != win:
+                post_w = ("A" if pa >= 0.5 else "B") if pp >= 0.5 else None
+                win = map_w
+                conf = p[win] if win else 0.0
+                if post_w != map_w:
                     flags.append("map_winner_differs_from_posterior")
                 if r["end_reason"] == "let":
                     win, conf = None, 0.0
                 if p["missed"] >= 0.5:
                     flags.append("suspected_missing_point_before")
-                if p["skip"] >= 0.5:
+                if p["skip"] >= 0.5 or step["act"] == "skip":
                     flags.append("suspected_not_a_point")
+                adj_real = (ext.get("adjudication") or {}).get("is_real_point")
+                if adj_real is True and step["act"] == "skip":
+                    flags.append("adjudicated_real_point_not_placed")   # no score path fits it as a point
+                elif adj_real is False:
+                    flags.append("adjudicated_not_a_point")
                 raw = next((pk for nm, pk, _ in r["_src"] if nm == "astra"), None)
                 if win and raw and raw != win:
                     flags.append("winner_changed_by_score_model")
@@ -1048,7 +1144,7 @@ class Fuser:
                 pw = r["prov"]["winner_team"]
                 pw.update(confidence=r3(conf), rule="score_model", p_point=r3(pp),
                           note="posterior of the padel score model over every evidence source")
-                pw["candidates"].update(score_model=win, map=map_w, evidence_p_a=r3(o.p_a), posterior_p_a=r3(pa),
+                pw["candidates"].update(score_model=win, map=map_w, posterior_argmax=post_w, evidence_p_a=r3(o.p_a), posterior_p_a=r3(pa),
                                         alt_format_map=astep["act"] if astep["act"] in ("A", "B") else None)
                 exp_server = step["server"]
                 exp_side = None if s == SM.DONE else SM.Scoring.side(s)
@@ -1392,6 +1488,7 @@ class Fuser:
         self.summaries_and_checks()
         self.serve_geometry()
         self.evidence()
+        self.apply_adjudication()
         self.score()
         ball_events, ball_stats = self.ball_events()
         # the ball sees the real end of a point; Astra's end time is approximate: extend the rally
@@ -1511,6 +1608,7 @@ class Fuser:
                  "targeted endings pass (`data/<m>/astra/endings.json`). Each source's accuracy per "
                  "stated-confidence bin is calibrated against the score model (EM, shrunk to the stated value).", "",
                  f"- endings.json: {'present, ' + str(es.get('endings_matched', 0)) + ' rallies matched, ' + str(es.get('endings_with_winner', 0)) + ' with a winner, ' + str(es.get('endings_disagree_astra', 0)) + ' disagree with the chunk answer' if self.endings else 'not present'}",
+                 f"- adjudication.json: {dict(getattr(self, 'adj_stats', {})) or 'not present'}",
                  f"- ball tracker last-flight outcome: {es.get('ball_endings', 0)} rallies, "
                  f"{es.get('ball_disagree_astra', 0)} disagree with the chunk answer",
                  "- reliability (prior -> fitted, n): " + "; ".join(
