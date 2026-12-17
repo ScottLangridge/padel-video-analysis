@@ -81,3 +81,17 @@ Still on worktree branches when the limit hit (each should have an Fn-status.md;
 Next: gate and merge each one (all four gates), then final full gates and the summary for the user.
 Cleanup left for the end: remove merged worktrees under .claude/worktrees (delete the .venv/assets/work
 symlinks inside each first; never rm -r through them).
+
+## Final state (7d48c80 + this note): tidy-up complete
+All packages merged (F1–F11). Final gates on 7d48c80: test.sh 48/48, Astra cache snapshot identical,
+golden 393/393 identical, UI snapshots identical. The stages the golden check does not cover
+(calibrate, calib_setup, players, activity, shots pose, ball track on 4 rallies, CLI surface, run.py
+status/dry-run) were run side by side at 8ba2148 and 7d48c80 on the same inputs: byte-identical
+apart from timestamps and the commit id ([equivalence.md](equivalence.md)).
+Accepted interface changes (no output change): research tools run as `python -m tools.ball.<name>`
+(old `ball.py check`, `ball_verify.py dataset|train|sheet`, `ball_labels.py`, `ball_diag.py` are gone);
+ball tools default `--match` to the only match instead of a hard-coded id; help texts reworded;
+run.py counts moved code as stage inputs, so ball/fuse/shots/astra_merge show stale once after the
+merge (rerunning them reproduces the same outputs).
+Open decisions for the user: meta/TASKS.md "Tidy-up follow-ups (user decisions)".
+Agent worktrees and branches were removed after confirming each was fully merged.
