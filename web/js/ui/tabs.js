@@ -50,8 +50,10 @@ export function createTabs(nav, views, { onSelect, groupStarts = new Set() }) {
     more.hidden = true;
     if (nav.scrollWidth <= nav.clientWidth + 1) { syncMore(); return; }
     more.hidden = false;
-    for (let i = buttons.length - 1; i > 0 && nav.scrollWidth > nav.clientWidth + 1; i--) buttons[i].hidden = true;
     syncMore();
+    // The More button's label (the active tab's title when it is hidden) changes its width, so
+    // re-measure after each move.
+    for (let i = buttons.length - 1; i > 0 && nav.scrollWidth > nav.clientWidth + 1; i--) { buttons[i].hidden = true; syncMore(); }
   }
 
   let lastW = -1;
@@ -67,7 +69,7 @@ export function createTabs(nav, views, { onSelect, groupStarts = new Set() }) {
     select(id) {
       active = id;
       for (const b of buttons) b.setAttribute("aria-selected", String(b.dataset.id === id));
-      syncMore();
+      if (!more.hidden) layout();
     },
     layout,
   };
