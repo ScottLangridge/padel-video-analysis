@@ -1,24 +1,32 @@
 """Reader of work/<m>/players.json (padel-players/1, docs/PLAYERS.md): the dense per-player series at
 `rate_hz` from `t0`, with None where a player was not tracked.
 
-One class, one method per sampling rule its consumers use. Index rounding differs between the
-rules on purpose (each method keeps the semantics its consumer was tuned with): add a method rather
-than change one. Standard library only (fuse.py runs on the system Python).
+One class, one method per sampling rule its consumers use. The rules differ in how a time becomes
+a sample index, on purpose: each method keeps the semantics its consumer was tuned with, so a
+consumer must call the method named for it below, and a new rule is a new method (never change
+one). With f = (t - t0) * rate_hz:
 
-  interpolated(pid, t, tol)   linear interpolation between the tracked samples around t
-                              (shots.py)
-  column(pid, key)            the whole series of one field, None as NaN (rallies_local.py)
-  nearest(pid, t, tol)        (x, y, i) of the tracked sample nearest to t (fusion)
-  median_xy(pid, t0, t1)      median position over a window (fusion)
-  ys(pid, t0, t1)             the tracked y values of a window (fusion)
-  last_tracked_t()            time of the last sample where any player is tracked (fusion)
-  lineup_at(t)                the partner pairs of players.json `lineups` at t (fusion)
-  interpolated_box(pid, t, max_gap)
-                              numpy interpolation over every tracked sample within max_gap s, with
-                              the box as corners (ball_rally.py; needs numpy)
-  box_near(pid, t)            the box of the nearest sample with one, within 5 samples (hits_audit.py)
+  point samples (one time)
+    interpolated(pid, t, tol)     floor(f), then the tracked neighbours within ceil(tol * rate)
+                                  samples either side, linear in f           shots.py
+    nearest(pid, t, tol)          round(f) (Python round: half to even), the nearest tracked
+                                  sample whose time is within tol of t        fusion
+    interpolated_box(pid, t, max_gap)
+                                  f itself; numpy interpolation over the tracked samples in
+                                  floor(f - max_gap * rate) .. ceil(f + max_gap * rate)
+                                                                              ball_rally.py
+    box_near(pid, t)              round(f), then offsets 0, -1, +1, ... +-5   hits_audit.py
+  windows (t0 .. t1)
+    median_xy(pid, t0, t1)        floor(f0) .. int(f1) inclusive              fusion
+    ys(pid, t0, t1)               int(f0) .. int(f1) inclusive (int truncates toward zero: differs
+                                  from median_xy only for times before t0)    fusion
+  whole match
+    column(pid, key)              the full series, None as NaN                rallies_local.py
+    last_tracked_t()              time of the last sample with any player     fusion
+    lineup_at(t)                  players.json `lineups` partner pairs at t   fusion
 
-The file itself: artefacts.players_json(match) (None when missing).
+Standard library only (fuse.py runs on the system Python); interpolated_box alone imports numpy,
+inside the method. The file itself: artefacts.players_json(match) (None when missing).
 """
 from __future__ import annotations
 
@@ -126,7 +134,7 @@ class PlayerTracks:
     def interpolated_box(self, pid, t, max_gap=1.0):
         """{x, y, bx, by, bw, bh, box (x1, y1, x2, y2)} of player pid at time t: numpy linear
         interpolation over the tracked samples within max_gap s, or None."""
-        import numpy as np
+        import numpy as np      # here, not at the top: the module stays standard-library only
         if pid not in self.p:
             return None
         P_ = self._np.get(pid)
