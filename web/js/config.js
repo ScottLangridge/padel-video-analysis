@@ -55,11 +55,6 @@ export const OUTCOME_LABELS = {
   fault: "Fault", let: "Let (serve replayed)", unknown: "?",
 };
 
-export const FAULT_REASON_LABELS = {
-  net: "Net", long: "Long", wrong_box: "Wrong box", wall_first: "Wall before bounce",
-  mesh: "Fence after bounce", foot_fault: "Foot fault", other: "Other", unknown: "?",
-};
-
 export const END_REASON_LABELS = {
   winner: "Winner", error: "Error", out_left: "Out left", out_right: "Out right",
   out_back: "Out back", net: "Net", double_fault: "Double fault", let: "Let (point replayed)", unknown: "?",
@@ -98,17 +93,3 @@ export function laneOf(x, side) {
   return (x >= 0) === rightIsPositive ? "right" : "left";
 }
 
-/** Is a court point inside the playing area (inside the walls)? */
-export function inCourt([x, y]) {
-  return Math.abs(x) <= COURT.halfWidth && Math.abs(y) <= COURT.halfLength;
-}
-
-/** Which service box a serve must land in: { xMin, xMax, yMin, yMax } (court metres). */
-export function serviceBox(receiverSide, boxLane) {
-  const s = receiverSide === "near" ? -1 : 1;
-  const xPositive = (boxLane === "right") === (receiverSide === "near");
-  return {
-    xMin: xPositive ? 0 : -COURT.halfWidth, xMax: xPositive ? COURT.halfWidth : 0,
-    yMin: s < 0 ? -COURT.serviceLine : 0, yMax: s < 0 ? 0 : COURT.serviceLine,
-  };
-}

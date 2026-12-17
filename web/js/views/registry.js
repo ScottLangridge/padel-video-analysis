@@ -22,7 +22,6 @@ import pipelineView from "./pipeline.js";
 // then tooling (Pipeline). The Viewer is the shell's built-in first tab.
 export const views = [insightsView(), reviewView(), statsView(), playerCardView(), replayView(), explorerView(), servesView(), heatmapsView(),
   ralliesView(), momentumView(), highlightsView(), pipelineView()];
-export const viewsById = Object.fromEntries(views.map((v) => [v.id, v]));
 /** First tab of each group after the Viewer: the shell leaves a small gap before it. */
 export const tabGroupStarts = ["insights", "replay", "rallies", "pipeline"];
 /** Retired tab ids -> the tab that replaced them, for old ?view= deep links. */

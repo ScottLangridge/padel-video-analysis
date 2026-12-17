@@ -2,7 +2,6 @@
 // saved to localStorage (UI preferences survive reloads; match data never goes here).
 //
 //   state.get("condensed"); state.set("condensed", false); state.on("condensed", (v) => ...)
-//   state.on("*", (key, value) => ...)   // any change
 
 import { Emitter } from "./emitter.js";
 import { PLAYBACK } from "../config.js";
@@ -20,7 +19,6 @@ const DEFAULTS = {
   padAfter: PLAYBACK.padAfter,
   layers: {},                 // overlay layer id -> boolean (missing = layer default)
   filters: { ...DEFAULT_FILTERS },
-  view: "viewer",
 };
 
 export function createStore(initial = {}) {
@@ -39,13 +37,11 @@ export function createStore(initial = {}) {
       data[k] = v;
       if (PERSIST.includes(k)) persist();
       em.emit(k, v);
-      em.emit("*", k, v);
     },
     /** Shallow-merge into an object-valued key. */
     patch(k, partial) { this.set(k, { ...(data[k] ?? {}), ...partial }); },
     on: (k, cb) => em.on(k, cb),
     emit: (evt, ...a) => em.emit(evt, ...a),   // for app-level signals (e.g. "players")
-    snapshot: () => structuredClone(data),
   };
 }
 

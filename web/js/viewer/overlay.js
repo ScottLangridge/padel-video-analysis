@@ -11,8 +11,7 @@
 // px/px3 go through the model's lens-aware projection, so straight court lines come out
 // curved like the picture: draw long lines as densified polylines (see densify()).
 
-import * as model from "../model.js";
-import { eventsBetween, sampleTrack, trackSamples, pxFromCourt } from "../model.js";
+import { eventsBetween, sampleTrack, trackSamples, pxFromCourt, pxFromCourt3d } from "../model.js";
 import { COURT, BALL_COLOURS } from "../config.js";
 import { alpha, stackLabels } from "../ui/dom.js";
 import { isConfident, ballWindow } from "../ballpath.js";
@@ -330,8 +329,8 @@ export class Overlay {
     const f = {
       t, rally, match: this.match, scale: rect.s,
       px: (c) => pxFromCourt(this.match, c, [src.width, src.height]),
-      // 3D court -> px; null when the model or the calibration has no camera model.
-      px3: model.pxFromCourt3d ? (c) => model.pxFromCourt3d(this.match, c, [src.width, src.height]) : null,
+      // 3D court -> px; returns null when the calibration has no camera model.
+      px3: (c) => pxFromCourt3d(this.match, c, [src.width, src.height]),
     };
     for (const layer of LAYERS) {
       if (!this.isOn(layer) && !this.force?.has(layer.id)) continue;

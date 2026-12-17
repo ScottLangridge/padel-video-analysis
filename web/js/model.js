@@ -319,11 +319,8 @@ export function applyOverrides(match, ov, warnings = []) {
 
 export const isServeFault = (s) => s?.type === "serve" && (s.outcome === "fault" || ERROR_OUTCOMES.includes(s.outcome));
 
-/** Session phases (SCHEMA.md §3.3). A rally without `phase` belongs to the match. */
-export const PHASE_KINDS = ["warmup", "match", "practice"];
+/** Session phase (SCHEMA.md §3.3: warmup | match | practice). A rally without `phase` belongs to the match. */
 export const phaseOf = (r) => r?.phase ?? "match";
-/** Rallies played outside the scored match (practice, warm-up): kept for playback, never points. */
-export const isPractice = (r) => !isScored(r);
 export { isScored };
 
 /**
@@ -568,14 +565,6 @@ export function eventsBetween(match, t0, t1, types = null) {
   return out;
 }
 
-/** Nearest event to t (optionally of given types, within maxDt seconds). */
-export function nearestEvent(match, t, { types = null, maxDt = Infinity } = {}) {
-  const cands = eventsBetween(match, t - Math.min(maxDt, 30), t + Math.min(maxDt, 30), types);
-  let best = null;
-  for (const e of cands) if (!best || Math.abs(e.t - t) < Math.abs(best.t - t)) best = e;
-  return best && Math.abs(best.t - t) <= maxDt ? best : null;
-}
-
 /** The rally whose [start_t, end_t] contains t, or null. */
 export function rallyAt(match, t) {
   const i = upperBound(match.index.rallyStartT, t) - 1;
@@ -594,11 +583,6 @@ export function prevRally(match, t) {
   const r = match.index.ralliesSorted[i];
   if (r && t - r.start_t > 1.5) return r;
   return match.index.ralliesSorted[i - 1] ?? r ?? null;
-}
-
-/** Segment containing t. */
-export function segmentAt(match, t) {
-  return match.segments[upperBound(match.index.segmentT0, t) - 1] ?? null;
 }
 
 /** The rally side ("near"|"far") of a player in a given rally. */
@@ -625,10 +609,4 @@ export function pxFromCourt(match, court, imageSize = null) {
 /** Court [x, y, z] (z up) -> image px through the 3D camera; null without a camera (unless z = 0). */
 export function pxFromCourt3d(match, xyz, imageSize = null) {
   return geo.pxFromCourt3d(match.calibration, xyz, imageSize);
-}
-
-/** Source-video px -> displayed element px (for overlays on a scaled <video>). */
-export function toDisplay(match, [u, v], displayW, displayH) {
-  const s = match.video.source;
-  return [u * displayW / s.width, v * displayH / s.height];
 }

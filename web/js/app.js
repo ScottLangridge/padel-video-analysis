@@ -125,7 +125,7 @@ async function main() {
   const { list: viewList, aliases: viewAliases, groupStarts } = await viewsP;
   await nextTask();
   const views = [{ id: "viewer", title: "Viewer", builtin: true }, ...viewList];
-  const host = createViewHost({ main, views, aliases: viewAliases, viewerPane, viewer, player, state, analyses, match, ctx });
+  const host = createViewHost({ main, views, aliases: viewAliases, viewerPane, viewer, player, analyses, match, ctx });
 
   host.setTabs(createTabs(tabsEl, views, { onSelect: host.show, groupStarts: new Set(groupStarts) }));
   if (views.length < 2) { tabsEl.classList.add("single"); document.body.classList.add("one-view"); }

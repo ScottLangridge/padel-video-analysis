@@ -8,7 +8,7 @@ import { h } from "./dom.js";
  * views: [{id, title, builtin?, needs?, mount(el, ctx), unmount?()}], the Viewer first (builtin).
  * Returns { show(id), active() -> the open view, setTabs(tabs) }.
  */
-export function createViewHost({ main, views, aliases, viewerPane, viewer, player, state, analyses, match, ctx }) {
+export function createViewHost({ main, views, aliases, viewerPane, viewer, player, analyses, match, ctx }) {
   const panes = new Map([["viewer", viewerPane]]);
   let active = null;
   let tabs = null;
@@ -49,7 +49,6 @@ export function createViewHost({ main, views, aliases, viewerPane, viewer, playe
     viewer.setHidden(!v.builtin);
     active = v;
     tabs?.select(v.id);
-    state.set("view", v.id);
     const u = new URL(location.href);
     if (v.id === "viewer") u.searchParams.delete("view"); else u.searchParams.set("view", v.id);
     history.replaceState(null, "", u);
