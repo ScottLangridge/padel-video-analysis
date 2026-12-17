@@ -36,9 +36,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra_annotate as annotate  # noqa: E402
-import astra_job  # noqa: E402
+import astra_job as J  # noqa: E402
 import config as C  # noqa: E402
 import jsonio  # noqa: E402
+from astra_job import other  # noqa: E402
 
 OVERVIEW_STEP = 12.5     # s between overview frames (fps 0.08): pad play segments by one step
 
@@ -55,15 +56,12 @@ SERVE_FIELDS = ("start_s", "serve_t", "server", "serving_team", "serve_side")
 END_FIELDS = ("end_s", "last_hitter", "end_reason", "out_wall", "winner_team", "end_confidence", "score")
 
 
-def other(team: str) -> str:
-    return {"A": "B", "B": "A"}.get(team, "unknown")
-
-
 # ----------------------------------------------------------------------------- overview
 def merge_overview(m: annotate.Match, write: bool = True) -> dict:
     tags = C.load(m.id).get("astra", {}).get("overview_parts") or \
-        sorted(p.stem for p in m.work.glob("overview_*.json"))
-    parts = [json.loads((m.work / f"{p}.json").read_text()) for p in tags]
+        sorted(p.stem for p in m.answers.glob("overview_*.json"))
+    # every listed part is merged whatever its status (A-2, deliberately preserved)
+    parts = [json.loads((m.answers / f"{p}.json").read_text()) for p in tags]
     parts.sort(key=lambda p: p["offset_s"])
     first = parts[0]["answer"]
     periods, changeovers, notes, structure = [], [], [], []
@@ -172,7 +170,7 @@ def load_chunks(m: annotate.Match, lus: list[dict]) -> tuple[dict, list[dict]]:
         v = annotate.best_version(m, c)
         if v is None:
             continue
-        r = json.loads(annotate.answer_path(m, c, v).read_text())
+        r = m.index.read(annotate.answer_path(m, c, v))
         done.append({**c, "end_s": c["start_s"] + c["dur_s"], "answer": r["answer"],
                      "usage": r["usage"], "version": v, "relabel": answer_relabel(m, c, v, lus)})
     # which edges are cuts (an overlapping neighbour exists): a chunk start at a play-segment start
@@ -404,7 +402,7 @@ def stable_ids(rallies: list[dict], previous: dict | None) -> tuple[list[str], d
     return [ids[i] for i in range(len(rallies))], {"dropped": dropped, "new": new, "retired": retired}
 
 
-def _game_ends_exactly(seq: tuple[str, ...]) -> bool:
+def game_ends_exactly(seq: tuple[str, ...]) -> bool:
     """True if this point-winner sequence is one complete padel game ending on its last point.
     4-3 ends the game (golden point: two 7-point games in this match suggest it); a 2-point lead
     at >= 4 also ends it."""
@@ -429,7 +427,7 @@ def game_fit(rs: list[dict]) -> list[str] | None:
     best, best_cost, tie = None, float("inf"), False
     for mask in range(1 << n):
         seq = tuple("A" if mask >> k & 1 else "B" for k in range(n))
-        if not _game_ends_exactly(seq):
+        if not game_ends_exactly(seq):
             continue
         cost = sum(0.0 if r["winner_team"] not in ("A", "B")
                    else (r.get("end_confidence") or 0.5) if r["winner_team"] != w else 0.0
@@ -734,7 +732,7 @@ def _union(spans: list[tuple[float, float]]) -> float:
     return tot + (cur[1] - cur[0] if cur else 0.0)
 
 
-@astra_job.cli_errors
+@J.cli_errors
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", nargs="?", default="all", choices=["overview", "annotations", "all"])

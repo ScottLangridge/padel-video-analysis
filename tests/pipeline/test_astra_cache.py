@@ -322,18 +322,13 @@ def adjudication_items(sb):
     import astra_adjudicate as D
     m = D.Match(MATCH)
     out = []
-    for b in D.plan(m):
-        if D.result(m, b):
-            def go(b=b):
-                sb.count_frames = b["frames"]
-                return D.run_batch(m, b)
-            out.append((f"adjudication {b['id']}", WORK / f"adjudication_{b['id']}_{D.VERSION}.json", go))
-    for b in D.plan_round2(m):
-        if D.result_round2(m, b):
-            def go(b=b):
-                sb.count_frames = b["frames"]
-                return D.run_round2_batch(m, b)
-            out.append((f"adjudication {b['id']}", WORK / f"adjudication_{b['id']}_{D.R2_VERSION}.json", go))
+    for _, rnd in sorted(D.ROUNDS.items()):
+        for b in rnd.plan(m):
+            if D.result(m, b, rnd.version):
+                def go(b=b, rnd=rnd):
+                    sb.count_frames = b["frames"]
+                    return D.run_batch(m, b, rnd)
+                out.append((f"adjudication {b['id']}", WORK / f"adjudication_{b['id']}_{rnd.version}.json", go))
     return out
 
 
@@ -410,15 +405,20 @@ COMMANDS = [
     ("astra_adjudicate", ["merge", "--round", "2"]), ("astra_adjudicate", ["run", "--round", "2"]),
     ("astra_adjudicate", ["run", "--round", "2", "--dry-run"]),
     ("hits_audit", ["sample"]), ("hits_audit", ["eval"]), ("hits_audit", ["fit"]),
+    # fresh plans (their inputs made to look missing) and a redo plan: windows, packing, layout
+    ("astra_endings", ["plan"], ("/astra/endings/plan.json",)),
+    ("astra_endings", ["plan-redo", "--rallies", "r003,r057,r140,r186"]),
+    ("astra_adjudicate", ["plan", "--round", "2"], ("/astra/adjudication/round2_targets.json",)),
 ]
 TODO_EMPTY = {("astra_annotate", ("todo",)), ("astra_annotate", ("todo", "--version", "v2")),
               ("astra_endings", ("todo",))}
 
 
-def run_command(mod: str, args: list[str]) -> dict:
+def run_command(mod: str, args: list[str], missing: tuple[str, ...] = ()) -> dict:
     import importlib
     module = importlib.import_module(mod)
-    with Sandbox() as sb, AskSpy(force_dry=False) as spy:
+    with Sandbox(force_missing=lambda k: k.endswith(missing) if missing else False) as sb, \
+            AskSpy(force_dry=False) as spy:
         out, err = io.StringIO(), io.StringIO()
         old_argv, rc, exc = sys.argv, None, None
         sys.argv = [f"pipeline/{mod}.py", *args, "--match", MATCH]
@@ -432,7 +432,7 @@ def run_command(mod: str, args: list[str]) -> dict:
         finally:
             sys.argv = old_argv
     writes = {norm(k): norm(v if isinstance(v, str) else v.decode(errors="replace")) for k, v in sb.files.items()}
-    return {"cmd": f"{mod} {' '.join(args)}", "rc": rc, "exception": norm(exc) if exc else None,
+    return {"cmd": f"{mod} {' '.join(args)}" + (f" (missing {', '.join(missing)})" if missing else ""), "rc": rc, "exception": norm(exc) if exc else None,
             "stdout": norm(out.getvalue()), "stderr": norm(err.getvalue()),
             "writes": writes, "appends": {norm(k): norm(v) for k, v in sb.appends.items()},
             "ops": sb.ops, "argv": sb.argv, "codex": sb.codex,
@@ -525,8 +525,8 @@ def main() -> int:
     before = mtimes()
     items, failures = run_items()
     cmds = []
-    for mod, args in COMMANDS:
-        r = run_command(mod, args)
+    for mod, args, *missing in COMMANDS:
+        r = run_command(mod, args, *missing)
         failures += command_failures(r, mod, args)
         cmds.append(r)
     if mtimes() != before:

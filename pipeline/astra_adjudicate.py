@@ -9,6 +9,8 @@ cached call per batch, at the fps each question needs:
 
 Rally ids are fusion's (data/<m>/match.json `R###`; `ext.astra_id` is the annotations id). The
 question list is QUESTIONS below; edit it (new batch ids) for another match or another round.
+Round 2 (whole-rally re-check, see round2_targets) is the same job with another configuration
+(ROUNDS): its own prompt version, plan and merge.
 
   .venv/bin/python pipeline/astra_adjudicate.py plan|run|merge [--only j1] [--dry-run]
   .venv/bin/python pipeline/astra_adjudicate.py plan|run|merge --round 2     # see round2_targets
@@ -21,15 +23,18 @@ import datetime as dt
 import hashlib
 import json
 import sys
+from dataclasses import dataclass
 from pathlib import Path
+from typing import Callable
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
+import astra_clips as K  # noqa: E402
 import astra_endings as E  # noqa: E402
+import astra_job as J  # noqa: E402
 import config as C  # noqa: E402
 import jsonio  # noqa: E402
 
-ROOT = Path(__file__).resolve().parents[1]
 VERSION = "v1"
 TEMPLATE, SCHEMA = "adjudication_template_v1.txt", "adjudication_schema_v1.json"
 
@@ -68,63 +73,77 @@ ASK = {
 
 
 class Match(E.Match):
+    """The adjudication job's view of a match: the endings job's (answers, source video,
+    line-ups, player descriptors; annotations.json loaded up front) with its own scratch dir
+    work/<m>/astra/adjudication and fusion's rallies (data/<m>/match.json)."""
+
     def __init__(self, match: str):
         super().__init__(match)
-        self.work = C.work_dir(match) / "astra" / "adjudication"
+        self.job_dir = self.scratch("adjudication")
+        self.clips = K.PanelClips(match, self.source, self.job_dir)
         self.fused = {r["id"]: r for r in json.loads((C.data_dir(match) / "match.json").read_text())["rallies"]}
 
 
 def plan(m: Match) -> list[dict]:
     out = []
     for bid, (fps, kind, segs) in QUESTIONS.items():
-        endings, t = [], 0.0
-        for j, (lab, rid, t0, t1) in enumerate(segs):
+        endings = []
+        for lab, rid, t0, t1 in segs:
             lu = C.lineup_at(m.lus, (t0 + t1) / 2)
             near = lu["near"]
-            far = "B" if near == "A" else "A"
+            far = J.opposite(near)
             n = int(round((t1 - t0) * fps))
-            t += E.GAP_FRAMES / fps if j else 0.0
             endings.append({"rally": lab.lower(), "label": lab, "fusion_rally": rid, "t0": t0,
-                            "t1": round(t0 + n / fps, 3), "frames": n, "clip_t0": round(t, 3),
+                            "t1": round(t0 + n / fps, 3), "frames": n, "clip_t0": None,   # set by layout
                             "near_team": near, "far_team": far, "near": lu["teams"][near],
                             "far": lu["teams"][far]})
-            t += n / fps
+        t = K.layout(endings, fps)
         out.append({"id": bid, "kind": kind, "fps": fps, "dur_s": round(t, 3),
                     "frames": int(round(t * fps)), "endings": endings})
-    m.work.mkdir(parents=True, exist_ok=True)
-    jsonio.write_json(m.work / "plan.json", {"made": dt.datetime.now().isoformat(timespec="seconds"),
-                                            "batches": out})
+    m.job_dir.mkdir(parents=True, exist_ok=True)
+    jsonio.write_json(m.job_dir / "plan.json", {"made": dt.datetime.now().isoformat(timespec="seconds"),
+                                               "batches": out})
     return out
 
 
-def render(m: Match, b: dict) -> str:
-    tpl = (m.data / "prompts" / TEMPLATE).read_text()
+def render(m: Match, b: dict, rnd: "Round") -> str:
+    """The prompt of a batch. Round 1 asks the question of the batch's kind; round 2 marks the
+    segments that join a long rally mid-way. The text is hashed into the cache key."""
+    tpl = (m.data / "prompts" / rnd.template).read_text()
     players = "\n".join(f"- {m.descriptor(p)}" for p in ("P1", "P2", "P3", "P4"))
-    labels = "\n".join(f"- {e['label']} (clip {e['clip_t0']:.2f}-{e['clip_t0'] + e['frames'] / b['fps']:.2f} s): "
-                       f"near = {' + '.join(e['near'])}, far = {' + '.join(e['far'])}" for e in b["endings"])
-    return tpl.format(fps=f"{b['fps']:g}", players=players, labels=labels, question=ASK[b["kind"]])
+    labels = "\n".join(f"- {e['label']} (clip {e['clip_t0']:.2f}-{e['clip_t0'] + e['frames'] / b['fps']:.2f} s"
+                       f"{', joined mid-rally' if e.get('cut') else ''}): near = {' + '.join(e['near'])}, "
+                       f"far = {' + '.join(e['far'])}" for e in b["endings"])
+    question = {"question": ASK[b["kind"]]} if b["kind"] in ASK else {}
+    return tpl.format(fps=f"{b['fps']:g}", players=players, labels=labels, **question)
 
 
-def run_batch(m: Match, b: dict, dry_run: bool = False) -> dict:
-    clip = E.build_batch(m, b)
-    est = E.payload_estimate(m, b, clip)
-    prompt = render(m, b)
-    schema = json.loads((m.data / "prompts" / SCHEMA).read_text())
-    meta = {"batch": b["id"], "kind": b["kind"], "version": VERSION,
+def run_batch(m: Match, b: dict, rnd: "Round", dry_run: bool = False) -> dict:
+    clip = m.clips.batch(b)
+    est = m.clips.payload_estimate(b, clip)
+    prompt = render(m, b, rnd)
+    schema = json.loads((m.data / "prompts" / rnd.schema).read_text())
+    meta = {"batch": b["id"], "kind": b["kind"], "version": rnd.version,
             "segments": [e["label"] for e in b["endings"]], "payload_est_bytes": int(est),
             "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest()[:16]}
     return astra.ask(m.id, prompt, schema, start=0.0, dur=b["dur_s"], clip=clip, payload_est=est,
-                     fps=b["fps"], res=E.H, modalities=("frames",), effort="low",
-                     purpose=f"adjudication {b['id']} ({b['kind']}, {len(b['endings'])} segments)",
-                     tag=f"adjudication_{b['id']}_{VERSION}", meta=meta, dry_run=dry_run)
+                     fps=b["fps"], res=K.H, modalities=("frames",), effort="low",
+                     purpose=rnd.purpose(b), tag=f"adjudication_{b['id']}_{rnd.version}", meta=meta,
+                     dry_run=dry_run)
 
 
-def result(m: Match, b: dict) -> dict | None:
-    p = C.work_dir(m.id) / "astra" / f"adjudication_{b['id']}_{VERSION}.json"
-    if not p.exists():
+def result(m: Match, b: dict, version: str = VERSION) -> dict | None:
+    """The cached answer of batch b for `version`, if it asked exactly b's segments."""
+    r = m.index.tag(f"adjudication_{b['id']}_{version}")
+    if r is None:
         return None
-    r = json.loads(p.read_text())
     return r if (r.get("meta") or {}).get("segments") == [e["label"] for e in b["endings"]] else None
+
+
+def merged(r: dict | None) -> bool:
+    """An answer the merges use: status ok with an answer. Deliberately preserved (A-5): unlike
+    the endings and chunk jobs, frames_complete is not checked (all 11 cached answers have it)."""
+    return bool(r and r.get("status") == "ok" and r.get("answer"))
 
 
 def merge(m: Match, batches: list[dict]) -> dict:
@@ -132,7 +151,7 @@ def merge(m: Match, batches: list[dict]) -> dict:
     calls = {}
     for b in batches:
         r = result(m, b)
-        if not (r and r.get("status") == "ok" and r.get("answer")):
+        if not merged(r):
             continue
         calls[b["id"]] = {"key": r["key"], "usage": r["usage"], "notes": r["answer"]["notes"],
                           "fps": b["fps"], "frames_complete": r["answer"]["frames_complete"]}
@@ -196,7 +215,7 @@ def _not_point(r: dict) -> bool:
 
 
 def round2_targets(m: Match) -> list[dict]:
-    p = m.work / "round2_targets.json"
+    p = m.job_dir / "round2_targets.json"
     if p.exists():
         return json.loads(p.read_text())
     rs = list(m.fused.values())
@@ -214,7 +233,7 @@ def round2_targets(m: Match) -> list[dict]:
     out = [{"rally": k, "why": why[k], "winner_before": m.fused[k]["winner_team"],
             "confidence_before": m.fused[k].get("confidence"), "start_t": m.fused[k]["start_t"],
             "end_t": m.fused[k]["end_t"]} for k in ids if k in why and k not in done]
-    m.work.mkdir(parents=True, exist_ok=True)
+    m.job_dir.mkdir(parents=True, exist_ok=True)
     jsonio.write_json(p, out)
     return out
 
@@ -227,64 +246,26 @@ def plan_round2(m: Match) -> list[dict]:
         n = int(round((t1 - t0) * R2_FPS))
         lu = C.lineup_at(m.lus, (t0 + t1) / 2)
         near = lu["near"]
-        far = "B" if near == "A" else "A"
+        far = J.opposite(near)
         segs.append({"rally": tg["rally"].lower() + "_r2", "label": tg["rally"], "fusion_rally": tg["rally"],
                      "t0": round(t0, 3), "t1": round(t0 + n / R2_FPS, 3), "frames": n,
                      "cut": t0 > tg["start_t"] - 0.5, "near_team": near, "far_team": far,
                      "near": lu["teams"][near], "far": lu["teams"][far]})
-    n_b = len(E._greedy([e["frames"] for e in segs], R2_MAX_FRAMES))
-    cap = next(c for c in range(max(e["frames"] for e in segs), R2_MAX_FRAMES + 1)
-               if len(E._greedy([e["frames"] for e in segs], c)) <= n_b)
     out = []
-    for i, idx in enumerate(E._greedy([e["frames"] for e in segs], cap)):
-        b, t = [segs[j] for j in idx], 0.0
-        for j, e in enumerate(b):
-            t += E.GAP_FRAMES / R2_FPS if j else 0.0
-            e["clip_t0"] = round(t, 3)
-            t += e["frames"] / R2_FPS
+    for i, b in enumerate(K.pack([e["frames"] for e in segs], segs, cap=R2_MAX_FRAMES)):
+        t = K.layout(b, R2_FPS)
         out.append({"id": f"k{i + 1:02d}", "kind": "round2", "fps": R2_FPS, "dur_s": round(t, 3),
                     "frames": int(round(t * R2_FPS)), "endings": b})
-    jsonio.write_json(m.work / "plan_round2.json", out)
+    jsonio.write_json(m.job_dir / "plan_round2.json", out)
     return out
-
-
-def render_round2(m: Match, b: dict) -> str:
-    tpl = (m.data / "prompts" / R2_TEMPLATE).read_text()
-    players = "\n".join(f"- {m.descriptor(p)}" for p in ("P1", "P2", "P3", "P4"))
-    labels = "\n".join(f"- {e['label']} (clip {e['clip_t0']:.2f}-{e['clip_t0'] + e['frames'] / b['fps']:.2f} s"
-                       f"{', joined mid-rally' if e['cut'] else ''}): near = {' + '.join(e['near'])}, "
-                       f"far = {' + '.join(e['far'])}" for e in b["endings"])
-    return tpl.format(fps=f"{b['fps']:g}", players=players, labels=labels)
-
-
-def run_round2_batch(m: Match, b: dict, dry_run: bool = False) -> dict:
-    clip = E.build_batch(m, b)
-    est = E.payload_estimate(m, b, clip)
-    prompt = render_round2(m, b)
-    schema = json.loads((m.data / "prompts" / R2_SCHEMA).read_text())
-    meta = {"batch": b["id"], "kind": "round2", "version": R2_VERSION,
-            "segments": [e["label"] for e in b["endings"]], "payload_est_bytes": int(est),
-            "prompt_sha256": hashlib.sha256(prompt.encode()).hexdigest()[:16]}
-    return astra.ask(m.id, prompt, schema, start=0.0, dur=b["dur_s"], clip=clip, payload_est=est,
-                     fps=b["fps"], res=E.H, modalities=("frames",), effort="low",
-                     purpose=f"adjudication round 2 {b['id']} ({len(b['endings'])} rallies)",
-                     tag=f"adjudication_{b['id']}_{R2_VERSION}", meta=meta, dry_run=dry_run)
-
-
-def result_round2(m: Match, b: dict) -> dict | None:
-    p = C.work_dir(m.id) / "astra" / f"adjudication_{b['id']}_{R2_VERSION}.json"
-    if not p.exists():
-        return None
-    r = json.loads(p.read_text())
-    return r if (r.get("meta") or {}).get("segments") == [e["label"] for e in b["endings"]] else None
 
 
 def merge_round2(m: Match, batches: list[dict]) -> dict:
     tg = {t["rally"]: t for t in round2_targets(m)}
     rallies, calls = {}, {}
     for b in batches:
-        r = result_round2(m, b)
-        if not (r and r.get("status") == "ok" and r.get("answer")):
+        r = result(m, b, R2_VERSION)
+        if not merged(r):
             continue
         calls[b["id"]] = {"key": r["key"], "usage": r["usage"], "notes": r["answer"]["notes"],
                           "frames_complete": r["answer"]["frames_complete"]}
@@ -328,6 +309,85 @@ def merge_round2(m: Match, batches: list[dict]) -> dict:
     return doc["round2"]
 
 
+# ---------------------------------------------------------------------------- the job
+def show_plan_round1(batches: list[dict]) -> None:
+    for b in batches:
+        print(b["id"], b["kind"], b["fps"], b["frames"], [e["label"] for e in b["endings"]])
+
+
+def show_plan_round2(batches: list[dict]) -> None:
+    for b in batches:
+        print(b["id"], b["frames"], [e["label"] for e in b["endings"]])
+    n = sum(b["frames"] for b in batches)
+    print(f"{len(batches)} calls, {n} frames, est input "
+          f"~{len(batches) * astra.CALL_OVERHEAD_TOKENS + n * astra.PANEL_FRAME_TOKENS_R2:,}")
+
+
+def show_merge_round1(m: Match, batches: list[dict]) -> None:
+    d = merge(m, batches)
+    print(json.dumps({k: d[k] for k in ("q1_set1_game2_winners", "q2_missing_points", "q3_real_points")}, indent=1)[:6000])
+
+
+def show_merge_round2(m: Match, batches: list[dict]) -> None:
+    print(json.dumps(merge_round2(m, batches)["summary"], indent=1))
+
+
+@dataclass(frozen=True)
+class Round:
+    """One adjudication round: its prompt version and how it plans, names, merges and reports."""
+    version: str
+    template: str
+    schema: str
+    plan: Callable[[Match], list[dict]]
+    purpose: Callable[[dict], str]          # the ledger's purpose of a batch's call
+    show_plan: Callable[[list[dict]], None]
+    show_merge: Callable[[Match, list[dict]], None]
+    flush: bool                             # progress lines flushed at once (round 2 did, round 1 not)
+
+
+ROUNDS = {
+    1: Round(VERSION, TEMPLATE, SCHEMA, plan,
+             lambda b: f"adjudication {b['id']} ({b['kind']}, {len(b['endings'])} segments)",
+             show_plan_round1, show_merge_round1, flush=False),
+    2: Round(R2_VERSION, R2_TEMPLATE, R2_SCHEMA, plan_round2,
+             lambda b: f"adjudication round 2 {b['id']} ({len(b['endings'])} rallies)",
+             show_plan_round2, show_merge_round2, flush=True),
+}
+
+
+class AdjudicationJob(J.AstraJob):
+    """The run loop of one round. Deliberately preserved (A-3): no failure cap, an error other
+    than quota/refused propagates (traceback), progress is printed (not STATUS.md), and every
+    fresh answer is reported as it is: none counts as unusable."""
+    max_fails = None
+    catch_errors = False
+
+    def __init__(self, m: Match, rnd: Round):
+        super().__init__(lambda msg: print(msg, flush=rnd.flush), m.index)
+        self.m, self.rnd = m, rnd
+
+    def answered(self, b: dict) -> bool:
+        """Skipped by `run`: a cached answer with status ok (frames_complete is not checked)."""
+        r = result(self.m, b, self.rnd.version)
+        return bool(r and r.get("status") == "ok")
+
+    def call(self, b: dict, dry_run: bool) -> dict:
+        return run_batch(self.m, b, self.rnd, dry_run)
+
+    def accept(self, b: dict, r: dict) -> bool:
+        return True
+
+    def report_ok(self, b: dict, r: dict) -> str:
+        return f"{b['id']} {r.get('status')} {r['usage']['input_tokens']} {(r.get('answer') or {}).get('notes', '')[:150]}"
+
+    def report_quota(self, b: dict, e: Exception) -> str:
+        return f"STOPPED: credits/rate limit {str(e)[-200:]}"
+
+    def report_refused(self, b: dict, e: Exception) -> str:
+        return f"STOPPED: {e}"
+
+
+@J.cli_errors
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["plan", "run", "merge"])
@@ -337,63 +397,17 @@ def main() -> int:
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
     m = Match(a.match or C.default_match())
-    if a.round == 2:
-        return main_round2(m, a)
-    batches = plan(m)
+    rnd = ROUNDS[2] if a.round == 2 else ROUNDS[1]      # any other --round value means round 1
+    batches = rnd.plan(m)
     if a.cmd == "plan":
-        for b in batches:
-            print(b["id"], b["kind"], b["fps"], b["frames"], [e["label"] for e in b["endings"]])
+        rnd.show_plan(batches)
         return 0
     if a.cmd == "merge":
-        d = merge(m, batches)
-        print(json.dumps({k: d[k] for k in ("q1_set1_game2_winners", "q2_missing_points", "q3_real_points")}, indent=1)[:6000])
+        rnd.show_merge(m, batches)
         return 0
-    for b in batches:
-        if a.only and b["id"] not in a.only.split(","):
-            continue
-        if result(m, b) and result(m, b).get("status") == "ok":
-            continue
-        try:
-            r = run_batch(m, b, a.dry_run)
-        except astra.AstraQuotaError as e:
-            print("STOPPED: credits/rate limit", str(e)[-200:])
-            return 3
-        except astra.AstraRefused as e:
-            print("STOPPED:", e)
-            return 4
-        if not a.dry_run:
-            print(b["id"], r.get("status"), r["usage"]["input_tokens"], (r.get("answer") or {}).get("notes", "")[:150])
-    return 0
-
-
-def main_round2(m: Match, a) -> int:
-    batches = plan_round2(m)
-    if a.cmd == "plan":
-        for b in batches:
-            print(b["id"], b["frames"], [e["label"] for e in b["endings"]])
-        n = sum(b["frames"] for b in batches)
-        print(f"{len(batches)} calls, {n} frames, est input ~{len(batches) * 23000 + n * 222:,}")
-        return 0
-    if a.cmd == "merge":
-        print(json.dumps(merge_round2(m, batches)["summary"], indent=1))
-        return 0
-    for b in batches:
-        if a.only and b["id"] not in a.only.split(","):
-            continue
-        r = result_round2(m, b)
-        if r and r.get("status") == "ok":
-            continue
-        try:
-            r = run_round2_batch(m, b, a.dry_run)
-        except astra.AstraQuotaError as e:
-            print("STOPPED: credits/rate limit", str(e)[-200:])
-            return 3
-        except astra.AstraRefused as e:
-            print("STOPPED:", e)
-            return 4
-        if not a.dry_run:
-            print(b["id"], r.get("status"), r["usage"]["input_tokens"], (r.get("answer") or {}).get("notes", "")[:150], flush=True)
-    return 0
+    job = AdjudicationJob(m, rnd)
+    return job.run(batches, dry_run=a.dry_run,
+                   skip=lambda b: bool(a.only and b["id"] not in a.only.split(",")) or job.answered(b))
 
 
 if __name__ == "__main__":
