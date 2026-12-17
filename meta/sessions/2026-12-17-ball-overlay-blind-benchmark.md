@@ -111,8 +111,6 @@ Caveats:
 
 ## Not done
 
-- Plan step E, one Astra Playwright playback audit of the overlay, was skipped: the user redirected
-  toward path accuracy before it ran.
 - The 21 disputed TEST frames in `human_queue.json` are not judged.
 
 ## Next steps (pending the user's choice)
@@ -121,3 +119,38 @@ Caveats:
    than per-frame position.
 2. **3D flights behind the stats**: bounce points, in/out and speed. The verified ball positions in
    `ball_random.json` can be reused to check the flights.
+
+## Closing decision (user, 2026-12-17)
+
+- Per-frame accuracy work stops here: we are in diminishing returns. The user agreed that per-frame
+  99% was a stricter bar than usability needs.
+- Next, as separate tasks (meta/TASKS.md, "Ball overlay after the blind benchmark"):
+  - a continuity check of the ball track. It should remove the most visible glitches (jumps to the
+    hall, roof or neighbour courts), worth roughly +0.7 points per frame but far more in glitches
+    per rally;
+  - the lob pointer at the top edge, and no marker pinned to the bottom edge;
+  - a dedicated session on the 3D flights behind the stats (bounces, in/out, speed), reusing this
+    label set as ground truth.
+- Not worth the time: lowering the verifier cut, static/off-court per-frame rules (net-negative
+  on TUNE), retraining the detector for <1 point.
+
+## Step E: Astra playback audit (one call)
+
+- 5 viewer clips of ~6 s (R010 732, R021 993, R104 3240, R127 3987, R168 4850), recorded with
+  scripts/browser.cjs, joined to 32 s, fps 4, res 340, 130 frames. Delivery verified; 52,856 in /
+  2,624 out tokens. Files: work/court7_2026-12-16/astra/browser/overlay_audit/ (result.json,
+  clips_and_comparison.json), ball_overlay_audit_1.json, logged in meta/ASTRA_USAGE.md.
+- Verdict per clip: the marker "mostly" follows the ball, including through most hits.
+- Confirmed with high confidence: the off-court jumps te0363 (hall), te0662 (outside the right
+  wall), te0746 (over the right neighbour court). te0853 was seen as a lag. te0846 (missing at
+  contact) was seen but marked unsure. te0399 was not confirmed at its exact time.
+- New: a second off-court run in R104 (3238.96–3239.40, 0.45 s, verifier conf 0.76–0.99), and
+  marker gaps around the R127 jump. These are the same class the continuity check targets.
+- New, unverified: on fast shots the overlay may be drawn 1–3 frames BEHIND the video picture
+  (two stills checked: the marker sits on the track sample for an earlier time). The tracker is
+  right, so this points at the viewer's render sync (web/js/viewer/clock.js pictureTime, rAF), not
+  ball.json. Recorded in headless Chromium on a busy box, so check in a real browser first.
+- Tooling problem: `~/.codex/config.toml` no longer defines `local-video`, so the flag
+  `-c mcp_servers.local-video.enabled=false` in pipeline/astra.py CODEX_FLAGS makes codex reject
+  its config (a zero-token failure). The audit removed it for its own run only; astra.py itself
+  still needs the fix.

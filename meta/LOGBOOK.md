@@ -479,4 +479,4 @@ See [session report](sessions/2026-12-17-ball-overlay-blind-benchmark.md).
   classes; the whole TUNE round bought 3 errors of 255.
 - The user questioned the per-frame bar: ball PATHS matter more. Next step is the user's choice:
   on-video path continuity or the 3D flights behind the stats.
-- Not done: plan step E (Astra Playwright playback audit), skipped after the redirect.
+- Step E, one Astra playback audit of 5 viewer clips: it confirmed the three off-court jumps, found a fourth off-court run in R104, and suggested the overlay may lag the picture 1–3 frames on fast shots (unverified, headless). pipeline/astra.py needs the stale `local-video` codex flag removed.

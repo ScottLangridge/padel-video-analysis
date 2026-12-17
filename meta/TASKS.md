@@ -123,3 +123,13 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [ ] Serve gallery: far-end servers are small at the 2.5× crop; zoom by contact depth (more for the far end).
 - [ ] Uncertainty elsewhere: Insights headlines ("based on N, x% low-confidence"), Serves tables, Rallies.
 - [ ] `reaction` runs once per line-up slice for the team columns (~0.1 s each on the real match); share per-event results with the slices if it matters.
+
+## Ball overlay after the blind benchmark (2026-12-17; per-frame work closed at 97.8% on TEST)
+- [x] Blind random benchmark (TUNE/TEST) + adjudication; TEST 397/406 = 97.8% [95.8, 98.8]; detector ceiling 98.8% (meta/sessions/2026-12-17-ball-overlay-blind-benchmark.md)
+- [ ] Continuity check of the ball track: suppress one-frame/short jumps to off-court objects (hall, roof, neighbour courts: TEST te0363, te0662, te0746; false markers te0633, te0806). Measure glitches per rally, not only per-frame accuracy; TEST has been seen, so use it only as a sanity check.
+- [ ] Lob pointer: marker pinned to the top edge that follows the ball while it is above the frame (user policy B; smooth ball→pointer transition only if nearly free).
+- [ ] Do not draw a marker pinned to the bottom edge when the ball leaves the bottom of the frame (TEST te0772).
+- [ ] Separate session: accuracy of the 3D flights behind the stats (bounce points, in/out, speed). Reuse the verified positions in data/court7_2026-12-16/labels/ball_random.json as ground truth.
+- [ ] Optional: 21 adjudicator disagreements await a human in work/court7_2026-12-16/balllab/human_queue.json (cannot change the conclusion).
+- [ ] Check in a real browser whether the ball overlay is drawn 1–3 frames behind the picture on fast shots (Astra audit, headless; web/js/viewer/clock.js pictureTime + rAF).
+- [ ] pipeline/astra.py CODEX_FLAGS: drop `-c mcp_servers.local-video.enabled=false` (the server is gone from ~/.codex/config.toml, so codex rejects its config).
