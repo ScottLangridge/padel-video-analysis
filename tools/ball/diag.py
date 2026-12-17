@@ -46,9 +46,9 @@ import config
 from ball_cache import BallCache, load_calibration, window_tag
 from ball_camera import Camera
 from ball_detect import Cands
+from ball_image import VERIFIER_CUT
 
 PROXY_FPS = 25.0
-VERIFIER_CUT = 0.44            # ball_image.image_samples
 SPEED_BINS = (0, 10, 30, 60, math.inf)   # source px per proxy frame (40 ms)
 
 

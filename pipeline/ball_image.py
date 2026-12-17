@@ -10,6 +10,29 @@ import math
 
 import numpy as np
 
+# Units: positions in 1080p px (`scale` = image height / DECODER_REF_HEIGHT), time in 20 ms steps
+# (one 50 fps frame), so velocities are px per 20 ms. The overlay was tuned with these values.
+DECODER_REF_HEIGHT = 1080
+VERIFIER_CUT = .44        # observations scoring below this are not used at all
+# _decode: path score in heuristic log weights
+REWARD_GAIN, REWARD_BIAS = 3.4, 1.65   # an observation adds REWARD_GAIN * score - REWARD_BIAS
+RESTART_COST = 4.8        # a new run costs about four strong observations
+MAX_GAP = 16              # longest gap (20 ms steps) bridged between two observations of a run
+MAX_SPEED = 140           # fastest image motion between two observations (px per 20 ms)
+SIGMA0, SIGMA_REL, SIGMA_SPEED = 1.65, .12, .04   # velocity residual sigma = SIGMA0 + (SIGMA_REL + SIGMA_SPEED * speed) * steps
+RESIDUAL_WEIGHT, RESIDUAL_CAP = .7, 4.0          # cost of a velocity change: min(CAP, WEIGHT * log1p((residual / sigma)^2))
+MIN_SPEED = 1.4           # below this image speed a blob is suppressed as stationary (cost MIN_SPEED - speed)
+FAST_SPEED, FAST_SCALE = 45, 20   # above FAST_SPEED: cost (speed - FAST_SPEED) / FAST_SCALE
+GAP_COST = .19            # per 20 ms step of gap beyond one frame
+KEEP_EDGES = 8            # best incoming edges kept per observation
+# image_samples
+MIN_RUN_PTP = 20          # a run must move this far (1080p px) ...
+STRONG_RUN = .97          # ... or have one observation scoring at least this; else a hand or a shoe
+HOLD_CONF = .45           # confidence decay per frame of an extrapolated (held / extended / joined) point
+NEAR_DECAY = .8           # interpolated confidence x NEAR_DECAY ** (frames to the nearest observation)
+SIDE_RUN = 12             # observations at 50 fps (about 0.25 s): shorter runs can be a neighbouring court's ball
+SIDE_X = 20.0             # m: floor projections this far out of the centre line are neighbouring courts
+
 
 def _decode(rows, scale=1.0, fps=50.0):
     """Second-order dynamic program, keeping the best path into each directed edge.
@@ -25,14 +48,14 @@ def _decode(rows, scale=1.0, fps=50.0):
     restart = best
     start = 0
     for i, (f, x, y, p) in enumerate(nodes):
-        while (f - nodes[start][0]) * dt > 16:
+        while (f - nodes[start][0]) * dt > MAX_GAP:
             start += 1
         if i and f != nodes[i - 1][0]:
             restart = best
         # A new run costs about four strong observations. The traceback entry
         # records a break so the output does not interpolate over a restart.
-        reward = 3.4 * p - 1.65
-        incoming = [(restart[0] - 4.8 + reward, None, None, 0, (i, True, restart[1]))]
+        reward = REWARD_GAIN * p - REWARD_BIAS
+        incoming = [(restart[0] - RESTART_COST + reward, None, None, 0, (i, True, restart[1]))]
         for j in range(start, i):
             g, u, v, _ = nodes[j]
             gap = (f - g) * dt
@@ -40,7 +63,7 @@ def _decode(rows, scale=1.0, fps=50.0):
                 break
             vx, vy = (x-u)/gap, (y-v)/gap
             speed = math.hypot(vx, vy)
-            if speed > 140:
+            if speed > MAX_SPEED:
                 continue
             # Ballistic image motion changes smoothly, even across a skipped
             # frame. Centroid noise dominates slow motion, perspective fast motion.
@@ -49,18 +72,18 @@ def _decode(rows, scale=1.0, fps=50.0):
                 if score <= top:
                     break
                 if ax is not None:
-                    sigma = 1.65 + (.12 + .04 * speed) * (gap + span)
+                    sigma = SIGMA0 + (SIGMA_REL + SIGMA_SPEED * speed) * (gap + span)
                     residual = math.hypot(vx - ax, vy - ay)
-                    score -= min(4.0, .7 * math.log1p((residual/sigma)**2))
+                    score -= min(RESIDUAL_CAP, RESIDUAL_WEIGHT * math.log1p((residual/sigma)**2))
                 if score > top:
                     top, prev = score, link
             # Suppress stationary blobs and implausibly fast transitions.
-            top += reward - max(0., 1.4-speed) - max(0., (speed-45)/20)
-            top -= .19 * max(0., gap-dt)
+            top += reward - max(0., MIN_SPEED-speed) - max(0., (speed-FAST_SPEED)/FAST_SCALE)
+            top -= GAP_COST * max(0., gap-dt)
             if top > incoming[0][0]:
                 incoming.append((top, vx, vy, gap, (i, False, prev)))
         incoming.sort(key=lambda edge: -edge[0])
-        states.append(incoming[:8])
+        states.append(incoming[:KEEP_EDGES])
         if incoming[0][0] > best[0]:
             best = incoming[0][0], incoming[0][4]
 
@@ -91,7 +114,7 @@ def _extend(edge, fps, scale):
     if not n or distance < 1.5:
         return edge
     times = -np.sign(t[1])*np.arange(n, 0, -1)
-    extra = np.column_stack((f[0]+times, pos[0]+times[:,None]*dt*velocity, .45**np.abs(times)))
+    extra = np.column_stack((f[0]+times, pos[0]+times[:,None]*dt*velocity, HOLD_CONF**np.abs(times)))
     return np.vstack((extra, edge))
 
 
@@ -119,11 +142,8 @@ def _hold(edge, fps, scale, frames=3, reach=12., max_speed=None):
     norm = np.linalg.norm(step, axis=1)
     limit = reach * scale
     step *= np.minimum(1., limit / np.maximum(norm, 1e-9))[:, None]
-    extra = np.column_stack((f[0] + times, edge[0, 1:3] + step, .45**np.abs(times)))
+    extra = np.column_stack((f[0] + times, edge[0, 1:3] + step, HOLD_CONF**np.abs(times)))
     return np.vstack((extra, edge))
-
-
-SIDE_RUN = 12          # observations at 50 fps (about 0.25 s)
 
 
 def _interpolate(run, t, scale):
@@ -207,7 +227,7 @@ def _join(runs, scale, gap=6, tol=4.):
         if point is None:
             out.append(run)
         else:
-            out[-1] = np.vstack((out[-1], [*point, .45], run))
+            out[-1] = np.vstack((out[-1], [*point, HOLD_CONF], run))
     return out
 
 
@@ -217,13 +237,13 @@ def image_samples(rows, frames, scale=1., fps=50., hold=None, size=None, join=No
     hold: kwargs for _hold, or False. size: (width, height) of the source image; samples outside it are dropped
     (a ball above the top edge gets no marker). join: kwargs for _join, or False.
     side: optional function (N, 2) uv -> bool, True where an observation's floor projection
-    lies far beyond our court's sidelines (see SIDE_RUN)."""
-    rows = rows[rows[:, 3] >= .44]
+    lies far beyond our court's sidelines (see SIDE_RUN, SIDE_X)."""
+    rows = rows[rows[:, 3] >= VERIFIER_CUT]
     rows = rows[np.argsort(rows[:, 0], kind="stable")]
     out = {k: np.full(len(frames), np.nan) for k in ("u", "v", "image_conf", "image_run")}
     # Slow, short paths often track a hand or a shoe.
     runs = [run for run in _decode(rows, scale, fps)
-            if np.ptp(run[:,1:3], axis=0).max() >= 20 * scale or run[:,3].max() >= .97]
+            if np.ptp(run[:,1:3], axis=0).max() >= MIN_RUN_PTP * scale or run[:,3].max() >= STRONG_RUN]
     # A brief run seen beyond our sidelines is a ball on a neighbouring court, usually
     # picked up while our ball is lost against the background (a lob at its apex).
     # Long runs there are our lobs: their floor projection lies far out too.
@@ -238,7 +258,7 @@ def image_samples(rows, frames, scale=1., fps=50., hold=None, size=None, join=No
         mask = (frames >= f[0]) & (frames <= f[-1])
         t = frames[mask]
         xy, near = _interpolate(run, t, scale)
-        confidence = np.interp(t, f, p) * .8**near
+        confidence = np.interp(t, f, p) * NEAR_DECAY**near
         if size is not None:
             inside = ((xy >= 0) & (xy <= np.asarray(size, float) - 1)).all(axis=1)
             t, xy, confidence = t[inside], xy[inside], confidence[inside]

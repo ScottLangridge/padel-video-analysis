@@ -137,7 +137,7 @@ def rally_samples(rec: dict, cam: Camera, rate=25.0) -> dict:
     fps = rec["fps"]
     for j, f in enumerate(rec["flights"]):
         t1 = f["t1"]
-        if f["terminal"] and "inlier_vs" in f:          # v3: no track of the dead ball
+        if f["terminal"]:          # no track of the dead ball
             _, t_dead, _, _ = flight_events(f, rec)
             if t_dead is not None:
                 t1 = min(t1, t_dead + P["dead_tail"])
@@ -167,40 +167,145 @@ def _event_conf(f: dict, t: float, fps: float) -> float:
     return round(q * (1.0 if before and after else 0.75 if before or after else 0.4), 3)
 
 
-SIDE_X = 20.0     # m: floor projections this far out are neighbouring courts (ball_image.SIDE_RUN)
+# ---------------------------------------------------------------------------
+# Video overlay columns: the image track
+# ---------------------------------------------------------------------------
 
-
-def overlay_samples(match: str, rec: dict, cam: Camera, sm: dict):
-    """Update only image-space columns, leaving 3D estimates and events untouched."""
-    # Legacy checkpoints may lack the candidate and verifier caches. In that case
-    # preserve the old projection and confidence, with one run per physics flight.
-    sm["image_conf"] = sm["conf"]
-    sm["image_run"] = np.where(sm["flight"] < 0, np.nan, sm["flight"])
-    cache = BallCache(match)
+def load_scored_candidates(cache: BallCache, rec: dict) -> np.ndarray | None:
+    """[frame, u, v, verifier score] rows of a rally window's candidates, or None without both the
+    candidate and the verifier cache."""
     cp, vp = cache.cands(rec["t0"], rec["t1"]), cache.verif(rec["t0"], rec["t1"])
     if not os.path.exists(cp) or not os.path.exists(vp):
-        return
-    with np.load(cp) as cache:
-        candidates = cache["cands"]
+        return None
+    with np.load(cp) as z:
+        candidates = z["cands"]
     scores = np.load(vp)
     if len(candidates) != len(scores):
         raise ValueError(f"{rec['id']}: verifier cache and candidate count differ")
-    rows = np.column_stack((candidates[:, :3], scores))
+    return np.column_stack((candidates[:, :3], scores))
+
+
+def overlay_samples(match: str, rec: dict, cam: Camera, sm: dict):
+    """Set the image-space columns of the rally samples sm (u, v, image_conf, image_run) from the
+    image track, leaving the 3D estimates and events untouched."""
+    # Without the candidate and verifier caches (e.g. `track --skip-verifier`) the image columns
+    # keep the 3D projection and its confidence, with one run per physics flight.
+    sm["image_conf"] = sm["conf"]
+    sm["image_run"] = np.where(sm["flight"] < 0, np.nan, sm["flight"])
+    rows = load_scored_candidates(BallCache(match), rec)
+    if rows is None:
+        return
     fps = rec["fps"]
     frames = np.arange(round(rec["t0"] * fps), round(rec["t1"] * fps))
     if not len(frames):
         return
+
     def side(uv):
         # Floor point beyond SIDE_X of the centre line, in front of the camera.
         X = cam.ground(uv)
-        return (np.abs(X[:, 0]) > SIDE_X) & (cam.depth(X) > 0)
+        return (np.abs(X[:, 0]) > ball_image.SIDE_X) & (cam.depth(X) > 0)
 
-    image = ball_image.image_samples(rows, frames, cam.size[1]/1080., fps, size=cam.size, side=side)
+    image = ball_image.image_samples(rows, frames, cam.size[1] / ball_image.DECODER_REF_HEIGHT, fps,
+                                     size=cam.size, side=side)
     image["t"] = frames / fps
     ball_sync.align(match, image, rec)
     idx = np.clip(np.rint(sm["t"] * fps).astype(int) - frames[0], 0, len(frames)-1)
     for k in ("u", "v", "image_conf", "image_run"):
         sm[k] = image[k][idx]
+
+
+# ---------------------------------------------------------------------------
+# ball.json
+# ---------------------------------------------------------------------------
+
+# track columns: (unit, scale); stored as int(round(value / scale)), null where unknown
+TRACK_COLUMNS = {"u": ("px", 1), "v": ("px", 1), "x": ("m", 0.01), "y": ("m", 0.01), "z": ("m", 0.01),
+                 "conf": ("", 0.01), "flight": ("", 1), "image_conf": ("", 0.01), "image_run": ("", 1)}
+
+
+def _quantise(a, sc) -> list:
+    return [None if not np.isfinite(v) else int(round(v / sc)) for v in a]
+
+
+def track_span(sm: dict, rally_id: str, last_t1: float, rate_hz: float):
+    """(span, new last_t1): the track group span of a rally's samples from last_t1 on (the padded
+    windows of close rallies may overlap; the earlier rally keeps the overlap), or (None, last_t1)
+    when nothing is left. 3D columns are null outside the flights."""
+    keep = sm["t"] >= last_t1 - 1e-9
+    if not keep.any():
+        return None, last_t1
+    i0 = int(np.argmax(keep))
+    n = len(sm["t"]) - i0
+    data = {k: _quantise(sm[k][i0:], sc) for k, (_, sc) in TRACK_COLUMNS.items() if k != "flight"}
+    fl = sm["flight"][i0:]
+    data["flight"] = [None if j < 0 else int(j) for j in fl]
+    for k in ("x", "y", "z", "conf"):
+        data[k] = [None if fl[i] < 0 else v for i, v in enumerate(data[k])]
+    span = {"t0": round(float(sm["t"][i0]), 3), "n": int(n), "rally_id": rally_id, "data": {"ball": data}}
+    return span, float(sm["t"][-1]) + 1.0 / rate_hz
+
+
+def contact_row(c: dict) -> dict:
+    """A live contact (flight_events) rounded for output: kind, time, position, velocities, conf."""
+    return {"type": c["type"], "kind": c["kind"], "t": round(c["t"], 3),
+            "pos": [round(float(v), 3) for v in c["pos"]],
+            "v_in": [round(float(v), 2) for v in c["v_in"]],
+            "v_out": [round(float(v), 2) for v in c["v_out"]],
+            "conf": c["conf"], "evidence": c["evidence"],
+            **{k: c[k] for k in ("wall", "in", "before_hit") if k in c}}
+
+
+def _court_px(X, cam: Camera) -> dict:
+    """court (x, y), z and px of a 3D point, rounded for output."""
+    return {"court": [round(float(X[0]), 2), round(float(X[1]), 2)], "z": round(float(X[2]), 2),
+            "px": [round(float(v), 1) for v in cam.project(X[None])[0]]}
+
+
+def hit_event(f: dict, rec: dict, cam: Camera, fid: str) -> dict:
+    """The racket contact that starts flight f (at the fitted start of its path)."""
+    p0 = flight_chain(f).p0
+    hs = f["hit_support"]
+    return {"type": "hit", "t": round(f["t0"], 3), **_court_px(p0, cam),
+            "player": f["hitter"], "shot_type": f["shot_type"],
+            "conf": _event_conf(f, f["t0"], rec["fps"]), "rms_px": f["rms_px"],
+            "ext": {"rally_id": rec["id"], "flight": fid, "t_astra": f["t_anchor"],
+                    "no_contact_score": no_contact_score(hs), "hit_support": hs}}
+
+
+def contact_event(c: dict, f: dict, rec: dict, cam: Camera, fid: str) -> dict:
+    """A bounce / wall / net event from an output contact row c of flight f."""
+    X = np.array(c["pos"])
+    e = {"type": c["type"], "t": c["t"], **_court_px(X, cam),
+         "conf": c["conf"], "v_in": c["v_in"], "v_out": c["v_out"],
+         "rms_px": f["rms_px"], "ext": {"rally_id": rec["id"], "flight": fid, "kind": c["kind"]}}
+    if c["evidence"] is not None:
+        e["ext"]["evidence"] = c["evidence"]
+    if c["type"] == "wall":
+        e["wall"] = c["wall"]
+    if "in" in c:
+        e["in"] = c["in"]
+    if c.get("before_hit"):
+        e["ext"]["before_hit"] = True     # own-side bounce of the incoming ball
+    return e
+
+
+def flight_row(f: dict, rec: dict, fid: str, rows: list, t_dead, outcome, first_in) -> dict:
+    """The flights[] entry of flight f (rows: its output contact rows)."""
+    return {"id": fid, "rally_id": rec["id"], "index": f["index"], "hitter": f["hitter"],
+            "shot_type": f["shot_type"], "side": f["side"], "t0": round(f["t0"], 3),
+            "t1": round(f["t1"], 3), "t_astra": f["t_anchor"], "terminal": f["terminal"],
+            "contacts": [c["kind"] for c in rows], "outcome": outcome,
+            "t_dead": None if t_dead is None else round(float(t_dead), 3),
+            "ray_s": f.get("ray_s"), "energy_gain": f.get("energy_gain"),
+            "hit_support": f["hit_support"], "no_contact_score": no_contact_score(f["hit_support"]),
+            "first_bounce_in": first_in, "quality": round(flight_quality(f), 3),
+            "n_inliers": f["n_inliers"], "n_frames": f["n_frames"], "rms_px": f["rms_px"],
+            "margin": f["margin"], "chain": f["chain"]}
+
+
+def rally_row(rec: dict) -> dict:
+    return {"id": rec["id"], "t0": rec["t0"], "t1": rec["t1"], "quality": rec["quality"],
+            "flights": len(rec["flights"]), "timing_s": rec.get("timing_s")}
 
 
 def export(match: str, rate_hz: float = 25.0) -> str:
@@ -212,89 +317,24 @@ def export(match: str, rate_hz: float = 25.0) -> str:
         with open(p) as fh:
             recs.append(json.load(fh))
     good = sorted((r for r in recs if "error" not in r), key=lambda r: r["t0"])
-    cols = {"u": ("px", 1), "v": ("px", 1), "x": ("m", 0.01), "y": ("m", 0.01), "z": ("m", 0.01),
-            "conf": ("", 0.01), "flight": ("", 1), "image_conf": ("", 0.01), "image_run": ("", 1)}
-    group = {"rate_hz": rate_hz, "columns": {k: {"unit": u, "scale": sc} for k, (u, sc) in cols.items()},
+    group = {"rate_hz": rate_hz, "columns": {k: {"unit": u, "scale": sc} for k, (u, sc) in TRACK_COLUMNS.items()},
              "spans": [], "source": "cv"}
     events, flights, rallies = [], [], []
     last_t1 = -1e9
-
-    def q(a, sc):
-        return [None if not np.isfinite(v) else int(round(v / sc)) for v in a]
-
     for r in good:
         sm = rally_samples(r, cam, rate_hz)
         overlay_samples(match, r, cam, sm)
-        keep = sm["t"] >= last_t1 - 1e-9            # padded windows of close rallies may overlap
-        if keep.any():
-            i0 = int(np.argmax(keep))
-            n = len(sm["t"]) - i0
-            data = {k: q(sm[k][i0:], sc) for k, (_, sc) in cols.items() if k != "flight"}
-            fl = sm["flight"][i0:]
-            data["flight"] = [None if j < 0 else int(j) for j in fl]
-            for k in ("x", "y", "z", "conf"):
-                data[k] = [None if fl[i] < 0 else v for i, v in enumerate(data[k])]
-            group["spans"].append({"t0": round(float(sm["t"][i0]), 3), "n": int(n), "rally_id": r["id"],
-                                   "data": {"ball": data}})
-            last_t1 = float(sm["t"][-1]) + 1.0 / rate_hz
-        fps = r["fps"]
+        span, last_t1 = track_span(sm, r["id"], last_t1, rate_hz)
+        if span is not None:
+            group["spans"].append(span)
         for j, f in enumerate(r["flights"]):
-            ch = flight_chain(f)
             fid = f"{r['id']}.{j}"
-            v3 = "inlier_vs" in f
-            if v3:
-                cs, t_dead, f["outcome"], f["first_bounce_in"] = flight_events(f, r)
-            else:
-                is_serve = f["shot_type"] == "serve"
-                cs, f["outcome"], f["first_bounce_in"] = flight_outcome(ch, f["side"], is_serve,
-                                                                       float(ch.p0[0]) if is_serve else None, f["terminal"])
-                t_dead = None
-                for c in cs:
-                    c["conf"], c["evidence"] = _event_conf(f, c["t"], fps), None
-            f["contacts"] = [{"type": c["type"], "kind": c["kind"], "t": round(c["t"], 3),
-                              "pos": [round(float(v), 3) for v in c["pos"]],
-                              "v_in": [round(float(v), 2) for v in c["v_in"]],
-                              "v_out": [round(float(v), 2) for v in c["v_out"]],
-                              "conf": c["conf"], "evidence": c["evidence"],
-                              **{k: c[k] for k in ("wall", "in", "before_hit") if k in c}} for c in cs]
-            p0 = ch.p0
-            events.append({"type": "hit", "t": round(f["t0"], 3), "court": [round(float(p0[0]), 2), round(float(p0[1]), 2)],
-                           "z": round(float(p0[2]), 2), "px": [round(float(v), 1) for v in cam.project(p0[None])[0]],
-                           "player": f["hitter"], "shot_type": f["shot_type"],
-                           "conf": _event_conf(f, f["t0"], fps), "rms_px": f["rms_px"],
-                           "ext": {"rally_id": r["id"], "flight": fid, "t_astra": f["t_anchor"]}})
-            hs = f.get("hit_support")
-            if "hit_support" in f:
-                events[-1]["ext"]["no_contact_score"] = no_contact_score(hs)
-                events[-1]["ext"]["hit_support"] = hs
-            for c in f["contacts"]:
-                X = np.array(c["pos"])
-                e = {"type": c["type"], "t": c["t"], "court": [round(float(X[0]), 2), round(float(X[1]), 2)],
-                     "z": round(float(X[2]), 2), "px": [round(float(v), 1) for v in cam.project(X[None])[0]],
-                     "conf": c["conf"], "v_in": c["v_in"], "v_out": c["v_out"],
-                     "rms_px": f["rms_px"], "ext": {"rally_id": r["id"], "flight": fid, "kind": c["kind"]}}
-                if c["evidence"] is not None:
-                    e["ext"]["evidence"] = c["evidence"]
-                if c["type"] == "wall":
-                    e["wall"] = c["wall"]
-                if "in" in c:
-                    e["in"] = c["in"]
-                if c.get("before_hit"):
-                    e["ext"]["before_hit"] = True     # own-side bounce of the incoming ball
-                events.append(e)
-            flights.append({"id": fid, "rally_id": r["id"], "index": f["index"], "hitter": f["hitter"],
-                            "shot_type": f["shot_type"], "side": f["side"], "t0": round(f["t0"], 3),
-                            "t1": round(f["t1"], 3), "t_astra": f["t_anchor"], "terminal": f["terminal"],
-                            "contacts": [c["kind"] for c in f["contacts"]], "outcome": f["outcome"],
-                            "t_dead": None if t_dead is None else round(float(t_dead), 3),
-                            "ray_s": f.get("ray_s"), "energy_gain": f.get("energy_gain"),
-                            **({"hit_support": f["hit_support"], "no_contact_score": no_contact_score(f["hit_support"])}
-                               if "hit_support" in f else {}),
-                            "first_bounce_in": f["first_bounce_in"], "quality": round(flight_quality(f), 3),
-                            "n_inliers": f["n_inliers"], "n_frames": f["n_frames"], "rms_px": f["rms_px"],
-                            "margin": f["margin"], "chain": f["chain"]})
-        rallies.append({"id": r["id"], "t0": r["t0"], "t1": r["t1"], "quality": r["quality"],
-                        "flights": len(r["flights"]), "timing_s": r.get("timing_s")})
+            cs, t_dead, outcome, first_in = flight_events(f, r)
+            rows = [contact_row(c) for c in cs]
+            events.append(hit_event(f, r, cam, fid))
+            events += [contact_event(c, f, r, cam, fid) for c in rows]
+            flights.append(flight_row(f, r, fid, rows, t_dead, outcome, first_in))
+        rallies.append(rally_row(r))
     for r in recs:
         if "error" in r:
             rallies.append({"id": r["id"], "error": r["error"], "quality": 0.0})
