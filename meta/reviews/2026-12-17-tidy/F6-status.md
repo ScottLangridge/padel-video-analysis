@@ -1,8 +1,8 @@
 # F6 (analyses + insights + score.js) resume note
 
 Branch: worktree-agent-a79e5b58be5994eaa (based on 761f098, tidy/sturdy-base).
-Last gate-passing commit: 824d9e3 (test.sh 35/35, golden web,model 127/127 identical).
-UI snapshot check last passed at 95dd8f6 (after the last index.js change).
+Last gate-passing commit: e1a65d0 (tidy/sturdy-base 33a74dd merged; test.sh 43/43, golden web,model 127/127).
+UI snapshot check: run on the final commit (see the final report).
 Gates helpers: scratchpad F6/gate.sh, F6/uiwt.sh <commit> (UI check on a detached snapshot).
 
 ## Done
@@ -21,22 +21,19 @@ Gates helpers: scratchpad F6/gate.sh, F6/uiwt.sh <commit> (UI check on a detache
 - N-13 util.js playerById/playerName (e4ae61d).
 - W-15 (F5 request) highlights.js resolvePlaylist(match, id, result?) (21ceddf).
 - N-16 (part) moments.js folded into util.js (824d9e3).
+- F5 request 3: one isNum in analyses/common/num.js; web/index.html modulepreload line (decb7aa).
+- N-8 (part) util.isServeFault re-exports model's; N-17 isPt, NAMED_SHOT_TYPES, SHOT_TYPES (6216b46).
+- N-20 tests/analyses/harness.mjs; N-21 real-match pins -> invariants; score.mjs real optional (747c5e0).
+- docs/ANALYSES.md accuracy (7de9417). Merged tidy/sturdy-base twice (1ec171e, e1a65d0).
 
 ## In progress
 Nothing uncommitted.
 
-## Next steps (each its own commit, gates before each)
-1. F5 request 3: one isNum for the analyses in analyses/common/ (util.js re-exports it). A new
-   module in the eager import graph needs a line in web/index.html's modulepreload list
-   (tests/viewer/run.mjs checks it): add it after merging tidy/sturdy-base, and say so.
-2. N-8 hydrated-field re-derivations (conservative), N-17 constant lists where identical.
-3. N-20 tests/analyses shared harness; N-21 real-match pins -> invariants (list each).
-4. docs/ANALYSES.md accuracy pass; merge tidy/sturdy-base; all three gates; final report.
-Plan changes: the full N-16 split of util.js is deferred: every new module util.js re-exports
-joins the eager graph and needs web/index.html modulepreload lines (F5's file). F5 request 1
-(W-4): lineups.js is already utilities only (partnerships.js split, 06b6393); every export
-the shell uses stays at analyses/lineups.js.
-Notes: shotClip's next-shot lookup requires isNum(t), nextShot does not: not interchangeable.
+## Next steps
+F6 plan complete. Skipped or deferred (reasons in the final report): N-11, N-14 (behaviour /
+view changes), N-16 full util.js split (needs modulepreload lines in web/index.html for every
+new eager module), N-18 (docs only), N-22, N-23 (F8), the remaining N-8 fallbacks, the
+fixed per-rule confidences of N-10, and the rule-local mean/median copies (NaN semantics differ).
 
 ## Needs F5 (outside F6 files)
 - Dead exports in model.js (done by F5).
