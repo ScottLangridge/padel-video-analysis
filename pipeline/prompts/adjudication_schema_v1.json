@@ -1,0 +1,97 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "segments",
+  "frames_complete",
+  "notes"
+ ],
+ "properties": {
+  "segments": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "label",
+     "is_real_point",
+     "points",
+     "evidence",
+     "confidence"
+    ],
+    "properties": {
+     "label": {
+      "type": "string"
+     },
+     "is_real_point": {
+      "type": "string",
+      "enum": [
+       "yes",
+       "no",
+       "unclear"
+      ]
+     },
+     "points": {
+      "type": "array",
+      "items": {
+       "type": "object",
+       "additionalProperties": false,
+       "required": [
+        "t_start",
+        "t_end",
+        "server",
+        "winner_end",
+        "how",
+        "confidence"
+       ],
+       "properties": {
+        "t_start": {
+         "type": "number"
+        },
+        "t_end": {
+         "type": "number"
+        },
+        "server": {
+         "type": "string",
+         "enum": [
+          "P1",
+          "P2",
+          "P3",
+          "P4",
+          "unclear"
+         ]
+        },
+        "winner_end": {
+         "type": "string",
+         "enum": [
+          "near",
+          "far",
+          "unclear"
+         ]
+        },
+        "how": {
+         "type": "string"
+        },
+        "confidence": {
+         "type": "number"
+        }
+       }
+      }
+     },
+     "evidence": {
+      "type": "string"
+     },
+     "confidence": {
+      "type": "number"
+     }
+    }
+   }
+  },
+  "frames_complete": {
+   "type": "boolean"
+  },
+  "notes": {
+   "type": "string"
+  }
+ }
+}

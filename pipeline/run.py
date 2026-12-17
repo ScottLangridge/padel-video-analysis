@@ -1,146 +1,736 @@
 #!/usr/bin/env python3
-"""Pipeline orchestrator: runs the stages in order, skipping a stage whose outputs are newer than
-its inputs (mtime caching). docs/PIPELINE.md describes every stage.
+"""Pipeline orchestrator. docs/PIPELINE.md ("Process a new match") is the guide.
 
-  python3 pipeline/run.py                     # every stage that is stale (Astra stages excepted)
-  python3 pipeline/run.py --stage fuse        # one stage, even if it looks fresh
-  python3 pipeline/run.py --stage players --stage fuse
-  python3 pipeline/run.py --status            # what is fresh, stale or missing; runs nothing
-  python3 pipeline/run.py --dry-run           # print the commands that would run
+  python3 pipeline/run.py new --video /path/match.mp4 [--match-id ID] [--title T]
+        probe the video, write data/<id>/match_config.json, make the proxies and the calibration
+        stills, try to reuse an earlier match's calibration (same camera), print the next steps
+  python3 pipeline/run.py calibrate --match ID
+        clicked landmarks (web/calibrate.html) or a same-camera match -> guides -> calibrate.py
+  python3 pipeline/run.py all --match ID [--no-astra | --yes-astra] [--dry-run]
+        every stage that is missing or stale, in order. Before any Astra stage: a cost estimate
+        and --yes-astra or an interactive yes. --no-astra runs everything that needs no Astra
+        (rallies from the local in-play score; no shots, servers or winners)
+  python3 pipeline/run.py status --match ID [--json]     per-stage state; --json without --match: all
+  python3 pipeline/run.py [--match ID] [--stage S ...] [--status] [--dry-run]
+        the old interface: stale local stages (never Astra), or the named stages (always rerun)
 
-Astra stages (`astra_annotate`, `astra_endings`) are never run implicitly: they spend credits on chunks that are not
-cached yet. Name them with --stage to run them. Every other stage only reads local files.
+Caching: a stage is `missing` when an output does not exist, `stale` when an input is newer than
+its oldest output. Local stages rerun when stale; Astra stages only run when their output is
+missing or incomplete (a stale Astra stage is reported, never re-paid implicitly: name it with
+--stage). The expensive CV stages (players, ball) and calibrate do not list their own script as
+an input: players and ball keep finer caches (per chunk / rally), and a re-calibration would
+invalidate both; rerun them on purpose with --stage.
+Standard library only (the stages run in .venv/bin/python).
 """
 from __future__ import annotations
 
 import argparse
+import datetime as dt
 import glob
+import json
+import math
 import os
+import re
+import shutil
 import subprocess
 import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-MATCH = "court7_2026-12-16"
+sys.path.insert(0, str(ROOT / "pipeline"))
+import config as C  # noqa: E402
+
 PY = str(ROOT / ".venv" / "bin" / "python") if (ROOT / ".venv" / "bin" / "python").exists() else sys.executable
-SRC = "assets/Court7___16-12-2026___20-00-46___21-30-17__000__2L_1L_192.168.194.7__04a0b816.mp4"
+SYS = sys.executable
+MATCH_ID = re.compile(r"^[a-z0-9][a-z0-9_-]*$")      # same rule as src/server.js
+PROMPTS_DIR = ROOT / "pipeline" / "prompts"          # prompt templates copied into every new match
+
+# Astra cost recipe per call (meta/ASTRA.md, measured on court7). Cached answers cost nothing.
+RECIPE = {
+    "astra_overview": {"in": 54_000, "out": 1_100, "what": "overview, one call per <= 2700 s"},
+    "astra_annotate": {"in": 49_000, "out": 3_000, "what": "chunks of ~157 s of play (fps 1, res 240, audio)"},
+    "astra_endings": {"in": 61_000, "out": 1_400, "what": "rally endings, ~9.75 rallies per call (4 fps)"},
+}
+CHUNK_PLAY_S = 157.0          # court7: 30 chunks over 4700 s of play segments (8 s overlaps)
+RALLY_EVERY_S = 24.5          # court7: 195 rallies over 4790 s of match
+ENDINGS_PER_CALL = 9.75
+PLAY_FRACTION = 0.89          # court7: match (warm-up end -> match end) / video length
+CACHED_SHARE = 0.23           # court7: share of the input tokens billed at the cached rate
+API_PRICE = {"in": 8e-6, "cached": 0.4e-6, "out": 40e-6}   # $/token, gpt-6.3-astra list price
+
+
+# ============================================================================ stage table
+def rel(p) -> str:
+    p = Path(p)
+    try:
+        return str(p.resolve().relative_to(ROOT)) if p.is_absolute() else str(p)
+    except ValueError:
+        return str(p)
 
 
 def stages(m: str) -> list[dict]:
-    """Stage table: name, inputs (paths/globs), outputs, commands (run in order from the repo root).
-    Cheap stages list their own script as an input, so a code change reruns them. The expensive CV
-    stages (players, ball) and Astra do not: they keep finer caches of their own (per chunk or
-    window) and are rerun on purpose with --stage."""
+    """name, kind (local | astra | needs_astra), inputs, outputs (repo-relative paths/globs, or
+    absolute), cmds (run from the repo root) or fn, optional check(m) -> (state, why) | None for
+    completeness beyond file existence."""
     d, w = f"data/{m}", f"work/{m}"
-    return [
-        {"name": "proxy", "inputs": [SRC],
-         "outputs": ["work/proxy/match_360p10.mp4", "work/proxy/match_720p25.mp4", "work/proxy/audio_16k.wav"],
-         "cmds": [
-             ["ffmpeg", "-n", "-i", SRC, "-vf", "scale=640:360,fps=10", "-c:v", "libx264", "-crf", "28",
-              "-preset", "veryfast", "-c:a", "aac", "-ac", "1", "-b:a", "64k", "-movflags", "+faststart",
-              "work/proxy/match_360p10.mp4"],
-             ["ffmpeg", "-n", "-i", SRC, "-vf", "scale=1280:720,fps=25", "-c:v", "libx264", "-crf", "26",
-              "-preset", "veryfast", "-g", "50", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart",
-              "work/proxy/match_720p25.mp4"],
-             ["ffmpeg", "-n", "-i", SRC, "-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le",
-              "work/proxy/audio_16k.wav"]]},
-        {"name": "activity", "inputs": ["work/proxy/match_360p10.mp4", "work/proxy/audio_16k.wav", "pipeline/activity.py"],
-         "outputs": ["work/activity.csv", "work/rallies_candidates.csv"],
-         "cmds": [[PY, "pipeline/activity.py"]]},
-        {"name": "calibrate", "inputs": [f"{d}/calibration_guides.json", "pipeline/calibrate.py"],
-         "outputs": [f"{d}/calibration.json"],
-         "cmds": [[PY, "pipeline/calibrate.py", "--match", m]]},
-        {"name": "players", "inputs": [SRC, f"{d}/calibration.json"],
-         "outputs": [f"{w}/players.json"],
-         "cmds": [[PY, "pipeline/players.py", "all"]]},
-        {"name": "ball", "inputs": [SRC, f"{d}/calibration.json", "work/rallies_candidates.csv"],
+    src = rel(C.video(m)) if C.video(m) else "<video.source.path>"
+    md = {k: rel(v) for k, v in C.media(m).items()}
+    act, cand = (rel(p) for p in C.activity_paths(m))
+    ann = f"{d}/astra/annotations.json"
+    astra_inputs = [ann, f"{d}/astra/overview.json", f"{d}/astra/chunks.json", f"{d}/astra/endings.json",
+                    f"{d}/astra/adjudication.json"]
+    have_ann = (ROOT / ann).exists()
+    table = [
+        {"name": "proxy", "kind": "local", "inputs": [src], "outputs": [md["p360"], md["p720"], md["audio"]],
+         "fn": make_proxies},
+        # not its script: a code change must not silently re-calibrate (and so invalidate players, ball)
+        {"name": "calibrate", "kind": "local", "inputs": [f"{d}/calibration_guides.json", f"{d}/calibration_points.json"],
+         "outputs": [f"{d}/calibration.json"], "fn": run_calibrate},
+        {"name": "activity", "kind": "local",
+         "inputs": [md["p360"], md["audio"], "pipeline/activity.py", f"{d}/calibration.json"],
+         "outputs": [act, cand], "cmds": [[PY, "pipeline/activity.py", "--match", m]]},
+        {"name": "astra_overview", "kind": "astra", "inputs": [md["p360"]],
+         "outputs": [f"{d}/astra/overview.json"],
+         "prep": [], "todo": None,
+         "pay": [[PY, "pipeline/astra_annotate.py", "overview", "--match", m]],
+         "post": [[PY, "pipeline/astra_merge.py", "overview", "--match", m]]},
+        {"name": "players", "kind": "local", "inputs": [src, f"{d}/calibration.json"],
+         "outputs": [f"{w}/players.json"], "cmds": [[PY, "pipeline/players.py", "all", "--match", m]]},
+        {"name": "rallies_local", "kind": "local",
+         "inputs": [act, f"{w}/players.json", "pipeline/rallies_local.py", "pipeline/rallies_local_model.json"],
+         "outputs": [f"{w}/rallies_local.json"], "cmds": [[PY, "pipeline/rallies_local.py", "--match", m]]},
+        {"name": "astra_annotate", "kind": "astra", "inputs": [act, f"{d}/astra/overview.json", f"{w}/players.json"],
+         "outputs": [f"{d}/astra/chunks.json"], "check": chunks_complete,
+         "prep": [[PY, "pipeline/astra_annotate.py", "plan", "--match", m]],
+         "todo": [PY, "pipeline/astra_annotate.py", "todo", "--match", m],
+         "pay": [[PY, "pipeline/astra_annotate.py", "run", "--match", m]], "post": []},
+        {"name": "astra_merge", "kind": "needs_astra",
+         "inputs": [f"{w}/astra/chunk_*.json", f"{d}/astra/chunks.json", "pipeline/astra_merge.py"],
+         "outputs": [ann], "cmds": [[PY, "pipeline/astra_merge.py", "all", "--match", m]]},
+        {"name": "ball", "kind": "needs_astra", "inputs": [src, f"{d}/calibration.json", ann],
          "outputs": [f"{w}/ball.json"],
-         "cmds": [[PY, "pipeline/ball.py", "--match", m, "--rallies", "work/rallies_candidates.csv"],
-                  [PY, "pipeline/ball.py", "--match", m, "--export"]]},
-        {"name": "astra_annotate", "astra": True,
-         "inputs": ["work/activity.csv"],
-         "outputs": [f"{d}/astra/chunks.json"],
-         "cmds": [[PY, "pipeline/astra_annotate.py", "plan"], [PY, "pipeline/astra_annotate.py", "run"]]},
-        {"name": "astra_merge", "inputs": [f"{w}/astra/overview_*.json", f"{w}/astra/chunk_*.json",
-                                           f"{d}/astra/chunks.json", "pipeline/astra_merge.py"],
-         "outputs": [f"{d}/astra/overview.json", f"{d}/astra/annotations.json"],
-         "cmds": [[PY, "pipeline/astra_merge.py", "all"]]},
-        {"name": "astra_endings", "astra": True,
-         "inputs": [f"{d}/astra/annotations.json"],
-         "outputs": [f"{d}/astra/endings.json"],
-         "cmds": [[PY, "pipeline/astra_endings.py", "plan", "--match", m],
-                  [PY, "pipeline/astra_endings.py", "run", "--match", m],
-                  [PY, "pipeline/astra_endings.py", "merge", "--match", m]]},
-        {"name": "fuse", "inputs": [f"{d}/astra/annotations.json", f"{d}/astra/overview.json", f"{d}/astra/chunks.json",
-                                    f"{d}/astra/endings.json", f"{d}/astra/adjudication.json", f"{d}/calibration.json", f"{d}/match_config.json",
-                                    f"{w}/players.json", f"{w}/ball.json",
-                                    "pipeline/fuse.py", "pipeline/score_model.py", "pipeline/model.py"],
+         "cmds": [[PY, "pipeline/ball.py", "track", "--match", m], [PY, "pipeline/ball.py", "export", "--match", m]]},
+        {"name": "astra_endings", "kind": "astra", "inputs": [ann], "outputs": [f"{d}/astra/endings.json"],
+         "prep": [[PY, "pipeline/astra_endings.py", c, "--match", m] for c in ("plan", "build")],
+         "todo": [PY, "pipeline/astra_endings.py", "todo", "--match", m],
+         "pay": [[PY, "pipeline/astra_endings.py", "run", "--match", m]],
+         "post": [[PY, "pipeline/astra_endings.py", "merge", "--match", m]]},
+        {"name": "fuse", "kind": "local",
+         "inputs": (astra_inputs if have_ann else [f"{w}/rallies_local.json"]) + [
+             f"{d}/calibration.json", f"{d}/match_config.json", f"{w}/players.json", f"{w}/ball.json",
+             "pipeline/fuse.py", "pipeline/score_model.py", "pipeline/model.py"],
          "outputs": [f"{d}/match.json", f"{d}/tracks.json", f"{w}/fuse_report.md"],
-         "cmds": [[sys.executable, "pipeline/fuse.py", "--match", m]]},
+         "cmds": [[SYS, "pipeline/fuse.py", "--match", m]]},
     ]
+    return [dict(st, match=m) for st in table]
 
 
-def expand(patterns):
+def expand(patterns) -> list[Path]:
     out = []
     for p in patterns:
-        out += [Path(x) for x in sorted(glob.glob(str(ROOT / p)))]
+        full = ROOT / p
+        if glob.has_magic(str(p)):
+            out += [Path(x) for x in sorted(glob.glob(str(full)))]
+        elif full.exists():
+            out.append(full)
     return out
 
 
-def status(st) -> tuple[str, str]:
-    """('fresh'|'stale'|'missing', reason)."""
-    outs = expand(st["outputs"])
+def status(st: dict, m: str) -> tuple[str, str]:
+    """('fresh' | 'stale' | 'missing' | 'incomplete', reason)."""
     globbed = [p for p in st["outputs"] if any(c in p for c in "*?[")]
     plain = [p for p in st["outputs"] if p not in globbed]
     missing = [p for p in plain if not (ROOT / p).exists()]
+    outs = expand(st["outputs"])
     if missing or not outs:
         return "missing", f"no {', '.join(missing) or st['outputs'][0]}"
+    if st.get("check"):
+        c = st["check"](m)
+        if c:
+            return c
     ins = expand(st["inputs"])
     if not ins:
         return "fresh", "no inputs found (cannot check)"
     newest_in = max(ins, key=lambda p: p.stat().st_mtime)
     oldest_out = min(outs, key=lambda p: p.stat().st_mtime)
     if newest_in.stat().st_mtime > oldest_out.stat().st_mtime:
-        return "stale", f"{newest_in.relative_to(ROOT)} is newer than {oldest_out.relative_to(ROOT)}"
+        return "stale", f"{rel(newest_in)} is newer than {rel(oldest_out)}"
     return "fresh", "outputs newer than inputs"
 
 
-def main() -> int:
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--match", default=MATCH)
-    ap.add_argument("--stage", action="append", help="run this stage (repeatable); always reruns it")
-    ap.add_argument("--status", action="store_true", help="only report stage freshness")
-    ap.add_argument("--dry-run", action="store_true")
-    a = ap.parse_args()
+# ============================================================================ Astra bookkeeping
+def _answers(m: str, prefix: str) -> list[dict]:
+    out = []
+    for p in sorted((C.work_dir(m) / "astra").glob(f"{prefix}*.json")):
+        try:
+            out.append(json.loads(p.read_text()))
+        except (OSError, ValueError):
+            pass
+    return out
+
+
+def unanswered_chunks(m: str) -> list[dict] | None:
+    """Planned chunks without an answer for their window (any version), or None without a plan.
+    Window match as in astra_annotate.answer_path (start and duration)."""
+    p = C.data_dir(m) / "astra" / "chunks.json"
+    if not p.exists():
+        return None
+    answered = {(round(r.get("offset_s", -1), 3), round(r["view"]["end"] - r["view"]["start"], 3))
+                for r in _answers(m, "chunk_") if r.get("view") and r.get("status", "ok") == "ok"}
+    return [c for c in json.loads(p.read_text())["chunks"]
+            if (round(c["start_s"], 3), round(c["dur_s"], 3)) not in answered]
+
+
+def chunks_complete(m: str):
+    todo = unanswered_chunks(m)
+    if todo:
+        return "incomplete", f"{len(todo)} planned chunks have no answer yet"
+    return None
+
+
+def play_seconds(m: str) -> tuple[float, str]:
+    ov = C.overview(m)
+    if ov and ov.get("play_segments"):
+        return sum(s["end_s"] - s["start_s"] for s in ov["play_segments"]), "overview play segments"
+    dur = float(C.load(m)["video"]["source"]["duration"])
+    return dur * PLAY_FRACTION, f"{PLAY_FRACTION:.0%} of the video (no overview yet)"
+
+
+def astra_estimate(m: str, name: str) -> dict:
+    """Calls still to make for one Astra stage, from what exists (plans, cached answers), else
+    from the match length and the recipe."""
+    r = RECIPE[name]
+    if name == "astra_overview":
+        dur = float(C.load(m)["video"]["source"]["duration"])
+        n_parts = max(1, math.ceil(dur / 2700.0))
+        calls = max(0, n_parts - len(_answers(m, "overview_")))
+        basis = f"{n_parts} part{'s' if n_parts > 1 else ''} of {dur / n_parts:.0f} s"
+    elif name == "astra_annotate":
+        todo = unanswered_chunks(m)
+        if todo is not None:
+            calls, basis = len(todo), "chunks.json: planned chunks without an answer"
+        else:
+            play, how = play_seconds(m)
+            calls, basis = math.ceil(play / CHUNK_PLAY_S), f"{play:.0f} s of play ({how}) / {CHUNK_PLAY_S:g} s"
+    elif (C.data_dir(m) / "astra" / "endings.json").exists():
+        calls, basis = 0, "endings.json exists; the exact count is asked after planning"
+    else:
+        a = C.data_dir(m) / "astra" / "annotations.json"
+        if a.exists():
+            n = len(json.loads(a.read_text())["rallies"])
+            how = "annotations.json"
+        else:
+            play, how0 = play_seconds(m)
+            n, how = math.ceil(play / RALLY_EVERY_S), f"~1 per {RALLY_EVERY_S:g} s of play, {how0}"
+        calls = math.ceil(n / ENDINGS_PER_CALL)
+        basis = f"{n} rallies ({how}), {ENDINGS_PER_CALL:g} per call"
+    return {"stage": name, "calls": calls, "input_tokens": calls * r["in"], "output_tokens": calls * r["out"],
+            "basis": basis, "what": r["what"]}
+
+
+def fmt_tokens(n: float) -> str:
+    return f"{n / 1e6:.2f}M" if n >= 1e6 else f"{n / 1e3:.0f}k"
+
+
+def print_estimate(m: str, names: list[str]) -> dict:
+    rows = [astra_estimate(m, n) for n in names]
+    tot = {k: sum(r[k] for r in rows) for k in ("calls", "input_tokens", "output_tokens")}
+    usd = tot["input_tokens"] * ((1 - CACHED_SHARE) * API_PRICE["in"] + CACHED_SHARE * API_PRICE["cached"]) \
+        + tot["output_tokens"] * API_PRICE["out"]
+    print(f"\nAstra cost estimate for {m} (recipe: meta/ASTRA.md; cached answers cost nothing):")
+    for r in rows:
+        print(f"  {r['stage']:15} {r['calls']:3d} calls  ~{fmt_tokens(r['input_tokens']):>6} in  "
+              f"~{fmt_tokens(r['output_tokens']):>5} out   ({r['basis']})")
+    print(f"  {'total':15} {tot['calls']:3d} calls  ~{fmt_tokens(tot['input_tokens']):>6} in  "
+          f"~{fmt_tokens(tot['output_tokens']):>5} out   (~{CACHED_SHARE:.0%} of the input cached; "
+          f"~${usd:.0f} at API list prices; ~3-5 min wall per call)")
+    print("  Credits refresh every 5 h; a quota stop (exit 3) is safe: rerun `all` to resume.")
+    return {"rows": rows, **tot, "usd_api_equivalent": round(usd, 1)}
+
+
+def astra_usage(m: str) -> dict:
+    """Totals over every paid answer cached for the match (work/<m>/astra/**/result.json)."""
+    tot = {"calls": 0, "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}
+    by_kind: dict = {}
+    for p in (C.work_dir(m) / "astra").glob("**/result.json"):
+        try:
+            r = json.loads(p.read_text())
+        except (OSError, ValueError):
+            continue
+        u = r.get("usage") or {}
+        kind = re.sub(r"[_ ].*", "", (r.get("tag") or r.get("purpose") or "other"))
+        k = by_kind.setdefault(kind, {"calls": 0, "input_tokens": 0, "output_tokens": 0})
+        tot["calls"] += 1
+        k["calls"] += 1
+        for f in ("input_tokens", "cached_input_tokens", "output_tokens"):
+            tot[f] += int(u.get(f) or 0)
+            if f in k:
+                k[f] += int(u.get(f) or 0)
+    return {**tot, "by_kind": by_kind}
+
+
+# ============================================================================ stage functions
+def make_proxies(m: str, dry: bool = False) -> int:
+    """360p10 (activity, Astra clips), 720p25 (the browser), 16 kHz mono wav (activity). Each is
+    written to a temp name and renamed, so an interrupted encode is never taken for a proxy."""
+    src = C.video(m)
+    md = C.media(m)
+    # yuv420p: the camera writes full-range yuvj420p, which browsers may refuse to decode
+    vf = {"p360": "scale=-2:360,fps=10,format=yuv420p", "p720": "scale=-2:720,fps=25,format=yuv420p"}
+    args = {"p360": ["-vf", vf["p360"], "-c:v", "libx264", "-crf", "28", "-preset", "veryfast",
+                     "-c:a", "aac", "-ac", "1", "-b:a", "64k", "-movflags", "+faststart"],
+            "p720": ["-vf", vf["p720"], "-c:v", "libx264", "-crf", "26", "-preset", "veryfast", "-g", "50",
+                     "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"],
+            "audio": ["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]}
+    for k in ("p360", "p720", "audio"):
+        out = md[k]
+        if out.exists():
+            continue
+        tmp = out.with_name(out.stem + ".part" + out.suffix)
+        cmd = ["ffmpeg", "-v", "error", "-nostats", "-y", "-i", str(src), *args[k], str(tmp)]
+        if k == "audio" and not dry and not probe(src)["has_audio"]:
+            # no sound track: a silent wav of the same length, so activity runs on motion alone
+            print("  the video has no audio: writing a silent wav (activity uses motion only)")
+            cmd = ["ffmpeg", "-v", "error", "-nostats", "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono",
+                   "-t", str(probe(src)["duration"]), "-c:a", "pcm_s16le", str(tmp)]
+        print("  $", " ".join(cmd))
+        if dry:
+            continue
+        out.parent.mkdir(parents=True, exist_ok=True)
+        rc = subprocess.call(cmd)
+        if rc != 0:
+            tmp.unlink(missing_ok=True)
+            return rc
+        tmp.rename(out)
+    return 0
+
+
+def run_calibrate(m: str, dry: bool = False) -> int:
+    """Guides (clicked points newer than the guides win; else a same-camera match) ->
+    calibrate.py. Exit 2 with instructions when neither exists."""
+    d = C.data_dir(m)
+    guides, points = d / "calibration_guides.json", d / "calibration_points.json"
+    steps = []
+    if points.exists() and (not guides.exists() or points.stat().st_mtime > guides.stat().st_mtime):
+        steps.append([PY, "pipeline/calib_setup.py", "guides", "--match", m])
+    elif points.exists():
+        print(f"  {rel(points)} is older than {rel(guides)}: keeping the guides (touch the points file to use them)")
+    elif not guides.exists():
+        print(f"  no {rel(guides)}: trying an earlier match's calibration (same camera?)")
+        if not dry and subprocess.call([PY, "pipeline/calib_setup.py", "reuse", "--match", m]) != 0:
+            print_calibration_help(m)
+            return 2
+    steps.append([PY, "pipeline/calibrate.py", "--match", m, "--check-dir", f"work/{m}/calib_check"])
+    for cmd in steps:
+        print("  $", " ".join(cmd))
+        if not dry and (rc := subprocess.call(cmd)) != 0:
+            return rc
+    if not dry:
+        print(f"  check the overlays in work/{m}/calib_check/ (overlay_background.jpg): the red and green "
+              "court lines must sit on the painted lines")
+    return 0
+
+
+def print_calibration_help(m: str) -> None:
+    print(f"""
+Calibration needs the court landmarks once per camera position. Either:
+  * in the browser: `node src/server.js`, open http://localhost:3000/calibrate.html?match={m},
+    click the visible landmarks on the background still and press Save; or
+  * by hand / as an agent: look at work/{m}/calib/background.jpg and write
+    data/{m}/calibration_points.json = {{"image_size": [w, h], "points": {{"far_left_corner": [u, v], ...}}}}
+    (names: pipeline/calib_setup.py LANDMARKS; >= 4, not all on one line; raw source pixels).
+Then: python3 pipeline/run.py calibrate --match {m}""")
+
+
+# ============================================================================ new
+COURT_FILE = re.compile(r"Court(\d+)_+(\d\d)-(\d\d)-(\d{4})_+(\d\d)-(\d\d)-(\d\d)_+(\d\d)-(\d\d)-(\d\d)", re.I)
+
+
+def probe(video: Path) -> dict:
+    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
+                          "stream=codec_type,width,height,r_frame_rate:format=duration", "-of", "json", str(video)],
+                         check=True, capture_output=True, text=True).stdout
+    j = json.loads(out)
+    v = next(s for s in j["streams"] if s["codec_type"] == "video")
+    num, den = (int(x) for x in v["r_frame_rate"].split("/"))
+    return {"width": int(v["width"]), "height": int(v["height"]), "fps": round(num / den, 3) if den else None,
+            "duration": round(float(j["format"]["duration"]), 3),
+            "has_audio": any(s["codec_type"] == "audio" for s in j["streams"])}
+
+
+def name_from_file(video: Path) -> dict:
+    """Match id, title and recording times from the court system's file name
+    (Court7___16-12-2026___20-00-46___21-30-17__...), else a slug of the file name."""
+    mm = COURT_FILE.search(video.name)
+    if mm:
+        court, dd, mo, yy, h0, m0, s0, h1, m1, s1 = mm.groups()
+        start = dt.datetime(int(yy), int(mo), int(dd), int(h0), int(m0), int(s0))
+        return {"id": f"court{int(court)}_{yy}-{mo}-{dd}",
+                "title": f"Court {int(court)}, {start:%a} {start.day} {start:%b %Y, %H:%M}",
+                "recorded_at": start.isoformat(), "recorded_end": f"{yy}-{mo}-{dd}T{h1}:{m1}:{s1}"}
+    slug = re.sub(r"[^a-z0-9]+", "_", video.stem.lower()).strip("_")[:40] or "match"
+    return {"id": slug if MATCH_ID.match(slug) else f"m_{slug}", "title": video.stem,
+            "recorded_at": None, "recorded_end": None}
+
+
+def cmd_new(a) -> int:
+    video = Path(a.video).expanduser().resolve()
+    if not video.exists():
+        raise SystemExit(f"new: {video} does not exist")
+    info = probe(video)
+    guess = name_from_file(video)
+    m = a.match_id or guess["id"]
+    if not MATCH_ID.match(m):
+        raise SystemExit(f"new: match id {m!r} must match {MATCH_ID.pattern}")
+    cfg_p = C.config_path(m)
+    if cfg_p.exists() and not a.force:
+        raise SystemExit(f"new: {rel(cfg_p)} exists (use --force to rewrite it, or `run.py all --match {m}`)")
+    src_rel = rel(video)
+    w = f"work/{m}/proxy"
+    pw = lambda h: int(round(info["width"] * h / info["height"] / 2) * 2)
+    cfg = {
+        "match_id": m,
+        "title": a.title or guess["title"],
+        "recorded_at": guess["recorded_at"], "recorded_end": guess["recorded_end"],
+        "video": {"source": {"path": src_rel, **{k: info[k] for k in ("width", "height", "fps", "duration")}},
+                  "proxy": {"path": f"{w}/match_720p25.mp4", "width": pw(720), "height": 720, "fps": 25},
+                  "proxy_360": {"path": f"{w}/match_360p10.mp4", "width": pw(360), "height": 360, "fps": 10}},
+        "audio": {"path": f"{w}/audio_16k.wav", "rate": 16000},
+        "activity_csv": f"work/{m}/activity.csv",
+        "astra": {"source": f"{w}/match_360p10.mp4"},
+        "players": {},
+        "created": f"pipeline/run.py new, {dt.date.today().isoformat()}",
+    }
+    cfg_p.parent.mkdir(parents=True, exist_ok=True)
+    cfg_p.write_text(json.dumps(cfg, indent=1) + "\n")
+    C.load.cache_clear()
+    print(f"[new] {m}: {info['width']}x{info['height']} @ {info['fps']} fps, {info['duration'] / 60:.1f} min"
+          f"{'' if info['has_audio'] else ', NO AUDIO (activity will use motion only)'} -> {rel(cfg_p)}")
+    pdir = C.data_dir(m) / "astra" / "prompts"
+    pdir.mkdir(parents=True, exist_ok=True)
+    for f in sorted(PROMPTS_DIR.iterdir()):
+        if not (pdir / f.name).exists():
+            shutil.copy2(f, pdir / f.name)
+    print(f"[new] Astra prompt templates -> {rel(pdir)}")
+    if not a.no_proxy:
+        print("[new] proxies (decode-bound: about 2x real time for a 1080p50 source)")
+        if (rc := make_proxies(m)) != 0:
+            return rc
+    print("[new] calibration stills")
+    if (rc := subprocess.call([PY, "pipeline/calib_setup.py", "stills", "--match", m])) != 0:
+        return rc
+    print("[new] same camera as an earlier match?")
+    reused = subprocess.call([PY, "pipeline/calib_setup.py", "reuse", "--match", m]) == 0
+    print(f"\nNext steps for {m}:")
+    if reused:
+        print("  1. calibration guides were reused (same camera); `all` runs calibrate.py and checks them")
+    else:
+        print_calibration_help(m)
+    print(f"  {'2. ' if reused else ''}python3 pipeline/run.py all --match {m} --no-astra   # free: players, rallies (no winners)")
+    print(f"  {'   ' if reused else ''}python3 pipeline/run.py all --match {m}              # shows the Astra cost first")
+    print(f"  {'   ' if reused else ''}python3 pipeline/run.py status --match {m}")
+    return 0
+
+
+# ============================================================================ all / legacy runner
+def run_cmds(cmds: list, dry: bool) -> int:
+    for cmd in cmds:
+        print("  $", " ".join(cmd))
+        if dry:
+            continue
+        rc = subprocess.call(cmd)
+        if rc != 0:
+            return rc
+    return 0
+
+
+def run_stage(st: dict, m: str, dry: bool) -> int:
+    if "fn" in st:
+        return st["fn"](m, dry)
+    return run_cmds(st["cmds"], dry)
+
+
+def astra_todo(st: dict, m: str) -> dict:
+    """The paid calls the stage's own runner would make now, asked from the runner itself after its
+    free planning commands (exact), or from the recipe when it cannot say (overview)."""
+    est = astra_estimate(m, st["name"])
+    if not st["todo"]:
+        return {**est, "exact": False}
+    try:
+        out = subprocess.run(st["todo"], capture_output=True, text=True, timeout=600, check=True).stdout
+        n = int(json.loads(out.strip().splitlines()[-1])["calls"])
+    except (subprocess.SubprocessError, ValueError, KeyError, IndexError) as e:
+        print(f"  could not count the calls exactly ({e}); using the recipe estimate")
+        return {**est, "exact": False}
+    r = RECIPE[st["name"]]
+    return {**est, "calls": n, "input_tokens": n * r["in"], "output_tokens": n * r["out"],
+            "basis": f"{n} calls the runner would make now (cached answers excluded)", "exact": True}
+
+
+def confirm_stage(st: dict, m: str, yes: bool) -> bool:
+    """Confirm one Astra stage's paid commands. Skipped only when the runner itself says it will
+    make no call; any doubt (recipe estimate) asks."""
+    e = astra_todo(st, m)
+    print(f"  {st['name']}: {e['calls']} Astra calls, ~{fmt_tokens(e['input_tokens'])} in / "
+          f"~{fmt_tokens(e['output_tokens'])} out ({e['basis']})")
+    if e["exact"] and e["calls"] == 0:
+        print("  every answer is cached: nothing to pay for")
+        return True
+    if yes:
+        print("  --yes-astra given: going ahead.")
+        return True
+    if sys.stdin.isatty():
+        return input(f"Spend Astra credits on {st['name']}? [y/N] ").strip().lower() in ("y", "yes")
+    print("  Not confirmed: rerun with --yes-astra to spend the credits, or --no-astra to skip Astra.")
+    return False
+
+
+def run_astra_stage(st: dict, m: str, dry: bool, yes: bool) -> int:
+    """Free planning first, then the exact count of paid calls is confirmed, then the paid
+    commands, then the free merge."""
+    rc = run_cmds(st["prep"], dry)
+    if rc:
+        return rc
+    if dry:
+        for cmd in st["pay"]:
+            print("  $", " ".join(cmd), "   # paid: confirmed with the exact call count first")
+        return run_cmds(st["post"], True)
+    if not confirm_stage(st, m, yes):
+        return 2
+    return run_cmds(st["pay"], dry) or run_cmds(st["post"], dry)
+
+
+def wanted(st: dict, state: str, named: list[str] | None, mode: str) -> bool:
+    """mode: 'all' | 'all_no_astra' | 'legacy' (stale local stages only, never Astra)."""
+    if named:
+        return st["name"] in named
+    if st["kind"] == "astra":
+        return mode == "all" and state in ("missing", "incomplete")
+    if st["kind"] == "needs_astra" and (mode == "all_no_astra" or (
+            mode == "legacy" and "match" in st and not (C.data_dir(st["match"]) / "astra" / "annotations.json").exists())):
+        return False
+    return state != "fresh"
+
+
+def execute(m: str, named: list[str] | None, mode: str, dry: bool, yes_astra: bool) -> int:
+    """Run the wanted stages in order. Each stage's state is read just before it runs, so a stage
+    made stale by an earlier one in the same run is rerun too. Before the first Astra stage the
+    whole run's estimate is printed; each Astra stage then runs its free planning, asks its runner
+    how many paid calls it would make and confirms that number (--yes-astra or a terminal "y")."""
+    os.chdir(ROOT)
+    first = [(st, *status(st, m)) for st in stages(m)]
+    astra_names = [st["name"] for st, state, _ in first if st["kind"] == "astra" and wanted(st, state, named, mode)]
+    shown = False
+    for name in [st["name"] for st, _, _ in first]:
+        st = next(s for s in stages(m) if s["name"] == name)      # paths can depend on earlier outputs
+        state, why = status(st, m)
+        if not wanted(st, state, named, mode):
+            if st["kind"] != "local" and state != "fresh":
+                if mode == "all_no_astra":
+                    print(f"[{name}] skipped (--no-astra)")
+                elif st["kind"] == "astra":
+                    print(f"[{name}] {state} ({why}); Astra stage: name it with --stage {name} to rerun")
+            continue
+        if st["kind"] == "astra" and not shown:
+            shown = True        # the whole run's estimate once, so the user sees the total up front
+            print_estimate(m, astra_names)
+            if not dry and not yes_astra and not sys.stdin.isatty():
+                print("  Not confirmed: rerun with --yes-astra to spend the credits, or --no-astra to skip Astra.")
+                return 2
+        print(f"[{name}] running ({'requested' if named else why})")
+        rc = run_astra_stage(st, m, dry, yes_astra) if st["kind"] == "astra" else run_stage(st, m, dry)
+        if rc != 0:
+            print(f"[{name}] failed with exit code {rc}")
+            return rc
+    if mode == "all_no_astra" and not dry:
+        print(f"\nDone without Astra: {m} has rallies but no shots, winners or scores. "
+              f"`run.py all --match {m}` adds them after showing the cost.")
+    return 0
+
+
+# ============================================================================ status
+def file_info(p: Path) -> dict:
+    if not p.exists():
+        return {"path": rel(p), "exists": False}
+    st = p.stat()
+    return {"path": rel(p), "exists": True, "bytes": st.st_size,
+            "mtime": dt.datetime.fromtimestamp(st.st_mtime).isoformat(timespec="seconds")}
+
+
+def coverage(m: str) -> dict:
+    out = {}
+    cfg = C.load(m)
+    dur = (cfg.get("video") or {}).get("source", {}).get("duration")
+    out["video_s"] = dur
+    pj = C.players_json(m)
+    if pj:
+        mt = pj.get("metrics") or {}
+        out["players"] = {"tracked_to_s": round(pj["t0"] + pj["n"] / pj["rate_hz"], 1),
+                          "pct_all4_with_interp_when_on_court": mt.get("pct_all4_with_interp_when_on_court"),
+                          "per_player_coverage_pct": mt.get("per_player_coverage_when_on_court_pct")}
+    bj = C.work_dir(m) / "ball.json"
+    if bj.exists():
+        try:
+            b = json.loads(bj.read_text())
+            wins = b.get("windows") or []
+            out["ball"] = {"windows": len(wins), "seconds": round(sum(x["t1"] - x["t0"] for x in wins), 1),
+                           "events": len(b.get("events") or [])}
+        except (OSError, ValueError, KeyError, TypeError):
+            out["ball"] = {"error": "unreadable"}
+    rl = C.work_dir(m) / "rallies_local.json"
+    if rl.exists():
+        r = json.loads(rl.read_text())["rallies"]
+        out["rallies_local"] = {"windows": len(r), "seconds": round(sum(x["end_s"] - x["start_s"] for x in r), 1)}
+    ch = C.data_dir(m) / "astra" / "chunks.json"
+    if ch.exists():
+        n = len(json.loads(ch.read_text())["chunks"])
+        out["astra_chunks"] = {"planned": n, "answered": n - len(unanswered_chunks(m) or [])}
+    mj = C.data_dir(m) / "match.json"
+    if mj.exists():
+        try:
+            mm = json.loads(mj.read_text())
+            rs = mm.get("rallies") or []
+            fz = (mm.get("ext") or {}).get("fuse") or {}
+            out["match"] = {"rallies": len(rs), "shots": len(mm.get("shots") or []),
+                            "rallies_with_winner": sum(1 for r in rs if r.get("winner_team")),
+                            "play_s": round(sum(s["t1"] - s["t0"] for s in mm.get("segments") or []
+                                                if s.get("kind") == "play"), 1),
+                            "astra": not any("no_astra" in ((r.get("ext") or {}).get("flags") or []) for r in rs),
+                            "sets": [{"set": s["set"], "games": s["games"]} for s in
+                                     (fz.get("score") or {}).get("sets") or []]}
+        except (OSError, ValueError, KeyError, TypeError):
+            out["match"] = {"error": "unreadable"}
+    return out
+
+
+def report_summary(m: str) -> list[str]:
+    p = C.work_dir(m) / "fuse_report.md"
+    if not p.exists():
+        return []
+    lines = p.read_text().splitlines()
+    try:
+        i = lines.index("## Counts")
+    except ValueError:
+        return []
+    out = []
+    for ln in lines[i + 1:]:
+        if ln.startswith("## "):
+            break
+        if ln.startswith("- "):
+            out.append(ln[2:])
+    return out
+
+
+def guarded(fn, m: str):
+    """One unreadable file must not take the whole status page down."""
+    try:
+        return fn(m)
+    except (OSError, ValueError, KeyError, TypeError, IndexError) as e:
+        return {"error": f"{type(e).__name__}: {e}"}
+
+
+def status_doc(m: str) -> dict:
+    sts = []
+    for st in stages(m):
+        state, why = status(st, m)
+        sts.append({"name": st["name"], "kind": st["kind"], "state": state, "why": why,
+                    "outputs": [file_info(p) for p in expand(st["outputs"])] or
+                               [file_info(ROOT / p) for p in st["outputs"]]})
+    cfg = C.load(m)
+    return {"match": m, "title": cfg.get("title"), "generated": dt.datetime.now().isoformat(timespec="seconds"),
+            "stages": sts, "coverage": guarded(coverage, m), "astra_usage": guarded(astra_usage, m),
+            "fuse_report": {"path": f"work/{m}/fuse_report.md", "counts": guarded(report_summary, m)},
+            "calibration": guarded(calibration_info, m)}
+
+
+def calibration_info(m: str) -> dict:
+    d = C.data_dir(m)
+    out = {"guides": (d / "calibration_guides.json").exists(), "points": (d / "calibration_points.json").exists(),
+           "background": (C.work_dir(m) / "calib" / "background.jpg").exists()}
+    cal = d / "calibration.json"
+    if cal.exists():
+        c = json.loads(cal.read_text())
+        out.update(reprojection_error_px=c.get("reprojection_error_px"), confidence=c.get("confidence"),
+                   drift_max_px=(c.get("ext") or {}).get("drift_max_px"))
+    ru = C.work_dir(m) / "calib" / "reuse.json"
+    if ru.exists():
+        r = json.loads(ru.read_text())
+        ok = [t for t in r["tried"] if t["ok"]]
+        out["reuse"] = ok[0]["why"] if ok else ("; ".join(t["why"] for t in r["tried"]) or "no earlier match")
+    return out
+
+
+def all_matches() -> list[dict]:
+    out = []
+    for p in sorted((ROOT / "data").glob("*/match_config.json")):
+        m = p.parent.name
+        cfg = C.load(m)
+        out.append({"match": m, "title": cfg.get("title"), "has_match_json": (p.parent / "match.json").exists()})
+    return out
+
+
+def cmd_status(a) -> int:
+    if a.json:
+        doc = status_doc(a.match) if a.match else {"matches": all_matches()}
+        print(json.dumps(doc))
+        return 0
+    m = a.match or C.default_match()
+    for s in status_doc(m)["stages"]:
+        print(f"{s['name']:15} {s['kind']:12} {s['state']:10} {s['why']}")
+    u = astra_usage(m)
+    print(f"Astra so far: {u['calls']} calls, {fmt_tokens(u['input_tokens'])} in "
+          f"({fmt_tokens(u['cached_input_tokens'])} cached), {fmt_tokens(u['output_tokens'])} out")
+    return 0
+
+
+# ============================================================================ CLI
+def main(argv=None) -> int:
+    argv = sys.argv[1:] if argv is None else argv
     sys.stdout.reconfigure(line_buffering=True)     # keep our lines in order with the children's output
-    table = stages(a.match)
-    names = [s["name"] for s in table]
+    sub = argv[0] if argv and argv[0] in ("new", "all", "status", "calibrate") else None
+    ap = argparse.ArgumentParser(prog=f"run.py {sub or ''}".strip(), description=__doc__,
+                                 formatter_class=argparse.RawDescriptionHelpFormatter)
+    if sub:
+        argv = argv[1:]
+    if sub == "new":
+        ap.add_argument("--video", required=True)
+        ap.add_argument("--match-id")
+        ap.add_argument("--title")
+        ap.add_argument("--force", action="store_true", help="rewrite an existing match_config.json")
+        ap.add_argument("--no-proxy", action="store_true", help="leave the proxies to `all`")
+        return cmd_new(ap.parse_args(argv))
+    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    if sub == "status":
+        ap.add_argument("--json", action="store_true", help="machine-readable (GET /api/status)")
+        return cmd_status(ap.parse_args(argv))
+    ap.add_argument("--dry-run", action="store_true", help="print the commands only")
+    if sub == "calibrate":
+        a = ap.parse_args(argv)
+        os.chdir(ROOT)
+        return run_calibrate(a.match or C.default_match(), a.dry_run)
+    ap.add_argument("--stage", action="append", help="run this stage (repeatable); always reruns it")
+    g = ap.add_mutually_exclusive_group()
+    g.add_argument("--yes-astra", action="store_true", help="spend Astra credits without asking")
+    if sub == "all":
+        g.add_argument("--no-astra", action="store_true", help="skip every Astra stage and what needs it")
+    else:
+        ap.add_argument("--status", action="store_true", help="only report stage freshness")
+    a = ap.parse_args(argv)
+    m = a.match or C.default_match()
+    if not C.config_path(m).exists():
+        raise SystemExit(f"no {rel(C.config_path(m))}: run `run.py new --video ...` first")
+    names = [s["name"] for s in stages(m)]
     for s in a.stage or []:
         if s not in names:
             ap.error(f"unknown stage {s!r}; stages: {', '.join(names)}")
-    os.chdir(ROOT)
-    for st in table:
-        state, why = status(st)
-        if a.status:
-            print(f"{st['name']:15} {state:8} {why}")
-            continue
-        named = a.stage and st["name"] in a.stage
-        if a.stage and not named:
-            continue
-        if not named and (state == "fresh" or st.get("astra")):
-            if st.get("astra") and state != "fresh":
-                print(f"[{st['name']}] {state} ({why}); Astra stage: run it with --stage {st['name']}")
-            continue
-        print(f"[{st['name']}] running ({'requested' if named else why})")
-        for cmd in st["cmds"]:
-            print("  $", " ".join(cmd))
-            if a.dry_run:
-                continue
-            rc = subprocess.call(cmd)
-            if rc != 0:
-                print(f"[{st['name']}] failed with exit code {rc}")
-                return rc
-    return 0
+    if not sub and a.status:
+        a.json = False
+        return cmd_status(a)
+    mode = "legacy" if not sub else ("all_no_astra" if a.no_astra else "all")
+    kinds = {s["name"]: s["kind"] for s in stages(m)}
+    if mode == "all_no_astra" and any(kinds[s] != "local" for s in a.stage or []):
+        ap.error("--no-astra with an Astra stage in --stage: drop one of them")
+    return execute(m, a.stage, mode, a.dry_run, a.yes_astra)
 
 
 if __name__ == "__main__":

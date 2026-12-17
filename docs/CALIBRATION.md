@@ -66,7 +66,40 @@ Helpers (stdlib, the only projection code; `web/js/geometry.js` is the browser p
    separates f from the principal point.
 7. **Masks, drift, overlays**: see the outputs above.
 
-## Recalibrating a new video
+## New match
+
+`pipeline/run.py new` makes `work/<match>/calib/background.jpg` (median of 15 frames: no players)
+and a few raw stills, then tries to reuse an earlier calibration. `run.py calibrate --match <m>`
+(also run by `run.py all`) makes the guides and runs `calibrate.py`. `pipeline/calib_setup.py` does
+the guide part:
+
+- **Same camera (automatic)**: `calib_setup.py reuse` takes every match with guides and a
+  calibration and the same image size, newest first, refines its guide lines on the new
+  background (`calibrate.detect_landmarks`) and measures how far the landmarks are from where the
+  OLD homography puts them. Every line found (inlier fraction >= 0.5) and <= 3 px RMS: same camera
+  position; <= 6 px RMS (max 12): camera nudged, the guides still lie within their bands. Either way
+  the old guides are copied (video and check times updated) and `calibrate.py` refits everything on
+  the new video. On court7's own footage: 0.99 px RMS; shifted by 4 px: accepted as nudged (4.8 px);
+  8 px: refused (9.1 px); 12 px, rotated or mirrored: lines not found. Report:
+  `work/<m>/calib/reuse.json`.
+- **Clicked landmarks**: `http://localhost:3000/calibrate.html?match=<m>` (dev server). Click the
+  visible landmarks on the background (a magnifier follows the pointer; with 4+ points the court
+  is drawn through their homography, and the fit error is shown), then Save: `PUT
+  /data/<m>/calibration_points.json` (localhost only, same rules as overrides). An agent can write
+  the same file after looking at the background still:
+  `{"image_size": [1920, 1080], "points": {"far_left_corner": [u, v], "near_T": [u, v], ...}}`,
+  raw source pixels; names: `far_left_corner`, `far_right_corner`, `far_service_left`, `far_T`,
+  `far_service_right`, `net_post_left_base`, `net_post_right_base`, `near_service_left`,
+  `near_T`, `near_service_right`, `near_left_corner`, `near_right_corner`. At least 4, not all on
+  one line. `calib_setup.py guides` fits a homography to them, projects every court line, clips it to
+  the frame (lines shorter than 60 px are dropped) and writes the guides with their kinds and
+  bands; landmarks = intersections of the visible lines. Points newer than the guides win.
+  Test: 8 of court7's landmarks with +-2 px of click noise gave a calibration of 1.00 px RMS
+  (court7's own: 1.03).
+
+Then **look** at `work/<m>/calib_check/overlay_background.jpg` (step 5 below).
+
+## Recalibrating by hand
 
 1. Extract a few full-resolution stills, for example:
    `ffmpeg -ss 600 -i assets/<video>.mp4 -frames:v 1 work/<match>/s_00600.jpg`.
@@ -77,9 +110,10 @@ Helpers (stdlib, the only projection code; `web/js/geometry.js` is the browser p
    ruler and read the coordinates. Keep the guides on the parts of a line that you can see. A side-line
    guide can cross players, because RANSAC drops them. Increase `band` if a guide is rough. Drop
    landmarks whose lines are not visible, and keep at least 6.
-4. Run `.venv/bin/python pipeline/calibrate.py --match <new_match>`. It takes about a minute; most of
-   it is frame extraction.
-5. **Look** at `work/calib_check/overlay_*.jpg` and `masks.jpg`. Red is the raw-px H, green the lens
+4. Run `.venv/bin/python pipeline/calibrate.py --match <new_match> --check-dir work/<new_match>/calib_check`.
+   It takes about a minute; most of it is frame extraction.
+5. **Look** at `work/<match>/calib_check/overlay_*.jpg` and `masks.jpg` (court7's are in
+   `work/calib_check/`). Red is the raw-px H, green the lens
    and camera model, yellow the net tape and posts in 3D, magenta the far back glass to 3 m. Cyan
    circles are landmarks re-detected on that frame. Red and green lines must lie on the painted
    lines and wall edges, and the yellow line on the net tape. Check the printed per-line

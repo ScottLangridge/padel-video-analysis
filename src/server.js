@@ -10,6 +10,10 @@
 //   GET   /api/matches              [{id, title, recorded_at, rallies, synthetic}] for every data/<id>/match.json
 //   PUT   /data/<id>/overrides.json replace user corrections (If-Match: <etag> optional, 412 on conflict)
 //   PATCH /data/<id>/overrides.json merge a patch into them server-side (no lost updates)
+//   GET   /api/status[?match=<id>]  pipeline state (`pipeline/run.py status --json`): per-stage state,
+//                                   coverage, Astra usage; without match: the matches with a config
+//   PUT   /data/<id>/calibration_points.json  court landmarks clicked in /calibrate.html
+//                                   ({image_size: [w, h], points: {name: [u, v]}}; needs match_config.json)
 //
 // Every static route supports HEAD, HTTP Range (206) and If-Modified-Since (304), so
 // <video> can seek and reloads don't re-download big JSON.
@@ -18,6 +22,7 @@
 // same-origin (or absent) Origin and Content-Type: application/json.
 "use strict";
 const http = require("node:http");
+const { execFile } = require("node:child_process");
 const crypto = require("node:crypto");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
@@ -187,7 +192,7 @@ function hostAllowed(req) {
 /** Checks shared by PUT and PATCH. Returns an error [status, message] or null. */
 function writeRefused(req) {
   if (!isLoopback(req) || !LOOPBACK_NAMES.has(hostName(req.headers.host))) {
-    return [403, "Overrides can only be saved from localhost"];
+    return [403, "Changes can only be saved from localhost"];
   }
   const origin = req.headers.origin;
   if (origin !== undefined) {
@@ -272,6 +277,81 @@ async function writeOverrides(req, res, id, method) {
   });
 }
 
+// Landmark names pipeline/calib_setup.py knows (LANDMARKS there).
+const LANDMARKS = new Set(["far_left_corner", "far_right_corner", "far_service_left", "far_service_right", "far_T",
+  "net_post_left_base", "net_post_right_base", "near_service_left", "near_service_right", "near_T",
+  "near_left_corner", "near_right_corner"]);
+
+/** Validate a calibration_points.json body; returns an error message or null. */
+function badPoints(body) {
+  if (!body || typeof body !== "object" || Array.isArray(body)) return "Expected an object";
+  const size = body.image_size;
+  if (!Array.isArray(size) || size.length !== 2 || !size.every((v) => Number.isInteger(v) && v > 0 && v <= 10000)) return "image_size must be [w, h]";
+  const pts = body.points;
+  if (!pts || typeof pts !== "object" || Array.isArray(pts)) return "points must be an object";
+  for (const [k, v] of Object.entries(pts)) {
+    if (!LANDMARKS.has(k)) return `unknown landmark ${k}`;
+    if (v === null) continue;
+    if (!Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) return `${k} must be [u, v]`;
+    if (v[0] < 0 || v[1] < 0 || v[0] > size[0] || v[1] > size[1]) return `${k} lies outside the image`;
+  }
+  return null;
+}
+
+async function writeCalibrationPoints(req, res, id) {
+  const refused = writeRefused(req);
+  if (refused) return send(res, ...refused);
+  if (!MATCH_ID.test(id)) return send(res, 400, "Bad match id");
+  const dir = path.join(REPO, "data", id);
+  try { await fsp.access(path.join(dir, "match_config.json")); } catch { return send(res, 404, "No such match (no match_config.json)"); }
+  const { body, error } = await readJsonBody(req);
+  if (error) return send(res, ...error);
+  const bad = badPoints(body);
+  if (bad) return send(res, 400, bad);
+  const doc = { image_size: body.image_size, points: Object.fromEntries(Object.entries(body.points).filter(([, v]) => v !== null)),
+                saved: new Date().toISOString(), source: "web/calibrate.html" };
+  return withLock(`${id}/calibration_points`, async () => {
+    const text = JSON.stringify(doc, null, 1) + "\n";
+    const tmp = path.join(dir, `.calibration_points.${process.pid}.${++tmpSeq}.tmp`);
+    await fsp.writeFile(tmp, text);
+    await fsp.rename(tmp, path.join(dir, "calibration_points.json"));
+    send(res, 200, { ok: true, points: Object.keys(doc.points).length });
+  });
+}
+
+/** Pipeline status from the stage table's single owner, pipeline/run.py (stdlib Python, fast). */
+// One python run per match at a time, its result reused for STATUS_TTL_MS: the status takes a
+// few seconds of CPU and must not be a way for a page to load the machine.
+const STATUS_TTL_MS = 3000;
+const statusRuns = new Map();     // key -> {at, promise}
+
+function runStatus(match) {
+  const key = match ?? "";
+  const hit = statusRuns.get(key);
+  if (hit && (hit.pending || Date.now() - hit.at < STATUS_TTL_MS)) return hit.promise;
+  const args = [path.join(REPO, "pipeline", "run.py"), "status", "--json", ...(match ? ["--match", match] : [])];
+  const entry = { at: 0, pending: true };
+  entry.promise = new Promise((resolve) => {
+    execFile(process.env.PYTHON || "python3", args, { cwd: REPO, timeout: 20000, maxBuffer: 8 * 1024 * 1024 }, (err, stdout, stderr) => {
+      entry.pending = false; entry.at = Date.now();
+      if (err) return resolve([500, `pipeline status failed: ${String(stderr || err.message).slice(-400)}`]);
+      try { resolve([200, JSON.parse(stdout)]); } catch { resolve([500, "pipeline status: bad JSON"]); }
+    });
+  });
+  statusRuns.set(key, entry);
+  return entry.promise;
+}
+
+async function pipelineStatus(req, res, match) {
+  if (req.headers["sec-fetch-site"] === "cross-site") return send(res, 403, "Cross-site request refused");
+  if (match !== null && !MATCH_ID.test(match)) return send(res, 400, "Bad match id");
+  if (match) {
+    try { fs.accessSync(path.join(REPO, "data", match, "match_config.json")); } catch { return send(res, 404, "No such match (no match_config.json)"); }
+  }
+  const [code, body] = await runStatus(match);
+  send(res, code, body, { "Cache-Control": "no-store" });
+}
+
 const server = http.createServer(async (req, res) => {
   try {
     let urlPath;
@@ -281,6 +361,9 @@ const server = http.createServer(async (req, res) => {
     if (!hostAllowed(req)) return send(res, 403, "Unknown Host");
 
     if (urlPath === "/api/matches" && (req.method === "GET" || req.method === "HEAD")) return await listMatches(res);
+    if (urlPath === "/api/status" && req.method === "GET") return await pipelineStatus(req, res, new URL(req.url, "http://x").searchParams.get("match"));
+    const cp = /^\/data\/([^/]+)\/calibration_points\.json$/.exec(urlPath);
+    if (cp && req.method === "PUT") return await writeCalibrationPoints(req, res, cp[1]);
     const ov = /^\/data\/([^/]+)\/overrides\.json$/.exec(urlPath);
     if (ov && (req.method === "PUT" || req.method === "PATCH")) return await writeOverrides(req, res, ov[1], req.method);
     if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "Method not allowed", { Allow: "GET, HEAD" });

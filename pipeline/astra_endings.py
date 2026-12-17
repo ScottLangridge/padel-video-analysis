@@ -613,7 +613,7 @@ def stills(m: Match, rids: list[str]) -> list[Path]:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("cmd", choices=["plan", "plan-redo", "build", "estimate", "run", "status", "merge", "stills"])
+    ap.add_argument("cmd", choices=["plan", "plan-redo", "build", "estimate", "run", "status", "merge", "stills", "todo"])
     ap.add_argument("--match")
     ap.add_argument("--only", help="comma-separated batch ids")
     ap.add_argument("--version", default=CURRENT, choices=list(PROMPTS))
@@ -649,6 +649,10 @@ def main() -> int:
         built = [b for b in bs if (m.work / "clips" / f"{b['id']}.mp4").exists()]
         mb = [payload_estimate(m, b, m.work / "clips" / f"{b['id']}.mp4") / 1e6 for b in built]
         print(json.dumps({**est, "payload_mb_built": [round(x, 1) for x in mb]}))
+        return 0
+    if a.cmd == "todo":     # the paid calls `run` would make now (pipeline/run.py confirms them)
+        ids = [b["id"] for b in bs if not best_result(m, b)[0]]
+        print(json.dumps({"calls": len(ids), "ids": ids}))
         return 0
     if a.cmd == "status":
         for b in doc["batches"]:

@@ -4,41 +4,87 @@ The pipeline turns one fixed-camera match video into `data/<match>/match.json` +
 (docs/SCHEMA.md, `padel-match/2`). Each stage reads files and writes files; nothing is passed in
 memory between stages, so any stage can be rerun alone.
 
+## Process a new match
+
 ```
-python3 pipeline/run.py --status            # fresh / stale / missing per stage
-python3 pipeline/run.py                     # every stale stage, in order (never the Astra calls)
-python3 pipeline/run.py --stage fuse        # one stage, always reruns it (repeat --stage for more)
-python3 pipeline/run.py --dry-run           # print the commands only
+python3 pipeline/run.py new --video /path/to/match.mp4 [--match-id ID] [--title T]
+python3 pipeline/run.py all --match ID --no-astra     # everything free; rallies without winners
+python3 pipeline/run.py all --match ID                # + Astra: prints the cost, asks first
+python3 pipeline/run.py status --match ID             # or the app's Pipeline tab
 ```
 
-`run.py` compares modification times: a stage is **stale** when one of its inputs is newer than its
-oldest output, and **missing** when an output does not exist. Cheap stages list their own script as
-an input, so a code change reruns them. The expensive CV stages (`players`, `ball`) do not: they
-have finer caches of their own (per 60 s chunk or per window) and are rerun on purpose with
-`--stage`. `astra_annotate` and `astra_endings` never run implicitly, because an answer that is not cached costs credits.
-CV stages use `.venv/bin/python` (CPU torch, OpenCV, OpenVINO); `model.py`, `fuse.py` and `run.py`
-need only the standard library.
+1. **`new`** probes the video (ffprobe), writes `data/<id>/match_config.json` (video facts, proxy
+   and audio paths, `astra.source`; the id, title and recording times come from the court
+   system's file name `CourtN___DD-MM-YYYY___HH-MM-SS___HH-MM-SS...` when it has that form),
+   copies the Astra prompt templates (`pipeline/prompts/`) to `data/<id>/astra/prompts/`, makes
+   the proxies under `work/<id>/proxy/` (360p10, 720p25, 16 kHz wav; about 2x real time for a
+   1080p50 source; `--no-proxy` leaves them to `all`) and the calibration stills
+   (`work/<id>/calib/background.jpg`: median of 15 frames, no players).
+2. **Calibration** (once per camera position, docs/CALIBRATION.md "New match"). `new` first tries
+   every earlier calibrated match: its guide lines are refined on the new background and the
+   landmarks compared with the old homography (`pipeline/calib_setup.py reuse`; <= 3 px RMS = same
+   position, <= 6 px = nudged, both reuse the guides). Otherwise click the landmarks: `node
+   src/server.js`, open `http://localhost:3000/calibrate.html?match=<id>`, click 4+ landmarks
+   (the page draws the court through them), Save; or write `data/<id>/calibration_points.json`
+   by hand. `run.py calibrate --match <id>` (also run by `all`) turns the points into guides and
+   runs `calibrate.py`; check `work/<id>/calib_check/overlay_background.jpg`.
+3. **`all`** runs every stage that is missing or stale, in order. Before the first Astra stage it
+   prints the calls and tokens it expects (from the match length or the existing plans, minus
+   cached answers; recipe in meta/ASTRA.md, about 52 calls / 2.9M input tokens for 90 minutes)
+   and without `--yes-astra` or a terminal it stops there (exit 2). Each Astra stage then runs
+   its free planning (`plan`, `build`), asks its own runner for the paid calls it would make
+   (`astra_annotate.py todo`, `astra_endings.py todo`) and confirms that number (`--yes-astra` or
+   a "y"); only a runner that reports 0 calls skips the question.
+   `--no-astra` skips the Astra stages and the ones that need their output (`astra_merge`,
+   `ball`): fuse then takes the rallies from `rallies_local` (players + activity, no credits) and
+   says nothing about shots, servers, winners or scores. Adjudication (`astra_adjudicate.py`) is
+   never automatic: its questions are written per match from the fuse report.
+
+Other forms:
+
+```
+python3 pipeline/run.py calibrate --match ID          # points / same-camera guides -> calibrate.py
+python3 pipeline/run.py all --match ID --dry-run      # what would run (and the Astra estimate)
+python3 pipeline/run.py --match ID --stage fuse       # one stage, always reruns it (repeat --stage)
+python3 pipeline/run.py --match ID                    # stale local stages only (never Astra)
+```
+
+`run.py` compares modification times: a stage is **missing** when an output does not exist,
+**stale** when one of its inputs is newer than its oldest output, **incomplete** when its own
+check says so (planned Astra chunks without an answer). Local stages rerun when stale. Astra
+stages run only when missing or incomplete, never because they are stale (a stale one is
+reported; name it with `--stage`), and always behind the cost confirmation. Cheap stages list
+their own script as an input, so a code change reruns them. `players`, `ball` and `calibrate` do
+not: players and ball have finer caches (per 60 s chunk or per rally) and a re-calibration would
+invalidate both; rerun them on purpose with `--stage`. CV stages use `.venv/bin/python` (CPU
+torch, OpenCV, OpenVINO); `model.py`, `fuse.py` and `run.py` need only the standard library.
+`GET /api/status?match=<id>` (src/server.js) serves `run.py status --json --match <id>`: stage
+states, output files, coverage, Astra usage (summed over the cached answers), calibration.
 
 ## Stages
 
 | # | stage | script | inputs | outputs | cost (court7) |
 |---|---|---|---|---|---|
-| 0 | proxy | ffmpeg (in `run.py`) | `assets/<source>.mp4` | `work/proxy/match_360p10.mp4`, `match_720p25.mp4`, `audio_16k.wav` | ~3 h (decode-bound) |
-| 1 | activity | `pipeline/activity.py` | 360p proxy, audio | `work/activity.csv`, `work/rallies_candidates.csv` | minutes |
-| 2 | calibrate | `pipeline/calibrate.py` | `data/<m>/calibration_guides.json`, source frames | `data/<m>/calibration.json` (+ copy in `work/<m>/`) | ~1 min |
-| 3 | players | `pipeline/players.py all` | source video, calibration | `work/<m>/players.json` (5 Hz tracks, line-ups, changeovers) | ~1.6 h detect + appearance |
-| 4 | ball | `pipeline/ball.py --rallies ...`, then `--export` | source video, calibration, rally windows, audio, person boxes | `work/<m>/ball/track_*.json`, `work/<m>/ball.json` | ~2-4 h full match |
-| 5 | astra_annotate | `pipeline/astra_annotate.py plan` / `run` | activity, overview, prompts | `data/<m>/astra/chunks.json`, raw answers `work/<m>/astra/chunk_*.json` (cached forever) | Astra credits |
-| 6 | astra_merge | `pipeline/astra_merge.py all` | cached overview + chunk answers | `data/<m>/astra/overview.json`, `annotations.json` | seconds |
-| 6b | astra_endings | `pipeline/astra_endings.py plan` / `run` / `merge` | annotations, source video, calibration | `data/<m>/astra/endings.json` (per-rally ending: last hitter, end type, winner, confidence) | Astra credits |
-| 7 | fuse | `pipeline/fuse.py` (+ `score_model.py`) | annotations, overview, chunks, endings, calibration, match_config, players.json, ball.json | `data/<m>/match.json`, `tracks.json`, `work/<m>/fuse_report.md` | ~5 s |
+| 0 | proxy | ffmpeg (in `run.py`) | `video.source.path` | `work/<m>/proxy/match_360p10.mp4`, `match_720p25.mp4`, `audio_16k.wav` (court7: `work/proxy/`, via match_config) | ~3 h (decode-bound) |
+| 1 | calibrate | `pipeline/calib_setup.py` + `pipeline/calibrate.py` | `calibration_points.json` or a same-camera match's guides -> `data/<m>/calibration_guides.json`, source frames | `data/<m>/calibration.json` (+ copy in `work/<m>/`), overlays in `work/<m>/calib_check/` | ~1 min |
+| 2 | activity | `pipeline/activity.py` | 360p proxy, audio, court region (match_config `activity` or from the calibration) | `work/<m>/activity.csv`, `rallies_candidates.csv` (court7: `work/`) | minutes |
+| 3 | astra_overview | `pipeline/astra_annotate.py overview`, `astra_merge.py overview` | 360p proxy, `prompts/overview_*_v1.txt` | `work/<m>/astra/overview_<k>.json`, `data/<m>/astra/overview.json` | 1 call per 45 min |
+| 4 | players | `pipeline/players.py all` | source video, calibration (overview for naming, optional) | `work/<m>/players.json` (5 Hz tracks, line-ups, changeovers) | ~1.6 h detect + appearance |
+| 5 | rallies_local | `pipeline/rallies_local.py` | activity, players.json, `rallies_local_model.json` | `work/<m>/rallies_local.json` (in-play windows, no Astra) | seconds |
+| 6 | astra_annotate | `pipeline/astra_annotate.py plan` / `run` | activity, overview, players.json, prompts | `data/<m>/astra/chunks.json`, raw answers `work/<m>/astra/chunk_*.json` (cached forever) | Astra credits |
+| 7 | astra_merge | `pipeline/astra_merge.py all` | cached overview + chunk answers | `data/<m>/astra/overview.json`, `annotations.json` | seconds |
+| 8 | ball | `pipeline/ball.py track`, then `export` | source video, calibration, annotations (rally windows + hits), person boxes | `work/<m>/ball/rallies/*.json`, `work/<m>/ball.json` | ~2-4 h full match |
+| 9 | astra_endings | `pipeline/astra_endings.py plan` / `build` / `run` / `merge` | annotations, source video, calibration | `data/<m>/astra/endings.json` (per-rally ending: last hitter, end type, winner, confidence) | Astra credits |
+| 10 | fuse | `pipeline/fuse.py` (+ `score_model.py`) | annotations, overview, chunks, endings, adjudication (or `rallies_local.json` without Astra), calibration, match_config, players.json, ball.json | `data/<m>/match.json`, `tracks.json`, `work/<m>/fuse_report.md` | ~5-10 s |
 
 Details per stage: docs/CALIBRATION.md, docs/PLAYERS.md, docs/BALL.md, meta/ASTRA.md. Proxy encode
 settings and timings: meta/ENVIRONMENT.md.
 
-The browser plays `video.proxy.path` = `work/<m>/proxy/match_720p25.mp4`. The proxies live in
-`work/proxy/`; `fuse` creates the symlink `work/<m>/proxy/match_720p25.mp4 -> ../../proxy/...`
-(the server allows symlinks that stay inside the repo). `match.json` and `tracks.json` are small
+The browser plays `video.proxy.path` = `work/<m>/proxy/match_720p25.mp4`. A new match's proxies
+are made there (`config.media`: match_config `video.proxy_360.path`, `video.proxy.path`,
+`audio.path`). court7's live in the shared `work/proxy/`; for it `fuse` creates the symlink
+`work/<m>/proxy/match_720p25.mp4 -> ../../proxy/...` (the server allows symlinks that stay inside
+the repo). `match.json` and `tracks.json` are small
 (about 1.1 + 3 MB), so they are committed.
 
 ## fuse
@@ -49,6 +95,21 @@ positions and sides from the overview; ball data only where `ball.json` has wind
 for the rallies `endings.json` has answered (`--no-endings` ignores the file, for A/B runs). It
 never reads Astra rally ids except to join `endings.json`, so a re-merge that drops or renumbers
 rallies only changes the output rallies.
+
+**Without Astra** (no `annotations.json`): the rallies are the `rallies_local.json` windows, the
+players, line-ups, ends and changeovers come from players.json and match_config
+(`config.lineups`), and every rally is flagged `no_astra` with no shots, server, winner or
+score (`format.golden_point` null; the score model does not run). The report says so. With
+Astra this file is ignored (and not an input of `provenance.generated_at`).
+
+`rallies_local.py`: a logistic in-play score per second from the player tracks (net displacement
+of the 4 players over 0.8/2/4 s windows, speed, depth spread) and activity.csv (court motion,
+audio onsets, level), standardised within the match, then hysteresis (enter 0.5, stay 0.3,
+>= 4 s, gaps <= 1 s merged). Trained on court7's fused rallies (`rallies_local.py train`):
+cross-validated over 5 time blocks, AUC 0.94 per second, windows precision 0.95 / recall 0.92
+(IoU >= 0.3). During a point players oscillate around their positions; between points they walk
+(more 4 s displacement): speed alone does not separate the two. The warm-up looks like play:
+set `warmup_end_s` in match_config.json to drop windows before it.
 
 1. **Players.** P1-P4 with the overview's appearance (first sentence; full text and the tracker's
    colours in `ext`). `players[].team` is the starting line-up.
@@ -134,7 +195,7 @@ rallies only changes the output rallies.
    `work/<m>/fuse_report.md`.
 
 Constants (source video, proxy, title, recording times, changeovers) come from
-`data/<m>/match_config.json` (through `pipeline/config.py`), with built-in court7 defaults.
+`data/<m>/match_config.json` (through `pipeline/config.py`; `run.py new` writes them).
 
 ### Score model results (court7)
 

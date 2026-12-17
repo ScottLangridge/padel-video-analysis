@@ -25,7 +25,12 @@ Steps (docs/PIPELINE.md "fuse" has the reasoning)
   7. segments: warm-up, play (rally windows), dead, changeover/break (overview)
   8. validate, save, write work/<m>/fuse_report.md
 
-Usage: python3 pipeline/fuse.py [--match court7_2026-12-16] [--no-endings] [--quiet]
+Without Astra (no data/<m>/astra/annotations.json): the rallies are the windows of
+work/<m>/rallies_local.json (pipeline/rallies_local.py), players and line-ups come from
+players.json and match_config, and nothing is said about shots, servers or winners (`no_astra`
+in ext.fuse; every rally flagged `no_astra`). The score model is not run.
+
+Usage: python3 pipeline/fuse.py [--match M] [--no-endings] [--quiet]
 """
 from __future__ import annotations
 
@@ -46,13 +51,11 @@ import score_model as SM  # noqa: E402
 ROOT = Path(__file__).resolve().parents[1]
 VERSION = "0.2.0"
 
-# Source video facts (the stage that encodes proxies does not write a manifest yet).
-SOURCE = {"path": "assets/Court7___16-12-2026___20-00-46___21-30-17__000__2L_1L_192.168.194.7__04a0b816.mp4",
-          "width": 1920, "height": 1080, "fps": 50, "duration": 5354.04}
+# Video facts come from data/<m>/match_config.json (`run.py new` writes them from ffprobe);
+# these are only the shape and the proxy defaults.
+SOURCE = {"path": None, "width": None, "height": None, "fps": None, "duration": None}
 PROXY_FILE = "match_720p25.mp4"
 PROXY = {"width": 1280, "height": 720, "fps": 25}
-TITLE = "Court 7, Wed 16 Dec 2026, 20:00"
-RECORDED = ("2026-12-16T20:00:46", "2026-12-16T21:30:17")
 
 POST_POINT_S = 1.5      # s kept after the contact that ended a point (rally end trimming)
 TRIM_ENDINGS_CONF = 0.7 # endings confidence needed to cut hits on the endings evidence alone
@@ -274,8 +277,8 @@ class Fuser:
         self.source = {**SOURCE, **(video.get("source") or {})}
         self.proxy = {**PROXY, **{k: v for k, v in (video.get("proxy") or {}).items() if k != "path"}}
         self.proxy_file = os.path.basename((video.get("proxy") or {}).get("path") or PROXY_FILE)
-        self.title = cfg.get("title") or TITLE
-        self.recorded = (cfg.get("recorded_at") or RECORDED[0], cfg.get("recorded_end") or RECORDED[1])
+        self.title = cfg.get("title") or match_id
+        self.recorded = (cfg.get("recorded_at"), cfg.get("recorded_end"))
         self.work = ROOT / "work" / match_id
         self.paths = {
             "annotations": self.data / "astra" / "annotations.json",
@@ -286,6 +289,7 @@ class Fuser:
             "endings": self.data / "astra" / "endings.json",
             "chunks": self.data / "astra" / "chunks.json",
             "adjudication": self.data / "astra" / "adjudication.json",
+            "rallies_local": self.work / "rallies_local.json",
         }
         self.cfg = cfg
         self.ann = read_json(self.paths["annotations"])
@@ -300,11 +304,69 @@ class Fuser:
         self.adj = read_json(self.paths["adjudication"]) or {}
         chunks = read_json(self.paths["chunks"]) or {}
         self.chunk_spans = sorted((c["start_s"], c["start_s"] + c["dur_s"]) for c in chunks.get("chunks", []))
-        if not self.ann or not self.ov:
-            raise SystemExit("fuse: needs data/<m>/astra/annotations.json and overview.json (run astra_merge)")
+        self.astra = self.ann is not None
+        if not self.astra:
+            self.ann, ov = self.local_inputs()
+            self.ov = self.ov or ov
+        if not self.ov:
+            raise SystemExit("fuse: annotations.json without overview.json (run astra_merge)")
         self.lineups = self.ann.get("lineups") or self.ov.get("lineups")
         self.report = {"flags": Counter(), "notes": [], "contradictions": []}
         self.check_stats_pre = Counter()
+
+    def local_inputs(self):
+        """No Astra: annotations- and overview-shaped stand-ins from the local stages.
+        Rallies = work/<m>/rallies_local.json windows (no hits, servers or winners); line-ups,
+        ends and changeovers from players.json via config.lineups; players from players.json."""
+        loc = read_json(self.paths["rallies_local"])
+        if not loc or not self.tr.ok:
+            raise SystemExit("fuse: no Astra annotations, and no local fallback: needs work/<m>/players.json "
+                             "and work/<m>/rallies_local.json (run.py all --no-astra runs both)")
+        import config as C       # pipeline/config.py (stdlib only)
+        lus = C.lineups(self.id)
+        breaks = sorted(c["t_to"] for c in C.changeovers(self.id) if c.get("set_break"))
+        rallies = []
+        for r in loc["rallies"]:
+            lu = C.lineup_at(lus, r["start_s"])
+            rallies.append({"id": r["id"], "start_s": r["start_s"], "end_s": r["end_s"], "serve_t": None,
+                            "set": 1 + sum(r["start_s"] >= b for b in breaks), "near_team": lu["near"],
+                            "server": None, "serving_team": None, "serve_side_camera": None,
+                            "last_hitter": None, "end_reason": "unknown", "winner_team": None,
+                            "end_confidence": None, "score": None,
+                            "notes": f"local in-play score: mean {r['p_mean']}, max {r['p_max']}",
+                            "chunks": None, "flags": ["no_astra"], "hits": []})
+        ann = {"source": loc.get("source"), "lineups": lus, "rallies": rallies}
+        pj = self.tr.doc
+        first = lus[0]
+        players = [{"id": pid, "team": C.team_of(lus, pid, 0.0),
+                    "descriptor": (pj["players"][pid].get("appearance") or pid) + ". (player tracker colours)",
+                    "start_end": "near" if first["near"] == C.team_of(lus, pid, 0.0) else "far" if first["near"] else None,
+                    "start_position": None} for pid in sorted(pj["players"])]
+        changeovers = [{"t_s": x["from_s"], "near_team_after": x["near"]} for x in lus[1:] if x.get("near")]
+        ov = {"source": "local (players.json, match_config)", "players": players, "teams": first["teams"],
+              "warmup_end_s": C.warmup_end_s(self.id), "match_end_s": None,
+              "periods": [{"start_s": c["t_from"], "end_s": c["t_to"], "kind": "changeover"}
+                          for c in C.changeovers(self.id)],
+              "changeovers": changeovers}
+        return ann, ov
+
+    def no_astra_rallies(self):
+        """Honest provenance for rallies built without Astra: times from the local in-play score,
+        nothing else known."""
+        for r in self.rallies:
+            r["source"] = "cv"
+            r["confidence"] = None
+            r["prov"]["end_reason"] = {"source": "fused", "confidence": 0.0, "note": "no Astra: not known"}
+            r["prov"]["teams"] = {"source": "cv", "note": "line-up from players.json (config.lineups)"}
+            r["prov"]["start_t"] = {"source": "cv", "note": "rallies_local.py in-play score (players + activity)"}
+            r["prov"]["winner_team"] = {"source": "fused", "confidence": 0.0, "rule": "no_astra",
+                                        "note": "no Astra: winners not known"}
+            for k in ("astra_id", "astra_server", "astra_last_hitter", "astra_end_reason", "astra_winner_team"):
+                r["ext"].pop(k, None)
+            r["ext"]["local_id"] = r["_ann"]["id"]
+        self.score_info = {"golden_point": None, "golden_point_by_set": {}, "sets": [], "games": [],
+                           "reliability": {}, "format_log_evidence": [],
+                           "note": "no Astra: score model not run (no hits, servers or winners)"}
 
     # --- helpers
     def lineup_at(self, t):
@@ -1220,7 +1282,7 @@ class Fuser:
         win = [(w["t0"], w["t1"]) for w in self.ball.get("windows", [])]
         stats["windows"] = len(win)
         stats["seconds"] = round(sum(b - a for a, b in win), 1)
-        by_astra = {r["ext"]["astra_id"]: r for r in self.rallies}
+        by_astra = {r["ext"].get("astra_id"): r for r in self.rallies}
         rally_time = lambda t: next((r for r in self.rallies if r["start_t"] - 0.5 <= t <= r["end_t"] + 0.5), None)
         rally_at = lambda e: by_astra.get((e.get("ext") or {}).get("rally_id")) or rally_time(e["t"])
         astra_hits = [(e["t"], r) for r in self.rallies for e in r["_events"]]
@@ -1434,6 +1496,8 @@ class Fuser:
             if t1 > t:
                 segs.append({"t0": r3(t), "t1": r3(t1), "kind": default})
 
+        if not plays:
+            return [{"t0": 0.0, "t1": r3(dur), "kind": "dead"}]
         segs.append({"t0": 0.0, "t1": r3(plays[0][0]), "kind": "warmup"})
         for i, (a, b, rid) in enumerate(plays):
             segs.append({"t0": r3(a), "t1": r3(b), "kind": "play", "rally_id": rid})
@@ -1489,7 +1553,10 @@ class Fuser:
         self.serve_geometry()
         self.evidence()
         self.apply_adjudication()
-        self.score()
+        if self.astra:
+            self.score()
+        else:
+            self.no_astra_rallies()
         ball_events, ball_stats = self.ball_events()
         # the ball sees the real end of a point; Astra's end time is approximate: extend the rally
         # window to cover its ball events (validate allows 0.5 s of slack)
@@ -1521,7 +1588,8 @@ class Fuser:
         warmup_end = segments[0]["t1"]
         proxy_rel = f"work/{self.id}/proxy/{self.proxy_file}"
         self.ensure_proxy_link(proxy_rel)
-        inputs = [p for k, p in self.paths.items() if p.exists() and (k != "endings" or self.endings)]
+        inputs = [p for k, p in self.paths.items() if p.exists() and (k != "endings" or self.endings)
+                  and (k != "rallies_local" or not self.astra)]
         cal = dict(self.cal) if self.cal else None
         match = {
             "schema": model.SCHEMA, "id": self.id, "title": self.title,
@@ -1550,7 +1618,9 @@ class Fuser:
                      "notes": f"{ball_stats.get('windows', 0)} windows, {ball_stats.get('seconds', 0)} s"},
                     {"name": "astra_annotate", "outputs": [f"data/{self.id}/astra/annotations.json"],
                      "produced": ["rallies.*", "shots.type", "events[hit].player", "events[hit].t"],
-                     "notes": self.ann.get("source")},
+                     "notes": self.ann.get("source")} if self.astra else
+                    {"name": "rallies_local", "outputs": [f"work/{self.id}/rallies_local.json"],
+                     "produced": ["rallies.start_t", "rallies.end_t"], "notes": self.ann.get("source")},
                     {"name": "astra_endings", "outputs": [f"data/{self.id}/astra/endings.json"],
                      "produced": ["rallies.winner_team (evidence)"],
                      "notes": f"{len(self.endings)} rallies answered" if self.endings else "not used"},
@@ -1588,6 +1658,9 @@ class Fuser:
         target = ROOT / "work" / "proxy" / self.proxy_file
         if link.exists() or not target.exists():
             return
+        import config as C      # pipeline/config.py
+        if C.media(self.id)["p360"].parent != target.parent:
+            return      # only the shared work/proxy/ layout (court7); a new match has its own proxy
         link.parent.mkdir(parents=True, exist_ok=True)
         if link.is_symlink():
             link.unlink()
@@ -1720,7 +1793,9 @@ class Fuser:
                   f"candidates on both teams {self.hitter_stats.get('team_disagreements', 0)} "
                   f"(team changed {self.hitter_stats.get('team_changed', 0)})",
                   ""]
-        lines += self.score_report(R)
+        lines += self.score_report(R) if self.astra else [
+            "## Winners and score", "", "- no Astra annotations: rallies are the local in-play windows "
+            "(work/<m>/rallies_local.json); no hits, servers, winners or scores (score model not run)", ""]
         lines += ["## Contradictions and flags", "",
                   f"- hitter on the wrong side of the net (tracks vs team side): {cs.get('hitter_wrong_side', 0)}",
                   f"- alternation breaks (same team hits twice in a row): {cs.get('alternation_breaks', 0)}",
@@ -1742,10 +1817,13 @@ class Fuser:
 
 def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--match", default="court7_2026-12-16")
+    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--no-endings", action="store_true", help="ignore data/<m>/astra/endings.json (A/B runs)")
     a = ap.parse_args()
+    if not a.match:
+        import config as C
+        a.match = C.default_match()
     Fuser(a.match, use_endings=not a.no_endings).run(quiet=a.quiet)
     return 0
 

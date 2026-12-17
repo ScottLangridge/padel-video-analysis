@@ -15,6 +15,33 @@ export function applyH(H, x, y) {
   return [(H[0][0] * x + H[0][1] * y + H[0][2]) / w, (H[1][0] * x + H[1][1] * y + H[1][2]) / w];
 }
 
+/** DLT homography mapping 4+ src points [x, y] to dst points (least squares if > 4): normal
+ *  equations of the 8-unknown system with h33 = 1 (port of model.py homography_from_points). */
+export function homographyFromPoints(src, dst) {
+  const rows = [], rhs = [];
+  src.forEach(([x, y], i) => {
+    const [u, v] = dst[i];
+    rows.push([x, y, 1, 0, 0, 0, -u * x, -u * y]); rhs.push(u);
+    rows.push([0, 0, 0, x, y, 1, -v * x, -v * y]); rhs.push(v);
+  });
+  const n = 8;
+  const M = Array.from({ length: n }, (_, i) => [
+    ...Array.from({ length: n }, (_, j) => rows.reduce((a, r) => a + r[i] * r[j], 0)),
+    rows.reduce((a, r, k) => a + r[i] * rhs[k], 0)]);
+  for (let col = 0; col < n; col++) {
+    let piv = col;
+    for (let r = col + 1; r < n; r++) if (Math.abs(M[r][col]) > Math.abs(M[piv][col])) piv = r;
+    [M[col], M[piv]] = [M[piv], M[col]];
+    for (let r = 0; r < n; r++) {
+      if (r === col) continue;
+      const f = M[r][col] / M[col][col];
+      M[r] = M[r].map((a, k) => a - f * M[col][k]);
+    }
+  }
+  const h = [...Array.from({ length: n }, (_, i) => M[i][n] / M[i][i]), 1];
+  return [h.slice(0, 3), h.slice(3, 6), h.slice(6, 9)];
+}
+
 /** Normalised radius where the radial polynomial stops being monotone (capped at 5). */
 export function lensFoldRadius(dist) {
   const [k1, k2, , , k3] = dist;

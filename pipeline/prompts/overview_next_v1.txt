@@ -1,0 +1,11 @@
+Fixed camera high behind the NEAR back glass of one padel court (doubles, 4 players). The near half of the court is the bottom of the frame, the far half (beyond the net) is the top of the frame. Neighbouring courts are visible through the glass at the left and right: IGNORE everyone who is not on this court. "left"/"right" are as seen in the image.
+This clip is part {part} of {parts} of a recorded match session; the clip starts at {offset_s:g} s of the session, but give all times in seconds from the start of THIS clip. The match is already in progress at the clip start. Frames are sparse: one every {step_s:g} s.
+The players were identified earlier (copy these ids and descriptors into "players", refining a descriptor only if you see something clearer; keep start_end/start_position as given):
+{players_block}
+{near_line}
+Do the following from the frames:
+1. warmup_end_s and match_start_s: null (they were before this clip). match_end_s: when the match finishes (players shake hands, collect bags, leave), or null if play continues to the end.
+2. Split the clip into periods covering all of it: play (points being played, possibly with short pauses), break (players resting/drinking, long pause), changeover (teams walking to swap ends), after_match, other. For each period say which team (A or B) is on the near end.
+3. List every changeover (the two teams swap ends) with its time and which team is near afterwards.
+4. structure: in a sentence or two, any inference about game/set structure (e.g. a longer set break, a final handshake). A scoreboard may hang on the far wall; give the score only if you can actually read it.
+In notes: what was uncertain.

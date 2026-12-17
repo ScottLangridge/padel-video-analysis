@@ -16,9 +16,41 @@
    "width": 1280,
    "height": 720,
    "fps": 25
+  },
+  "proxy_360": {
+   "path": "work/proxy/match_360p10.mp4",
+   "width": 640,
+   "height": 360,
+   "fps": 10
   }
  },
+ "audio": {
+  "path": "work/proxy/audio_16k.wav",
+  "rate": 16000
+ },
  "activity_csv": "work/activity.csv",
+ "activity": {
+  "court_poly": [
+   [
+    240,
+    80
+   ],
+   [
+    395,
+    80
+   ],
+   [
+    625,
+    360
+   ],
+   [
+    15,
+    360
+   ]
+  ],
+  "net_y": 125,
+  "note": "640x360 proxy px, placed by hand; the values work/activity.csv was made with (activity.py derives [255,86],[379,88],... / net 133 from the calibration); remove to use the derived region after re-running activity"
+ },
  "astra": {
   "source": "work/proxy/match_360p10.mp4",
   "overview_parts": [

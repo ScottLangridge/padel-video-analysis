@@ -6,6 +6,7 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 **GPT 6.3 Astra (video model):** read `meta/ASTRA.md` before any Astra call. Log every call in `meta/ASTRA_USAGE.md`.
 **Environment:** `meta/ENVIRONMENT.md` (venv, proxies, CPU speeds).
 **Data model:** `docs/SCHEMA.md`.
+**New match:** `python3 pipeline/run.py new --video <file>`, then `python3 pipeline/run.py all --match <id> --no-astra` (free) or without `--no-astra` (prints the Astra cost and asks; never pass `--yes-astra` without the user's OK). Guide: `docs/PIPELINE.md` "Process a new match"; calibration by clicks or same-camera reuse: `docs/CALIBRATION.md` "New match"; state: `run.py status --match <id>` or the app's Pipeline tab.
 **Prototype:** `prototype/` is a throwaway reference only (`meta/PROTOTYPE_NOTES.md`). Never reuse its data or assume its decisions.
 
 ## Testing

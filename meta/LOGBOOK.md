@@ -142,3 +142,34 @@
   still while its height changes, and a lob fill goes outside the court volume.
 - For astra.py: `ask()` should pass the clip aspect to `verify_delivery` (false
   incomplete_delivery on 16:10 frames). Details: meta/reviews/2026-12-17-astra-visual-qa.md.
+
+## 2026-12-17 06:45 One command per new match (`run.py new` / `all`), calibration page, Pipeline tab
+
+- `pipeline/run.py` rewritten: `new --video` (ffprobe, match_config.json, prompt templates from
+  `pipeline/prompts/`, proxies under `work/<m>/proxy/` (yuv420p: the camera writes yuvj420p), a
+  silent wav when the video has no audio, calibration stills, same-camera reuse), `calibrate`,
+  `all [--no-astra | --yes-astra] [--dry-run]`, `status [--json]`. mtime caching; Astra stages run
+  only when missing/incomplete; each runs its free planning first, then asks its own runner
+  (`astra_annotate.py todo`, `astra_endings.py todo`, new) for the exact paid calls and confirms
+  them (`--yes-astra` or a terminal "y"; no terminal = exit 2 before anything runs). The whole
+  run's recipe estimate is printed first (meta/ASTRA.md numbers: ~52 calls / 2.9M in for 90 min).
+- `pipeline/calib_setup.py`: reuse = refine an earlier match's guides on the new median background
+  and compare with its homography (court7 excerpt: 0.99 px RMS; 4 px shift accepted as nudged,
+  8 px+, rotation, mirror refused). Clicked landmarks (`web/calibrate.html`, `PUT
+  /data/<m>/calibration_points.json`) -> homography -> projected court lines as guides; 8 noisy
+  clicks gave 1.00 px RMS after calibrate.py. Needs 4 points in general position (no 3 collinear).
+- `pipeline/rallies_local.py` + model: Astra-free rally windows from players + activity (court7 CV
+  over 5 time blocks: AUC 0.94, windows P 0.95 / R 0.92). On the 3-min excerpt (1140-1320 s) its 7
+  windows match fuse's 7 Astra rallies one to one. fuse.py: no-Astra mode (rallies from those
+  windows, no shots/winners/scores, flag `no_astra`); court7 output byte-identical except
+  `provenance.generated_at` (fuse.py and match_config.json are inputs of that time).
+- activity.py per match (court region from the calibration unless match_config overrides it;
+  court7 keeps its hand values). fuse no longer symlinks a new match's proxy to court7's.
+- `GET /api/status` (one python run per match at a time, 3 s cache, cross-site fetches refused) and
+  the Pipeline tab (stage states, coverage, Astra usage, calibration, fuse counts).
+- Adversarial review (subagent) fixed: zero/stale estimates could skip confirmation (now exact count
+  after planning), degenerate 4-point homographies, legacy runner starting needs-Astra stages
+  without annotations, reuse crashing on ValueError, status 500 on one bad file, audio-less
+  videos. Left: `ball.py find_video` falls back to the first `assets/*.mp4` for a match without
+  `video.source.path` (ball owners); adjudication is not part of `all` (per match, by hand); the
+  overview runner has never made a real call.

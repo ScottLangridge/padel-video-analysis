@@ -1,12 +1,16 @@
 """Full-match semantic annotation with GPT-6.3 Astra, in resumable stages.
 
-  overview  -> data/<m>/astra/overview.json   (from the cached overview calls; see astra_merge.py)
+  overview  -> work/<m>/astra/overview_<k>.json: the whole video in parts of <= OVERVIEW_MAX_PART s,
+               one call each (fps 0.08, res 240, frames only); part k > 1 gets part 1's player
+               descriptors. astra_merge.py overview -> data/<m>/astra/overview.json
   plan      -> data/<m>/astra/chunks.json     (<=180 s chunks of match play, cut in quiet moments)
   run       -> one cached Astra call per chunk (pipeline/astra.py); safe to re-run: answered
                chunks cost nothing, a credit/rate-limit error (exit 3) stops the loop cleanly, and
                so do 2 consecutive other failures or a refused call (exit 4).
 
 Usage:
+  .venv/bin/python pipeline/astra_annotate.py overview [--match M] [--dry-run]
+  .venv/bin/python pipeline/astra_annotate.py todo [--match M]      # JSON: chunks `run` would pay for
   .venv/bin/python pipeline/astra_annotate.py plan     [--match M]
   .venv/bin/python pipeline/astra_annotate.py run --only c01,c05      # pilot
   .venv/bin/python pipeline/astra_annotate.py run                     # chunks with no usable answer
@@ -29,6 +33,7 @@ import argparse
 import datetime as dt
 import hashlib
 import json
+import math
 import sys
 from functools import lru_cache
 from pathlib import Path
@@ -59,6 +64,12 @@ PROMPTS = {"v1": ("chunk_template.txt", "chunk_schema.json", "fixed_teams"),
            "v3": ("chunk_template_v2.txt", "chunk_schema_v2.json", "lineup")}
 CURRENT = "v3"
 
+# Overview (stage A): sparse frames over the whole video. 2700 s at fps 0.08, res 240 is 216
+# frames, ~50 MB of exec output (cap 64 MiB): court7 used 2 calls of 2680 s, ~54k input each.
+OVERVIEW_VIEW = dict(fps=0.08, res=240, modalities=("frames",), effort="low")
+OVERVIEW_MAX_PART = 2700.0
+OVERVIEW_PROMPTS = ("overview_first_v1.txt", "overview_next_v1.txt", "overview_schema.json")
+
 
 class Match:
     """Per-match paths and facts (data/<m>/match_config.json via pipeline/config.py)."""
@@ -68,7 +79,7 @@ class Match:
         self.cfg = C.load(match)
         self.data = C.data_dir(match) / "astra"
         self.work = C.work_dir(match) / "astra"
-        self.activity = C.path(match, "activity_csv")
+        self.activity = C.activity_paths(match)[0]
         self.source = astra.default_source(match)
         self.players_cfg = self.cfg.get("players") or {}
 
@@ -90,6 +101,63 @@ class Match:
 
     def short(self, pid: str) -> str:
         return (self.players_cfg.get(pid) or {}).get("short") or self.descriptor(pid).split("=")[-1].split(",")[0].strip()
+
+
+def overview_parts(duration: float) -> list[tuple[float, float]]:
+    n = max(1, math.ceil(duration / OVERVIEW_MAX_PART))
+    edges = [round(duration * i / n, 2) for i in range(n + 1)]
+    return list(zip(edges, edges[1:]))
+
+
+def run_overview(m: Match, dry_run: bool = False) -> int:
+    """One cached call per part (tag overview_<k>); part k > 1 is told part 1's players and which
+    team was near at the end of the previous part, so ids stay consistent."""
+    dur = float(m.cfg["video"]["source"]["duration"])
+    parts = overview_parts(dur)
+    first_t, next_t, schema_f = ((m.data / "prompts" / f) for f in OVERVIEW_PROMPTS)
+    schema = json.loads(schema_f.read_text())
+    step = 1 / OVERVIEW_VIEW["fps"]
+    prev = None
+    for k, (a, b) in enumerate(parts, start=1):
+        tag = f"overview_{k}"
+        done = m.work / f"{tag}.json"
+        if done.exists():
+            prev = json.loads(done.read_text())
+            continue
+        if k == 1:
+            part = ("This clip is the whole recorded session (warmup, then a match)." if len(parts) == 1 else
+                    "This clip is the FIRST part of a recorded session (warmup, then a match).")
+            prompt = first_t.read_text().format(session_part=part, step_s=step)
+        else:
+            if prev is None or not prev.get("answer"):
+                print(f"overview: part {k} needs part {k - 1}'s answer first"
+                      + (" (dry run stops here)" if dry_run else ""))
+                return 0 if dry_run else 4
+            p1 = json.loads((m.work / "overview_1.json").read_text())["answer"]
+            block = "\n".join(f"- {p['id']} (team {p['team']}, started {p['start_end']}-{p['start_position']}): "
+                              f"{p['descriptor']}" for p in sorted(p1["players"], key=lambda p: p["id"]))
+            last = [q for q in prev["answer"]["periods"] if q["near_team"] in ("A", "B")]
+            near = last[-1]["near_team"] if last else None
+            near_line = (f"At the start of this clip team {near} is probably on the NEAR end and team "
+                         f"{other(near)} on the far end (from the previous part; check)." if near else
+                         "Which team is on the near end at the start of this clip is not known: tell from the clothing.")
+            prompt = next_t.read_text().format(part=k, parts=len(parts), offset_s=a, step_s=step,
+                                               players_block=block, near_line=near_line)
+        try:
+            r = astra.ask(m.id, prompt, schema, start=a, dur=round(b - a, 2), clip_height=240,
+                          purpose=f"overview part {k} ({a:.0f}-{b:.0f}s)", tag=tag, source=m.source,
+                          dry_run=dry_run, **OVERVIEW_VIEW)
+        except astra.AstraQuotaError as e:
+            status_line(m, f"overview STOPPED at part {k}: credits/rate limit ({str(e)[-200:]!r})")
+            return 3
+        if dry_run:
+            continue
+        if r.get("status") != "ok":
+            status_line(m, f"overview part {k}: {r.get('status')} (cached; not used). Check the answer by hand.")
+            return 4
+        status_line(m, f"overview part {k} {'cached' if r.get('cached') else 'ok'}: {r['answer']['notes'][:160]}")
+        prev = r
+    return 0
 
 
 def other(team: str) -> str:
@@ -288,14 +356,18 @@ def status_line(m: Match, msg: str) -> None:
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
-    ap.add_argument("cmd", choices=["plan", "run", "status"])
+    ap.add_argument("cmd", choices=["overview", "plan", "run", "status", "todo"])
     ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
     ap.add_argument("--only", help="comma-separated chunk ids")
     ap.add_argument("--version", default=CURRENT, choices=list(PROMPTS))
+    ap.add_argument("--dry-run", action="store_true", help="overview: print the calls, spend nothing")
     ap.add_argument("--upgrade", action="store_true",
                     help="also re-ask chunks whose only usable answer is an older prompt version")
     a = ap.parse_args()
     m = Match(a.match or C.default_match())
+    if a.cmd == "overview":
+        m.work.mkdir(parents=True, exist_ok=True)
+        return run_overview(m, a.dry_run)
     if a.cmd == "plan":
         cs = plan(m)
         print(f"{len(cs)} chunks, {sum(c['dur_s'] for c in cs):.0f} s")
@@ -308,6 +380,11 @@ def main() -> int:
         for c in chunks:
             print(c["id"], c["start_s"], best_version(m, c) or "todo",
                   {v: answer_status(m, c, v) for v in PROMPTS})
+        return 0
+    if a.cmd == "todo":     # the paid calls `run` would make now (pipeline/run.py confirms them)
+        ids = [c["id"] for c in chunks if answer_status(m, c, a.version) != "ok"
+               and (a.upgrade or best_version(m, c) is None)]
+        print(json.dumps({"calls": len(ids), "ids": ids}))
         return 0
     for c in chunks:
         st = answer_status(m, c, a.version)

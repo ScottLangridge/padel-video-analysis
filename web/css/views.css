@@ -346,3 +346,14 @@ tr.pv-play { text-decoration: none; }
 .pv-explorer-more { padding: 8px 10px; }
 .pv-explorer-breakdown { display: grid; grid-template-columns: repeat(auto-fill, minmax(min(100%, 340px), 1fr)); gap: 12px; align-items: start; }
 .pv-table tr.pv-row-hl td { background: var(--pv-surface-2); color: var(--pv-text); }
+
+/* ---------------------------------------------------------------- pipeline (views/pipeline.js) */
+.pv-pipe-head { display: flex; align-items: center; justify-content: space-between; gap: 12px; }
+.pv-pipe-table td.pv-pipe-why { white-space: normal; color: var(--pv-muted); font-size: 12px; min-width: 22ch; }
+.pv-pipe-state { display: inline-block; padding: 1px 8px; border-radius: 999px; font-size: 12px; font-weight: 600; border: 1px solid var(--pv-line-2); }
+.pv-pipe-fresh { color: var(--in, #5fd39a); border-color: currentColor; }
+.pv-pipe-stale { color: var(--ball, #e4f25c); border-color: currentColor; }
+.pv-pipe-incomplete { color: var(--ball, #e4f25c); border-color: currentColor; }
+.pv-pipe-missing { color: var(--pv-muted); }
+.pv-pipe-report { margin: 0; padding-left: 18px; font-size: 12px; color: var(--pv-muted); }
+.pv-pipeline code { font-size: 12px; background: var(--pv-surface-2); padding: 1px 5px; border-radius: 4px; }

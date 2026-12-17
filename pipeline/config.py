@@ -70,6 +70,23 @@ def video(match: str) -> Path | None:
     return path(match, "video.source.path")
 
 
+def media(match: str) -> dict[str, Path]:
+    """The derived media of a match (`run.py new` makes them): {"p360", "p720", "audio"}.
+    Defaults live under work/<m>/proxy/; match_config `video.proxy_360.path`, `video.proxy.path`
+    and `audio.path` override them (court7 keeps its proxies in the shared work/proxy/)."""
+    w = f"work/{match}/proxy"
+    return {"p360": path(match, "video.proxy_360.path", f"{w}/match_360p10.mp4"),
+            "p720": path(match, "video.proxy.path", f"{w}/match_720p25.mp4"),
+            "audio": path(match, "audio.path", f"{w}/audio_16k.wav")}
+
+
+def activity_paths(match: str) -> tuple[Path, Path]:
+    """(activity.csv, rallies_candidates.csv): match_config `activity_csv`, default
+    work/<m>/activity.csv; the candidates file sits next to it."""
+    act = path(match, "activity_csv", f"work/{match}/activity.csv")
+    return act, act.parent / "rallies_candidates.csv"
+
+
 def data_dir(match: str) -> Path:
     return ROOT / "data" / match
 

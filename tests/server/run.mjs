@@ -78,6 +78,32 @@ try {
   const ov = JSON.parse(readFileSync(path.join(dir, "overrides.json"), "utf8"));
   check(ov.players.P1.name === "A" && ["P2", "P3", "P4"].every((p) => ov.players[p]?.name === p), "concurrent PATCHes merged");
   check(ov.rallies.R001 === null && ov.match_id === ID, "PATCH keeps null deletes and match_id");
+
+  // Calibration points: a dedicated endpoint for matches that only have a match_config.json
+  const cpUrl = `/data/${ID2}/calibration_points.json`;
+  const good = { image_size: [1920, 1080], points: { far_left_corner: [779, 262], near_T: [940, 751], far_T: null } };
+  check((await req("PUT", cpUrl, { headers: JSONH, body: good })).status === 404, "calibration points need match_config.json");
+  writeFileSync(path.join(dir2, "match_config.json"), JSON.stringify({ match_id: ID2 }));
+  check((await req("PUT", cpUrl, { body: good })).status === 415, "calibration points without JSON content type refused");
+  check((await req("PUT", cpUrl, { headers: { ...JSONH, Origin: "http://evil.example" }, body: good })).status === 403, "calibration points cross-origin refused");
+  check((await req("PUT", cpUrl, { headers: { ...JSONH, Host: "evil.example" }, body: good })).status === 403, "calibration points foreign Host refused");
+  check((await req("PUT", cpUrl, { headers: JSONH, body: { ...good, points: { nowhere: [1, 1] } } })).status === 400, "unknown landmark refused");
+  check((await req("PUT", cpUrl, { headers: JSONH, body: { ...good, points: { far_T: [5000, 1] } } })).status === 400, "point outside the image refused");
+  check((await req("PUT", `/data/BAD!/calibration_points.json`, { headers: JSONH, body: good })).status === 400, "bad match id refused");
+  const cp = await req("PUT", cpUrl, { headers: JSONH, body: good });
+  const saved = JSON.parse(readFileSync(path.join(dir2, "calibration_points.json"), "utf8"));
+  check(cp.status === 200 && saved.points.far_left_corner[0] === 779 && !("far_T" in saved.points), "calibration points saved (nulls dropped)");
+  check((await req("PUT", `/data/${ID2}/other.json`, { headers: JSONH, body: good })).status === 405, "other data files stay read-only");
+
+  // Pipeline status (pipeline/run.py status --json)
+  const sl = await req("GET", "/api/status");
+  check(sl.status === 200 && JSON.parse(sl.body).matches.some((m) => m.match === ID2), "status lists matches with a config");
+  check((await req("GET", "/api/status?match=BAD!")).status === 400, "status: bad match id refused");
+  check((await req("GET", `/api/status?match=${ID}`)).status === 404, "status: match without config -> 404");
+  check((await req("GET", "/api/status", { headers: { "Sec-Fetch-Site": "cross-site" } })).status === 403, "status: cross-site fetch refused");
+  const st = await req("GET", `/api/status?match=${ID2}`);
+  const sd = st.status === 200 ? JSON.parse(st.body) : {};
+  check(st.status === 200 && sd.stages?.some((x) => x.name === "fuse" && x.state === "missing"), "status of a new match: fuse missing");
 } finally {
   srv.kill();
   rmSync(dir, { recursive: true, force: true }); rmSync(dir2, { recursive: true, force: true });

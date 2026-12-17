@@ -1,0 +1,110 @@
+"""Tests for the orchestrator (pipeline/run.py) and fuse's no-Astra mode.
+
+  * file names from the court system -> match id, title, recording times
+  * which stages `all`, `all --no-astra` and the legacy runner pick (Astra never re-paid when
+    merely stale; never run under --no-astra)
+  * the Astra estimate of a new match from its length, and that it counts cached answers as free
+  * fuse without Astra on court7 (when its work/ files exist): rallies from rallies_local.json,
+    no shots or winners, a valid match written to a temp dir
+
+Run: python3 tests/pipeline/test_run.py   (standard library only)
+"""
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+ROOT = Path(__file__).resolve().parents[2]
+sys.path.insert(0, str(ROOT / "pipeline"))
+import config as C  # noqa: E402
+import run as R  # noqa: E402
+
+fails = 0
+
+
+def check(cond, msg):
+    global fails
+    if not cond:
+        fails += 1
+        print("  FAIL", msg)
+
+
+def test_names():
+    n = R.name_from_file(Path("Court7___16-12-2026___20-00-46___21-30-17__000__2L_1L_192.168.194.7__04a0b816.mp4"))
+    check(n["id"] == "court7_2026-12-16", n)
+    check(n["title"] == "Court 7, Wed 16 Dec 2026, 20:00", n)
+    check(n["recorded_at"] == "2026-12-16T20:00:46" and n["recorded_end"] == "2026-12-16T21:30:17", n)
+    o = R.name_from_file(Path("/x/My Match (final).MP4"))
+    check(R.MATCH_ID.match(o["id"]) and o["id"] == "my_match_final", o)
+
+
+def test_wanted():
+    loc, astra, needs = ({"name": "x", "kind": k} for k in ("local", "astra", "needs_astra"))
+    for mode in ("all", "all_no_astra", "legacy"):
+        check(R.wanted(loc, "stale", None, mode) and not R.wanted(loc, "fresh", None, mode), f"local {mode}")
+    check(R.wanted(astra, "missing", None, "all") and R.wanted(astra, "incomplete", None, "all"), "astra missing runs")
+    check(not R.wanted(astra, "stale", None, "all"), "a stale Astra stage is not re-paid implicitly")
+    check(not R.wanted(astra, "missing", None, "all_no_astra"), "--no-astra skips Astra")
+    check(not R.wanted(needs, "missing", None, "all_no_astra"), "--no-astra skips what needs Astra")
+    check(not R.wanted(astra, "missing", None, "legacy"), "legacy runner never runs Astra implicitly")
+    check(R.wanted(astra, "fresh", ["x"], "legacy"), "a named stage always runs")
+
+
+def test_estimate():
+    m = f"zz_runtest_{os.getpid()}"
+    d = ROOT / "data" / m
+    try:
+        d.mkdir(parents=True)
+        (d / "match_config.json").write_text(json.dumps(
+            {"match_id": m, "video": {"source": {"path": "nowhere.mp4", "duration": 5354.04}}}))
+        C.load.cache_clear()
+        est = {r["stage"]: r for r in (R.astra_estimate(m, s) for s in R.RECIPE)}
+        check(est["astra_overview"]["calls"] == 2, est["astra_overview"])
+        check(28 <= est["astra_annotate"]["calls"] <= 32, est["astra_annotate"])     # court7: 30 chunks
+        check(18 <= est["astra_endings"]["calls"] <= 22, est["astra_endings"])       # court7: 20 calls
+        w = C.work_dir(m) / "astra"
+        w.mkdir(parents=True)
+        (w / "overview_1.json").write_text("{}")
+        check(R.astra_estimate(m, "astra_overview")["calls"] == 1, "a cached overview part is free")
+        st = {s["name"]: R.status(s, m)[0] for s in R.stages(m)}
+        check(st["proxy"] == "missing" and st["fuse"] == "missing", st)
+    finally:
+        shutil.rmtree(d, ignore_errors=True)
+        shutil.rmtree(C.work_dir(m), ignore_errors=True)
+        C.load.cache_clear()
+
+
+def test_fuse_no_astra():
+    m = "court7_2026-12-16"
+    if not (C.work_dir(m) / "players.json").exists() or not (C.work_dir(m) / "rallies_local.json").exists():
+        print("  skip fuse no-Astra test (no work/ files for court7)")
+        return
+    import fuse as F
+    real = F.read_json
+    F.read_json = lambda p: None if p.name in ("annotations.json", "overview.json", "endings.json",
+                                                "adjudication.json", "chunks.json", "ball.json") else real(p)
+    tmp = Path(tempfile.mkdtemp())
+    try:
+        f = F.Fuser(m)
+        check(not f.astra, "no annotations -> local mode")
+        f.data = f.work = tmp
+        out = f.run(quiet=True)
+        rs = out["rallies"]
+        n_local = len(json.loads((C.work_dir(m) / "rallies_local.json").read_text())["rallies"])
+        check(len(rs) == n_local and not out["shots"], (len(rs), n_local, len(out["shots"])))
+        check(all(r["winner_team"] is None and r["score_before"] is None for r in rs), "no winners or scores")
+        check(all("no_astra" in r["ext"]["flags"] and r["sides"] for r in rs), "flagged, sides known")
+        check(out["format"]["golden_point"] is None, out["format"])
+        check((tmp / "match.json").exists() and (tmp / "fuse_report.md").exists(), "written to the temp dir")
+    finally:
+        F.read_json = real
+        shutil.rmtree(tmp, ignore_errors=True)
+
+
+if __name__ == "__main__":
+    for t in (test_names, test_wanted, test_estimate, test_fuse_no_astra):
+        t()
+    print("test_run:", "FAILED" if fails else "ok", f"({fails} failures)" if fails else "")
+    sys.exit(1 if fails else 0)

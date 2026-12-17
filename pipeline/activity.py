@@ -1,6 +1,6 @@
 """Cheap per-second activity signal for a padel match video.
 
-Produces work/activity.csv with one row per second:
+Produces work/<match>/activity.csv (match_config `activity_csv`) with one row per second:
   t            second index (start of the 1 s window)
   rms_db       audio RMS level in dBFS
   onsets       count of sharp, high-frequency audio onsets (ball-hit candidates)
@@ -10,15 +10,20 @@ Produces work/activity.csv with one row per second:
   motion_far   same, far half of the court (beyond the net)
 
 Then prints a summary: activity per 5-minute block and candidate rally bursts,
-and writes work/rallies_candidates.csv.
+and writes rallies_candidates.csv next to it.
+
+Inputs: the 360p proxy and the 16 kHz wav (config.media), and the court region in proxy pixels:
+match_config `activity.court_poly` + `activity.net_y` when set (the values a cached CSV was made
+with), else projected from data/<m>/calibration.json (court floor + MARGIN_M, net line).
 
 Usage:
-  .venv/bin/python pipeline/activity.py            # compute + summarise
-  .venv/bin/python pipeline/activity.py --summary  # summarise existing CSV only
+  .venv/bin/python pipeline/activity.py [--match M]            # compute + summarise
+  .venv/bin/python pipeline/activity.py [--match M] --summary  # summarise existing CSV only
 """
 from __future__ import annotations
 
 import argparse
+import json
 import sys
 from pathlib import Path
 
@@ -29,15 +34,33 @@ import soundfile as sf
 from scipy import signal
 
 ROOT = Path(__file__).resolve().parents[1]
-WAV = ROOT / "work/proxy/audio_16k.wav"
-VIDEO = ROOT / "work/proxy/match_360p10.mp4"
-OUT = ROOT / "work/activity.csv"
-RALLIES = ROOT / "work/rallies_candidates.csv"
+sys.path.insert(0, str(ROOT / "pipeline"))
+import config as C  # noqa: E402
+import model  # noqa: E402
 
-# Court polygon in 640x360 proxy coordinates (fixed camera). Far baseline is
-# near y~87, net near y~115-130, near court runs off the bottom of the frame.
-COURT_POLY = np.array([[240, 80], [395, 80], [625, 360], [15, 360]], np.int32)
-NET_Y = 125  # split between far and near halves
+PROXY_W, PROXY_H = 640, 360    # the region is given in these coordinates (scaled to the video)
+MARGIN_M = 0.6                 # court floor + this margin (players' feet and bodies at the lines)
+
+
+def court_region(match: str) -> tuple[np.ndarray, int]:
+    """(court polygon, net row) in 640x360 proxy pixels: the match_config override, else the
+    calibrated court floor (+ MARGIN_M) and the net line through the plain homography."""
+    ov = C.load(match).get("activity") or {}
+    if ov.get("court_poly") and ov.get("net_y") is not None:
+        return np.array(ov["court_poly"], np.int32), int(ov["net_y"])
+    cal_p = C.data_dir(match) / "calibration.json"
+    if not cal_p.exists():
+        raise SystemExit(f"activity: no {cal_p.relative_to(ROOT)}; calibrate first (run.py calibrate)")
+    cal = json.loads(cal_p.read_text())
+    w, h = cal["image_size"]
+    H = cal["H_court_to_px"]
+    hw, hl = 5.0 + MARGIN_M, 10.0 + MARGIN_M
+    poly = [model.apply_h(H, x, y) for x, y in ((-hw, hl), (hw, hl), (hw, -hl), (-hw, -hl))]
+    poly = np.array([[u * PROXY_W / w, v * PROXY_H / h] for u, v in poly])
+    # points behind/below the camera project far away: clamp to a generous box (fillPoly clips)
+    poly = np.clip(poly, -4 * PROXY_W, 4 * PROXY_H).round().astype(np.int32)
+    net_y = int(round(model.apply_h(H, 0.0, 0.0)[1] * PROXY_H / h))
+    return poly, net_y
 
 # ---------------------------------------------------------------- audio
 
@@ -103,16 +126,16 @@ def audio_features(wav: Path) -> pd.DataFrame:
 # ---------------------------------------------------------------- motion
 
 
-def motion_features(video: Path, n_sec: int) -> pd.DataFrame:
+def motion_features(video: Path, n_sec: int, court_poly: np.ndarray, net_y_proxy: int) -> pd.DataFrame:
     cap = cv2.VideoCapture(str(video))
     fps = cap.get(cv2.CAP_PROP_FPS) or 10
     w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
     h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
-    sx, sy = w / 640, h / 360
-    poly = (COURT_POLY * [sx, sy]).astype(np.int32)
+    sx, sy = w / PROXY_W, h / PROXY_H
+    poly = (court_poly * [sx, sy]).astype(np.int32)
     mask = np.zeros((h, w), np.uint8)
     cv2.fillPoly(mask, [poly], 1)
-    net_y = int(NET_Y * sy)
+    net_y = int(net_y_proxy * sy)
     far = mask.copy(); far[net_y:] = 0
     near = mask.copy(); near[:net_y] = 0
     m_all, m_far, m_near = mask.astype(bool), far.astype(bool), near.astype(bool)
@@ -166,13 +189,13 @@ def find_bursts(df: pd.DataFrame) -> pd.DataFrame:
     return pd.DataFrame(rows)
 
 
-def summarise(df: pd.DataFrame) -> None:
+def summarise(df: pd.DataFrame, rallies_csv: Path) -> None:
     df = df.copy()
     df["block"] = (df["t"] // 300) * 5
     g = df.groupby("block").agg(rms_db=("rms_db", "mean"), onsets=("onsets", "sum"),
                                 motion=("motion", "mean"))
     bursts = find_bursts(df)
-    bursts.to_csv(RALLIES, index=False)
+    bursts.to_csv(rallies_csv, index=False)
     if len(bursts):
         bursts["block"] = (bursts["start"] // 300) * 5
         g["rallies"] = bursts.groupby("block").size()
@@ -185,23 +208,29 @@ def summarise(df: pd.DataFrame) -> None:
     print(f"Candidate rally bursts: {len(bursts)}; total {bursts['dur'].sum() if len(bursts) else 0} s; "
           f"median dur {bursts['dur'].median() if len(bursts) else 0} s; "
           f"median hits {bursts['hits'].median() if len(bursts) else 0}")
-    print(f"Wrote {RALLIES}")
+    print(f"Wrote {rallies_csv}")
 
 
 def main() -> None:
-    ap = argparse.ArgumentParser()
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
     ap.add_argument("--summary", action="store_true", help="only summarise existing CSV")
     args = ap.parse_args()
+    match = args.match or C.default_match()
+    out, rallies_csv = C.activity_paths(match)
     if not args.summary:
+        media = C.media(match)
+        poly, net_y = court_region(match)
         print("audio features...", file=sys.stderr)
-        a = audio_features(WAV)
+        a = audio_features(media["audio"])
         print("motion features...", file=sys.stderr)
-        m = motion_features(VIDEO, len(a))
+        m = motion_features(media["p360"], len(a), poly, net_y)
         df = pd.concat([a, m], axis=1)
-        df.to_csv(OUT, index=False)
-        print(f"Wrote {OUT} ({len(df)} rows)", file=sys.stderr)
-    df = pd.read_csv(OUT)
-    summarise(df)
+        out.parent.mkdir(parents=True, exist_ok=True)
+        df.to_csv(out, index=False)
+        print(f"Wrote {out} ({len(df)} rows)", file=sys.stderr)
+    df = pd.read_csv(out)
+    summarise(df, rallies_csv)
 
 
 if __name__ == "__main__":
