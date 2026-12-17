@@ -1,5 +1,5 @@
 {
- "method": "Blind random frames for the video ball marker (pipeline/ball_labels.py, docs/BALL_BENCH.md). Sampling: NumPy default_rng seed 20261217; rallies split by rally into tune/test (about 40% of live seconds tune, random order); proxy frames k drawn uniformly without replacement from live play, ceil(25 t0)..floor(25 end_t) with t0 = serve_t (start_t without a serve), t = k/25; rallies already in ball_stills/ball_validation excluded (R001, R003, R005, R006, R007, R012, R015, R017, R018, R019, R027, R028, R031, R033, R037, R048, R053, R054, R075, R078, R087, R091, R100, R103, R105, R107, R108, R109, R113, R114, R123, R125, R130, R137, R139, R140, R146, R149, R158, R161, R162, R164, R165, R171, R172, R191). Proposals from the 720p proxy only (temporal contrast of max(G,R) and yellowness against frames k-1/k+1, small moving top-hat blobs); the sheets never show the tracker. Protocol: labellers pick the proposal on our court's in-play ball, or none (not visible; other courts do not count), ambiguous, or unlisted with a rough position refined on an 80x80 px x5 sheet. Double labels must agree (same presence, positions within 6 proxy px, an unlisted position compared after refinement) or the sample becomes ambiguous; unlisted without refinement stays unlabelled. Samples all labellers called none can get a second blind zoom pass (far court x1.5 and near court x1, each over a motion map); its point overrides none (how zoom). Human audit answers (answers/human_audit.json; the user judged the tracker ring of tracks.json at 7c984ff on +-1 s clips) override every agent answer: yes -> ball at that marker (how human_marker: presence human-verified, position from the marker, accepted as within ~1 ball width), elsewhere_at -> ball at the clicked xy (how human_click), none -> none, unclear -> ambiguous. u, v in source px (proxy x 1.5).",
+ "method": "Blind random frames for the video ball marker (pipeline/ball_labels.py, docs/BALL_BENCH.md). Sampling: NumPy default_rng seed 20261217; rallies split by rally into tune/test (about 40% of live seconds tune, random order); proxy frames k drawn uniformly without replacement from live play, ceil(25 t0)..floor(25 end_t) with t0 = serve_t (start_t without a serve), t = k/25; rallies already in ball_stills/ball_validation excluded (R001, R003, R005, R006, R007, R012, R015, R017, R018, R019, R027, R028, R031, R033, R037, R048, R053, R054, R075, R078, R087, R091, R100, R103, R105, R107, R108, R109, R113, R114, R123, R125, R130, R137, R139, R140, R146, R149, R158, R161, R162, R164, R165, R171, R172, R191). Proposals from the 720p proxy only (temporal contrast of max(G,R) and yellowness against frames k-1/k+1, small moving top-hat blobs); the sheets never show the tracker. Protocol: labellers pick the proposal on our court's in-play ball, or none (not visible; other courts do not count), ambiguous, or unlisted with a rough position refined on an 80x80 px x5 sheet. Double labels must agree (same presence, positions within 6 proxy px, an unlisted position compared after refinement) or the sample becomes ambiguous; unlisted without refinement stays unlabelled. Samples all labellers called none can get a second blind zoom pass (far court x1.5 and near court x1, each over a motion map); its point overrides none (how zoom). Human audit answers (answers/human_audit.json; the user judged the tracker ring of tracks.json at 7c984ff on +-1 s clips) override every agent answer: yes -> ball at that marker (how human_marker: presence human-verified, position from the marker, accepted as within ~1 ball width), elsewhere_at -> ball at the clicked xy (how human_click), none -> none, unclear -> ambiguous. Tracker-assisted adjudication (answers/adj_<group><A|B>.json): two independent adjudicators judged the ring of the frozen tracks.json at 4d242ac on +-0.8 s strips for frames contested between the blind label and the tracker; it overrides the first-pass and zoom answers. Both yes -> ball at that marker (how adjudicated_marker), both none -> none, both elsewhere -> ball at the mean of their xy when within 12 proxy px (how adjudicated_click; else ambiguous), any unclear or disagreement -> ambiguous and queued for the human (balllab/human_queue.json). Human files (answers/human_*.json; ring of tracks.json at the file's tracks_rev, default 7c984ff) override everything. u, v in source px (proxy x 1.5).",
  "seed": 20261217,
  "split": {
   "R110": "tune",
@@ -5322,8 +5322,13 @@
    "phase": "match",
    "t": 590.44,
    "k": 14761,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 944.1,
+   "v": 320.2,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0351",
@@ -5332,8 +5337,13 @@
    "phase": "match",
    "t": 593.2,
    "k": 14830,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t03:unlisted(586,261)/low",
+    "adjA:yes",
+    "adjB:unclear"
+   ]
   },
   {
    "id": "te0352",
@@ -5342,8 +5352,15 @@
    "phase": "match",
    "t": 594.04,
    "k": 14851,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 910.0,
+   "v": 272.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:unlisted(585,260)",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0353",
@@ -5352,8 +5369,15 @@
    "phase": "match",
    "t": 597.08,
    "k": 14927,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 976.0,
+   "v": 430.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t07:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0354",
@@ -5362,8 +5386,14 @@
    "phase": "match",
    "t": 599.32,
    "k": 14983,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1147.8,
+   "v": 437.2,
+   "how": "proposal",
+   "labels": [
+    "t01:p1",
+    "t04:p1"
+   ]
   },
   {
    "id": "te0355",
@@ -5372,8 +5402,13 @@
    "phase": "match",
    "t": 599.52,
    "k": 14988,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1105.1,
+   "v": 402.6,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0356",
@@ -5382,8 +5417,10 @@
    "phase": "match",
    "t": 599.92,
    "k": 14998,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t06:ambiguous/low"
+   ]
   },
   {
    "id": "te0357",
@@ -5392,8 +5429,13 @@
    "phase": "match",
    "t": 599.96,
    "k": 14999,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1002.9,
+   "v": 192.8,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0358",
@@ -5402,8 +5444,14 @@
    "phase": "match",
    "t": 640.76,
    "k": 16019,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1063.8,
+   "v": 572.1,
+   "how": "proposal",
+   "labels": [
+    "t03:p2",
+    "t10:p2"
+   ]
   },
   {
    "id": "te0359",
@@ -5412,8 +5460,14 @@
    "phase": "match",
    "t": 641.08,
    "k": 16027,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 936.3,
+   "v": 314.7,
+   "how": "proposal",
+   "labels": [
+    "t05:p1",
+    "t08:p1"
+   ]
   },
   {
    "id": "te0360",
@@ -5422,8 +5476,11 @@
    "phase": "match",
    "t": 642.0,
    "k": 16050,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t05:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0361",
@@ -5432,8 +5489,11 @@
    "phase": "match",
    "t": 643.96,
    "k": 16099,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t08:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0362",
@@ -5442,8 +5502,13 @@
    "phase": "match",
    "t": 730.2,
    "k": 18255,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 851.6,
+   "v": 494.8,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0363",
@@ -5452,8 +5517,15 @@
    "phase": "match",
    "t": 732.2,
    "k": 18305,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1022.2,
+   "v": 305.2,
+   "how": "adjudicated_click",
+   "labels": [
+    "t05:p7",
+    "adjA:elsewhere(681,202)",
+    "adjB:elsewhere(682,205)"
+   ]
   },
   {
    "id": "te0364",
@@ -5462,8 +5534,13 @@
    "phase": "match",
    "t": 732.36,
    "k": 18309,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t02:none",
+    "adjA:unclear",
+    "adjB:unclear"
+   ]
   },
   {
    "id": "te0365",
@@ -5472,8 +5549,13 @@
    "phase": "match",
    "t": 752.72,
    "k": 18818,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1281.4,
+   "v": 251.4,
+   "how": "proposal",
+   "labels": [
+    "t04:p1/low"
+   ]
   },
   {
    "id": "te0366",
@@ -5482,8 +5564,11 @@
    "phase": "match",
    "t": 753.4,
    "k": 18835,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t07:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0367",
@@ -5492,8 +5577,13 @@
    "phase": "match",
    "t": 753.56,
    "k": 18839,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1103.6,
+   "v": 79.2,
+   "how": "proposal",
+   "labels": [
+    "t06:p1/low"
+   ]
   },
   {
    "id": "te0368",
@@ -5502,8 +5592,13 @@
    "phase": "match",
    "t": 756.28,
    "k": 18907,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 925.3,
+   "v": 76.9,
+   "how": "proposal",
+   "labels": [
+    "t09:p1/low"
+   ]
   },
   {
    "id": "te0369",
@@ -5512,8 +5607,13 @@
    "phase": "match",
    "t": 756.32,
    "k": 18908,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 919.2,
+   "v": 76.9,
+   "how": "proposal",
+   "labels": [
+    "t10:p1/low"
+   ]
   },
   {
    "id": "te0370",
@@ -5522,8 +5622,13 @@
    "phase": "match",
    "t": 758.08,
    "k": 18952,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 685.2,
+   "v": 275.5,
+   "how": "proposal",
+   "labels": [
+    "t03:p1/low"
+   ]
   },
   {
    "id": "te0371",
@@ -5532,8 +5637,15 @@
    "phase": "match",
    "t": 758.52,
    "k": 18963,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 658.0,
+   "v": 363.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0372",
@@ -5542,8 +5654,11 @@
    "phase": "match",
    "t": 808.92,
    "k": 20223,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t09:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0373",
@@ -5552,8 +5667,15 @@
    "phase": "match",
    "t": 809.2,
    "k": 20230,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1243.5,
+   "v": 1044.8,
+   "how": "adjudicated_click",
+   "labels": [
+    "t11:p3/low",
+    "adjA:elsewhere(829,696)",
+    "adjB:elsewhere(829,697)"
+   ]
   },
   {
    "id": "te0374",
@@ -5562,8 +5684,10 @@
    "phase": "match",
    "t": 809.32,
    "k": 20233,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t02:ambiguous/low"
+   ]
   },
   {
    "id": "te0375",
@@ -5572,8 +5696,14 @@
    "phase": "match",
    "t": 816.96,
    "k": 20424,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1079.7,
+   "v": 317.1,
+   "how": "proposal",
+   "labels": [
+    "t06:p3",
+    "t09:p3"
+   ]
   },
   {
    "id": "te0376",
@@ -5582,8 +5712,10 @@
    "phase": "match",
    "t": 817.28,
    "k": 20432,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t02:ambiguous/low"
+   ]
   },
   {
    "id": "te0377",
@@ -5592,8 +5724,15 @@
    "phase": "match",
    "t": 819.48,
    "k": 20487,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1015.0,
+   "v": 297.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0378",
@@ -5602,8 +5741,11 @@
    "phase": "match",
    "t": 821.96,
    "k": 20549,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t03:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0379",
@@ -5612,8 +5754,13 @@
    "phase": "match",
    "t": 825.0,
    "k": 20625,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 775.9,
+   "v": 322.4,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0380",
@@ -5622,8 +5769,13 @@
    "phase": "match",
    "t": 826.0,
    "k": 20650,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 578.2,
+   "v": 571.7,
+   "how": "proposal",
+   "labels": [
+    "t09:p3"
+   ]
   },
   {
    "id": "te0381",
@@ -5632,8 +5784,10 @@
    "phase": "match",
    "t": 827.0,
    "k": 20675,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t05:ambiguous/low"
+   ]
   },
   {
    "id": "te0382",
@@ -5642,8 +5796,14 @@
    "phase": "match",
    "t": 827.12,
    "k": 20678,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 976.8,
+   "v": 262.4,
+   "how": "proposal",
+   "labels": [
+    "t03:p1",
+    "t04:p1"
+   ]
   },
   {
    "id": "te0383",
@@ -5652,8 +5812,15 @@
    "phase": "match",
    "t": 962.72,
    "k": 24068,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 935.0,
+   "v": 258.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t07:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0384",
@@ -5662,8 +5829,13 @@
    "phase": "match",
    "t": 964.04,
    "k": 24101,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1476.3,
+   "v": 745.8,
+   "how": "proposal",
+   "labels": [
+    "t01:p3"
+   ]
   },
   {
    "id": "te0385",
@@ -5672,8 +5844,13 @@
    "phase": "match",
    "t": 965.72,
    "k": 24143,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1235.4,
+   "v": 371.4,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0386",
@@ -5682,8 +5859,13 @@
    "phase": "match",
    "t": 965.76,
    "k": 24144,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1253.6,
+   "v": 392.7,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0387",
@@ -5692,8 +5874,15 @@
    "phase": "match",
    "t": 977.88,
    "k": 24447,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 964.0,
+   "v": 264.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t07:none",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0388",
@@ -5702,8 +5891,13 @@
    "phase": "match",
    "t": 980.08,
    "k": 24502,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 940.5,
+   "v": 294.8,
+   "how": "proposal",
+   "labels": [
+    "t07:p9"
+   ]
   },
   {
    "id": "te0389",
@@ -5712,8 +5906,15 @@
    "phase": "match",
    "t": 982.04,
    "k": 24551,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1516.0,
+   "v": 781.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0390",
@@ -5722,8 +5923,13 @@
    "phase": "match",
    "t": 982.36,
    "k": 24559,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t04:none/low",
+    "adjA:unclear",
+    "adjB:elsewhere(1208,637)"
+   ]
   },
   {
    "id": "te0391",
@@ -5732,8 +5938,16 @@
    "phase": "match",
    "t": 983.72,
    "k": 24593,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 931.0,
+   "v": 262.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t04:p5",
+    "t05:p5/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0392",
@@ -5742,8 +5956,15 @@
    "phase": "match",
    "t": 987.32,
    "k": 24683,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 975.0,
+   "v": 760.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:unlisted(690,553)",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0393",
@@ -5752,8 +5973,10 @@
    "phase": "match",
    "t": 988.56,
    "k": 24714,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t05:ambiguous/low"
+   ]
   },
   {
    "id": "te0394",
@@ -5762,8 +5985,15 @@
    "phase": "match",
    "t": 989.2,
    "k": 24730,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 809.0,
+   "v": 197.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t10:none",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0395",
@@ -5772,8 +6002,13 @@
    "phase": "match",
    "t": 989.8,
    "k": 24745,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 660.3,
+   "v": 477.0,
+   "how": "proposal",
+   "labels": [
+    "t03:p1"
+   ]
   },
   {
    "id": "te0396",
@@ -5782,8 +6017,14 @@
    "phase": "match",
    "t": 989.84,
    "k": 24746,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 651.0,
+   "v": 516.0,
+   "how": "proposal",
+   "labels": [
+    "t06:p1",
+    "t07:p1"
+   ]
   },
   {
    "id": "te0397",
@@ -5792,8 +6033,15 @@
    "phase": "match",
    "t": 991.4,
    "k": 24785,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 941.0,
+   "v": 177.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t04:none",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0398",
@@ -5802,8 +6050,13 @@
    "phase": "match",
    "t": 992.4,
    "k": 24810,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1096.8,
+   "v": 337.5,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0399",
@@ -5812,8 +6065,15 @@
    "phase": "match",
    "t": 993.48,
    "k": 24837,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1379.2,
+   "v": 552.8,
+   "how": "adjudicated_click",
+   "labels": [
+    "t07:p1",
+    "adjA:elsewhere(920,367)",
+    "adjB:elsewhere(919,370)"
+   ]
   },
   {
    "id": "te0400",
@@ -5822,8 +6082,13 @@
    "phase": "match",
    "t": 993.92,
    "k": 24848,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1134.0,
+   "v": 67.5,
+   "how": "proposal",
+   "labels": [
+    "t10:p2"
+   ]
   },
   {
    "id": "te0401",
@@ -5832,8 +6097,11 @@
    "phase": "match",
    "t": 995.08,
    "k": 24877,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t11:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0402",
@@ -5842,8 +6110,13 @@
    "phase": "match",
    "t": 1012.2,
    "k": 25305,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1077.3,
+   "v": 397.7,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0403",
@@ -5852,8 +6125,13 @@
    "phase": "match",
    "t": 1012.4,
    "k": 25310,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1134.9,
+   "v": 516.2,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0404",
@@ -5862,8 +6140,13 @@
    "phase": "match",
    "t": 1013.08,
    "k": 25327,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1189.2,
+   "v": 449.8,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0405",
@@ -5872,8 +6155,11 @@
    "phase": "match",
    "t": 1109.28,
    "k": 27732,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t07:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0406",
@@ -5882,8 +6168,11 @@
    "phase": "match",
    "t": 1109.36,
    "k": 27734,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t10:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0407",
@@ -5892,8 +6181,15 @@
    "phase": "match",
    "t": 1109.72,
    "k": 27743,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 884.0,
+   "v": 204.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t06:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0408",
@@ -5902,8 +6198,15 @@
    "phase": "match",
    "t": 1111.32,
    "k": 27783,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 946.0,
+   "v": 164.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t05:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0409",
@@ -5912,8 +6215,15 @@
    "phase": "match",
    "t": 1111.52,
    "k": 27788,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 937.0,
+   "v": 202.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0410",
@@ -5922,8 +6232,15 @@
    "phase": "match",
    "t": 1111.68,
    "k": 27792,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 928.0,
+   "v": 237.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0411",
@@ -5932,8 +6249,15 @@
    "phase": "match",
    "t": 1114.24,
    "k": 27856,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 886.0,
+   "v": 229.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0412",
@@ -5942,8 +6266,15 @@
    "phase": "match",
    "t": 1114.4,
    "k": 27860,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 878.0,
+   "v": 194.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0413",
@@ -5952,8 +6283,13 @@
    "phase": "match",
    "t": 1119.16,
    "k": 27979,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 879.0,
+   "v": 283.8,
+   "how": "proposal",
+   "labels": [
+    "t07:p4"
+   ]
   },
   {
    "id": "te0414",
@@ -5962,8 +6298,11 @@
    "phase": "match",
    "t": 1120.2,
    "k": 28005,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t03:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0415",
@@ -5972,8 +6311,13 @@
    "phase": "match",
    "t": 1122.44,
    "k": 28061,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 942.0,
+   "v": 248.4,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0416",
@@ -5982,8 +6326,13 @@
    "phase": "match",
    "t": 1194.0,
    "k": 29850,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1035.4,
+   "v": 319.2,
+   "how": "proposal",
+   "labels": [
+    "t08:p1"
+   ]
   },
   {
    "id": "te0417",
@@ -5992,8 +6341,10 @@
    "phase": "match",
    "t": 1194.64,
    "k": 29866,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t07:ambiguous/low"
+   ]
   },
   {
    "id": "te0418",
@@ -6002,8 +6353,13 @@
    "phase": "match",
    "t": 1199.64,
    "k": 29991,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1110.6,
+   "v": 557.4,
+   "how": "proposal",
+   "labels": [
+    "t03:p1"
+   ]
   },
   {
    "id": "te0419",
@@ -6012,8 +6368,16 @@
    "phase": "match",
    "t": 1212.24,
    "k": 30306,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 931.0,
+   "v": 236.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:none/low",
+    "t06:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0420",
@@ -6022,8 +6386,11 @@
    "phase": "match",
    "t": 1212.4,
    "k": 30310,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t02:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0421",
@@ -6032,8 +6399,11 @@
    "phase": "match",
    "t": 1215.32,
    "k": 30383,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t08:none",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0422",
@@ -6042,8 +6412,10 @@
    "phase": "match",
    "t": 1215.84,
    "k": 30396,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t11:ambiguous/low"
+   ]
   },
   {
    "id": "te0423",
@@ -6052,8 +6424,13 @@
    "phase": "match",
    "t": 1218.16,
    "k": 30454,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1137.8,
+   "v": 522.8,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0424",
@@ -6062,8 +6439,13 @@
    "phase": "match",
    "t": 1331.8,
    "k": 33295,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1564.8,
+   "v": 621.3,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0425",
@@ -6072,8 +6454,15 @@
    "phase": "match",
    "t": 1332.48,
    "k": 33312,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 962.0,
+   "v": 264.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t09:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0426",
@@ -6082,8 +6471,15 @@
    "phase": "match",
    "t": 1333.0,
    "k": 33325,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 853.0,
+   "v": 280.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0427",
@@ -6092,8 +6488,11 @@
    "phase": "match",
    "t": 1334.8,
    "k": 33370,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t10:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0428",
@@ -6102,8 +6501,10 @@
    "phase": "match",
    "t": 1335.56,
    "k": 33389,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t09:ambiguous/low"
+   ]
   },
   {
    "id": "te0429",
@@ -6112,8 +6513,12 @@
    "phase": "match",
    "t": 1348.0,
    "k": 33700,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t09:p7",
+    "adjA:none",
+    "adjB:none"
+   ]
   },
   {
    "id": "te0430",
@@ -6122,8 +6527,13 @@
    "phase": "match",
    "t": 1350.0,
    "k": 33750,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 518.7,
+   "v": 853.2,
+   "how": "proposal",
+   "labels": [
+    "t02:p2"
+   ]
   },
   {
    "id": "te0431",
@@ -6132,8 +6542,13 @@
    "phase": "match",
    "t": 1350.48,
    "k": 33762,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 954.9,
+   "v": 331.2,
+   "how": "proposal",
+   "labels": [
+    "t02:p3"
+   ]
   },
   {
    "id": "te0432",
@@ -6142,8 +6557,13 @@
    "phase": "match",
    "t": 1352.72,
    "k": 33818,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 810.0,
+   "v": 254.1,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0433",
@@ -6152,8 +6572,14 @@
    "phase": "match",
    "t": 1353.0,
    "k": 33825,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 655.3,
+   "v": 503.0,
+   "how": "proposal",
+   "labels": [
+    "t08:p2",
+    "t11:p2"
+   ]
   },
   {
    "id": "te0434",
@@ -6162,8 +6588,13 @@
    "phase": "match",
    "t": 1355.48,
    "k": 33887,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 998.4,
+   "v": 299.5,
+   "how": "proposal",
+   "labels": [
+    "t04:p3"
+   ]
   },
   {
    "id": "te0435",
@@ -6172,8 +6603,15 @@
    "phase": "match",
    "t": 1359.48,
    "k": 33987,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 767.0,
+   "v": 389.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t07:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0436",
@@ -6182,8 +6620,13 @@
    "phase": "match",
    "t": 1430.8,
    "k": 35770,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 969.4,
+   "v": 353.9,
+   "how": "proposal",
+   "labels": [
+    "t08:p2"
+   ]
   },
   {
    "id": "te0437",
@@ -6192,8 +6635,13 @@
    "phase": "match",
    "t": 1437.6,
    "k": 35940,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1203.4,
+   "v": 610.8,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0438",
@@ -6202,8 +6650,13 @@
    "phase": "match",
    "t": 1437.76,
    "k": 35944,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1129.9,
+   "v": 404.7,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0439",
@@ -6212,8 +6665,13 @@
    "phase": "match",
    "t": 1438.48,
    "k": 35962,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 945.4,
+   "v": 180.4,
+   "how": "proposal",
+   "labels": [
+    "t09:p1/low"
+   ]
   },
   {
    "id": "te0440",
@@ -6222,8 +6680,15 @@
    "phase": "match",
    "t": 1439.44,
    "k": 35986,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 872.0,
+   "v": 233.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t05:none",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0441",
@@ -6232,8 +6697,13 @@
    "phase": "match",
    "t": 1439.88,
    "k": 35997,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 870.8,
+   "v": 196.0,
+   "how": "proposal",
+   "labels": [
+    "t07:p3"
+   ]
   },
   {
    "id": "te0442",
@@ -6242,8 +6712,13 @@
    "phase": "match",
    "t": 1441.68,
    "k": 36042,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1204.1,
+   "v": 822.8,
+   "how": "proposal",
+   "labels": [
+    "t09:p2"
+   ]
   },
   {
    "id": "te0443",
@@ -6252,8 +6727,15 @@
    "phase": "match",
    "t": 1445.72,
    "k": 36143,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1152.0,
+   "v": 148.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t11:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0444",
@@ -6262,8 +6744,13 @@
    "phase": "match",
    "t": 1450.24,
    "k": 36256,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1016.7,
+   "v": 529.8,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0445",
@@ -6272,8 +6759,14 @@
    "phase": "match",
    "t": 1450.44,
    "k": 36261,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1037.1,
+   "v": 524.2,
+   "how": "proposal",
+   "labels": [
+    "t03:p1",
+    "t05:p1"
+   ]
   },
   {
    "id": "te0446",
@@ -6282,8 +6775,13 @@
    "phase": "match",
    "t": 1452.04,
    "k": 36301,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 881.1,
+   "v": 188.7,
+   "how": "proposal",
+   "labels": [
+    "t02:p2/low"
+   ]
   },
   {
    "id": "te0447",
@@ -6292,8 +6790,11 @@
    "phase": "match",
    "t": 1462.24,
    "k": 36556,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t10:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0448",
@@ -6302,8 +6803,13 @@
    "phase": "match",
    "t": 1471.44,
    "k": 36786,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 798.4,
+   "v": 430.7,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0449",
@@ -6312,8 +6818,11 @@
    "phase": "match",
    "t": 1471.72,
    "k": 36793,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t08:ambiguous/low",
+    "t10:p1/low"
+   ]
   },
   {
    "id": "te0450",
@@ -6322,8 +6831,13 @@
    "phase": "match",
    "t": 1471.92,
    "k": 36798,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 730.0,
+   "v": 446.8,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0451",
@@ -6332,8 +6846,13 @@
    "phase": "match",
    "t": 1474.76,
    "k": 36869,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 754.7,
+   "v": 283.4,
+   "how": "proposal",
+   "labels": [
+    "t04:p1/low"
+   ]
   },
   {
    "id": "te0452",
@@ -6342,8 +6861,11 @@
    "phase": "match",
    "t": 1475.92,
    "k": 36898,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t01:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0453",
@@ -6352,8 +6874,13 @@
    "phase": "match",
    "t": 1496.92,
    "k": 37423,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1247.8,
+   "v": 422.4,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0454",
@@ -6362,8 +6889,15 @@
    "phase": "match",
    "t": 1497.24,
    "k": 37431,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1076.0,
+   "v": 266.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0455",
@@ -6372,8 +6906,15 @@
    "phase": "match",
    "t": 1498.16,
    "k": 37454,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 943.0,
+   "v": 241.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0456",
@@ -6382,8 +6923,13 @@
    "phase": "match",
    "t": 1499.36,
    "k": 37484,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t05:none",
+    "adjA:unclear",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0457",
@@ -6392,8 +6938,13 @@
    "phase": "match",
    "t": 1530.88,
    "k": 38272,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 905.4,
+   "v": 269.2,
+   "how": "proposal",
+   "labels": [
+    "t05:p3"
+   ]
   },
   {
    "id": "te0458",
@@ -6402,8 +6953,13 @@
    "phase": "match",
    "t": 1532.44,
    "k": 38311,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 855.2,
+   "v": 299.7,
+   "how": "proposal",
+   "labels": [
+    "t11:p2"
+   ]
   },
   {
    "id": "te0459",
@@ -6412,8 +6968,13 @@
    "phase": "match",
    "t": 1532.6,
    "k": 38315,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 907.7,
+   "v": 279.0,
+   "how": "proposal",
+   "labels": [
+    "t06:p2"
+   ]
   },
   {
    "id": "te0460",
@@ -6422,8 +6983,15 @@
    "phase": "match",
    "t": 1533.56,
    "k": 38339,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1016.0,
+   "v": 252.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0461",
@@ -6432,8 +7000,15 @@
    "phase": "match",
    "t": 1533.6,
    "k": 38340,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1028.0,
+   "v": 254.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t04:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0462",
@@ -6442,8 +7017,10 @@
    "phase": "match",
    "t": 1533.92,
    "k": 38348,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t08:ambiguous/low"
+   ]
   },
   {
    "id": "te0463",
@@ -6452,8 +7029,13 @@
    "phase": "match",
    "t": 1535.16,
    "k": 38379,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1514.2,
+   "v": 679.3,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0464",
@@ -6462,8 +7044,13 @@
    "phase": "match",
    "t": 1537.2,
    "k": 38430,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t04:none/low",
+    "adjA:unclear",
+    "adjB:none"
+   ]
   },
   {
    "id": "te0465",
@@ -6472,8 +7059,13 @@
    "phase": "match",
    "t": 1537.48,
    "k": 38437,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t02:none/low",
+    "t04:none/low",
+    "adjA:none",
+    "adjB:none"
+   ]
   },
   {
    "id": "te0466",
@@ -6482,8 +7074,13 @@
    "phase": "match",
    "t": 1549.36,
    "k": 38734,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1144.5,
+   "v": 522.5,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0467",
@@ -6492,8 +7089,15 @@
    "phase": "match",
    "t": 1550.6,
    "k": 38765,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1107.0,
+   "v": 183.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0468",
@@ -6502,8 +7106,13 @@
    "phase": "match",
    "t": 1551.68,
    "k": 38792,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1336.1,
+   "v": 542.5,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0469",
@@ -6512,8 +7121,13 @@
    "phase": "match",
    "t": 1552.24,
    "k": 38806,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1589.4,
+   "v": 583.8,
+   "how": "proposal",
+   "labels": [
+    "t06:p1/low"
+   ]
   },
   {
    "id": "te0470",
@@ -6522,8 +7136,10 @@
    "phase": "match",
    "t": 1556.4,
    "k": 38910,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low"
+   ]
   },
   {
    "id": "te0471",
@@ -6532,8 +7148,13 @@
    "phase": "match",
    "t": 1556.8,
    "k": 38920,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 901.8,
+   "v": 377.7,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0472",
@@ -6542,8 +7163,14 @@
    "phase": "match",
    "t": 1556.92,
    "k": 38923,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 930.6,
+   "v": 471.8,
+   "how": "proposal",
+   "labels": [
+    "t07:p1",
+    "t08:p1"
+   ]
   },
   {
    "id": "te0473",
@@ -6552,8 +7179,11 @@
    "phase": "match",
    "t": 1557.76,
    "k": 38944,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t04:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0474",
@@ -6562,8 +7192,15 @@
    "phase": "match",
    "t": 1558.36,
    "k": 38959,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1249.0,
+   "v": 215.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0475",
@@ -6572,8 +7209,13 @@
    "phase": "match",
    "t": 1561.04,
    "k": 39026,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1115.8,
+   "v": 543.9,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0476",
@@ -6582,8 +7224,15 @@
    "phase": "match",
    "t": 1561.32,
    "k": 39033,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1130.0,
+   "v": 510.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:unlisted(753,341)",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0477",
@@ -6592,8 +7241,13 @@
    "phase": "match",
    "t": 1563.08,
    "k": 39077,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1023.8,
+   "v": 64.5,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0478",
@@ -6602,8 +7256,11 @@
    "phase": "match",
    "t": 1564.12,
    "k": 39103,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t03:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0479",
@@ -6612,8 +7269,10 @@
    "phase": "match",
    "t": 1564.24,
    "k": 39106,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low"
+   ]
   },
   {
    "id": "te0480",
@@ -6622,8 +7281,13 @@
    "phase": "match",
    "t": 1572.32,
    "k": 39308,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 934.9,
+   "v": 285.8,
+   "how": "proposal",
+   "labels": [
+    "t08:p2"
+   ]
   },
   {
    "id": "te0481",
@@ -6632,8 +7296,14 @@
    "phase": "match",
    "t": 1572.88,
    "k": 39322,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 819.9,
+   "v": 467.5,
+   "how": "proposal",
+   "labels": [
+    "t04:p1",
+    "t08:p1"
+   ]
   },
   {
    "id": "te0482",
@@ -6642,8 +7312,13 @@
    "phase": "match",
    "t": 1573.6,
    "k": 39340,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 815.1,
+   "v": 354.3,
+   "how": "proposal",
+   "labels": [
+    "t04:p1"
+   ]
   },
   {
    "id": "te0483",
@@ -6652,8 +7327,15 @@
    "phase": "match",
    "t": 1574.12,
    "k": 39353,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 942.0,
+   "v": 238.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t05:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0484",
@@ -6662,8 +7344,14 @@
    "phase": "match",
    "t": 1574.4,
    "k": 39360,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 973.7,
+   "v": 255.5,
+   "how": "proposal",
+   "labels": [
+    "t08:p1",
+    "t09:p1"
+   ]
   },
   {
    "id": "te0485",
@@ -6672,8 +7360,11 @@
    "phase": "match",
    "t": 1576.56,
    "k": 39414,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t02:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0486",
@@ -6682,8 +7373,13 @@
    "phase": "match",
    "t": 1578.04,
    "k": 39451,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 845.4,
+   "v": 261.8,
+   "how": "proposal",
+   "labels": [
+    "t11:p1/low"
+   ]
   },
   {
    "id": "te0487",
@@ -6692,8 +7388,13 @@
    "phase": "match",
    "t": 1578.16,
    "k": 39454,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 839.7,
+   "v": 241.4,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0488",
@@ -6702,8 +7403,11 @@
    "phase": "match",
    "t": 1578.72,
    "k": 39468,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:p5/low",
+    "t05:p1"
+   ]
   },
   {
    "id": "te0489",
@@ -6712,8 +7416,10 @@
    "phase": "match",
    "t": 1588.64,
    "k": 39716,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t07:ambiguous/low"
+   ]
   },
   {
    "id": "te0490",
@@ -6722,8 +7428,13 @@
    "phase": "match",
    "t": 1590.8,
    "k": 39770,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 969.0,
+   "v": 288.1,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0491",
@@ -6732,8 +7443,10 @@
    "phase": "match",
    "t": 1591.56,
    "k": 39789,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t07:ambiguous/low"
+   ]
   },
   {
    "id": "te0492",
@@ -6742,8 +7455,15 @@
    "phase": "match",
    "t": 1591.76,
    "k": 39794,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 852.0,
+   "v": 289.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t04:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0493",
@@ -6752,8 +7472,15 @@
    "phase": "match",
    "t": 1592.28,
    "k": 39807,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 826.0,
+   "v": 235.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t10:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0494",
@@ -6762,8 +7489,15 @@
    "phase": "match",
    "t": 1594.68,
    "k": 39867,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 866.0,
+   "v": 222.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t09:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0495",
@@ -6772,8 +7506,13 @@
    "phase": "match",
    "t": 1595.84,
    "k": 39896,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1078.5,
+   "v": 114.4,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0496",
@@ -6782,8 +7521,13 @@
    "phase": "match",
    "t": 1677.52,
    "k": 41938,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 904.8,
+   "v": 638.0,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0497",
@@ -6792,8 +7536,13 @@
    "phase": "match",
    "t": 1681.16,
    "k": 42029,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 859.1,
+   "v": 433.5,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0498",
@@ -6802,8 +7551,11 @@
    "phase": "match",
    "t": 1681.68,
    "k": 42042,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t03:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0499",
@@ -6812,8 +7564,11 @@
    "phase": "match",
    "t": 1682.44,
    "k": 42061,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t09:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0500",
@@ -6822,8 +7577,13 @@
    "phase": "match",
    "t": 1686.12,
    "k": 42153,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 863.2,
+   "v": 329.2,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0501",
@@ -6832,8 +7592,15 @@
    "phase": "match",
    "t": 1687.6,
    "k": 42190,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1026.0,
+   "v": 353.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t10:none",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0502",
@@ -6842,8 +7609,13 @@
    "phase": "match",
    "t": 1688.96,
    "k": 42224,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1099.2,
+   "v": 420.3,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0503",
@@ -6852,8 +7624,13 @@
    "phase": "match",
    "t": 1713.24,
    "k": 42831,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1033.1,
+   "v": 498.5,
+   "how": "proposal",
+   "labels": [
+    "t05:p3"
+   ]
   },
   {
    "id": "te0504",
@@ -6862,8 +7639,13 @@
    "phase": "match",
    "t": 1714.12,
    "k": 42853,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 906.4,
+   "v": 316.0,
+   "how": "proposal",
+   "labels": [
+    "t11:p3"
+   ]
   },
   {
    "id": "te0505",
@@ -6872,8 +7654,11 @@
    "phase": "match",
    "t": 1717.52,
    "k": 42938,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t06:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0506",
@@ -6882,8 +7667,13 @@
    "phase": "match",
    "t": 1718.04,
    "k": 42951,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 962.2,
+   "v": 518.4,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0507",
@@ -6892,8 +7682,14 @@
    "phase": "match",
    "t": 1721.64,
    "k": 43041,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 674.8,
+   "v": 490.7,
+   "how": "proposal",
+   "labels": [
+    "t07:p1",
+    "t10:p1"
+   ]
   },
   {
    "id": "te0508",
@@ -6902,8 +7698,15 @@
    "phase": "match",
    "t": 1724.64,
    "k": 43116,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1132.0,
+   "v": 345.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t11:p1",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0509",
@@ -6912,8 +7715,13 @@
    "phase": "match",
    "t": 1724.88,
    "k": 43122,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1048.5,
+   "v": 289.0,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0510",
@@ -6922,8 +7730,13 @@
    "phase": "match",
    "t": 1726.72,
    "k": 43168,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1017.9,
+   "v": 243.3,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0511",
@@ -6932,8 +7745,13 @@
    "phase": "match",
    "t": 1729.44,
    "k": 43236,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 936.9,
+   "v": 257.9,
+   "how": "proposal",
+   "labels": [
+    "t05:p3"
+   ]
   },
   {
    "id": "te0512",
@@ -6942,8 +7760,11 @@
    "phase": "match",
    "t": 1730.08,
    "k": 43252,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t09:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0513",
@@ -6952,8 +7773,13 @@
    "phase": "match",
    "t": 1735.48,
    "k": 43387,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1500.0,
+   "v": 750.2,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0514",
@@ -6962,8 +7788,13 @@
    "phase": "match",
    "t": 1737.44,
    "k": 43436,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t05:none/low",
+    "adjA:unclear",
+    "adjB:unclear"
+   ]
   },
   {
    "id": "te0515",
@@ -6972,8 +7803,13 @@
    "phase": "match",
    "t": 1798.6,
    "k": 44965,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t09:none/low",
+    "adjA:none",
+    "adjB:elsewhere(709,604)"
+   ]
   },
   {
    "id": "te0516",
@@ -6982,8 +7818,14 @@
    "phase": "match",
    "t": 1801.08,
    "k": 45027,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 906.2,
+   "v": 274.8,
+   "how": "proposal",
+   "labels": [
+    "t08:p1",
+    "t11:p1"
+   ]
   },
   {
    "id": "te0517",
@@ -6992,8 +7834,13 @@
    "phase": "match",
    "t": 1802.2,
    "k": 45055,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 870.0,
+   "v": 207.0,
+   "how": "proposal",
+   "labels": [
+    "t03:p1/low"
+   ]
   },
   {
    "id": "te0518",
@@ -7002,8 +7849,11 @@
    "phase": "match",
    "t": 1805.72,
    "k": 45143,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t11:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0519",
@@ -7012,8 +7862,10 @@
    "phase": "match",
    "t": 1806.28,
    "k": 45157,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t11:ambiguous/low"
+   ]
   },
   {
    "id": "te0520",
@@ -7022,8 +7874,15 @@
    "phase": "match",
    "t": 1806.48,
    "k": 45162,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 987.0,
+   "v": 202.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0521",
@@ -7032,8 +7891,13 @@
    "phase": "match",
    "t": 1808.92,
    "k": 45223,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t04:none",
+    "adjA:unclear",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0522",
@@ -7042,8 +7906,13 @@
    "phase": "match",
    "t": 1880.32,
    "k": 47008,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 969.9,
+   "v": 336.3,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0523",
@@ -7052,8 +7921,13 @@
    "phase": "match",
    "t": 1880.44,
    "k": 47011,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 919.1,
+   "v": 275.5,
+   "how": "proposal",
+   "labels": [
+    "t03:p1"
+   ]
   },
   {
    "id": "te0524",
@@ -7062,8 +7936,11 @@
    "phase": "match",
    "t": 1883.8,
    "k": 47095,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t07:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0525",
@@ -7072,8 +7949,13 @@
    "phase": "match",
    "t": 1884.96,
    "k": 47124,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 879.9,
+   "v": 420.2,
+   "how": "proposal",
+   "labels": [
+    "t07:p7"
+   ]
   },
   {
    "id": "te0526",
@@ -7082,8 +7964,11 @@
    "phase": "match",
    "t": 1964.88,
    "k": 49122,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t04:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0527",
@@ -7092,8 +7977,13 @@
    "phase": "match",
    "t": 1983.56,
    "k": 49589,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 773.1,
+   "v": 709.8,
+   "how": "proposal",
+   "labels": [
+    "t11:p1/low"
+   ]
   },
   {
    "id": "te0528",
@@ -7102,8 +7992,11 @@
    "phase": "match",
    "t": 1985.4,
    "k": 49635,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t06:none/low",
+    "zoom:ambiguous"
+   ]
   },
   {
    "id": "te0529",
@@ -7112,8 +8005,13 @@
    "phase": "match",
    "t": 1987.84,
    "k": 49696,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 792.8,
+   "v": 279.6,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0530",
@@ -7122,8 +8020,13 @@
    "phase": "match",
    "t": 1991.8,
    "k": 49795,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1036.2,
+   "v": 321.8,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0531",
@@ -7132,8 +8035,14 @@
    "phase": "match",
    "t": 1992.12,
    "k": 49803,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 990.6,
+   "v": 325.2,
+   "how": "proposal",
+   "labels": [
+    "t02:p1",
+    "t03:p1"
+   ]
   },
   {
    "id": "te0532",
@@ -7142,8 +8051,13 @@
    "phase": "match",
    "t": 2030.6,
    "k": 50765,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 618.6,
+   "v": 633.9,
+   "how": "proposal",
+   "labels": [
+    "t08:p1"
+   ]
   },
   {
    "id": "te0533",
@@ -7152,8 +8066,13 @@
    "phase": "match",
    "t": 2031.16,
    "k": 50779,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 869.4,
+   "v": 328.5,
+   "how": "proposal",
+   "labels": [
+    "t03:p1"
+   ]
   },
   {
    "id": "te0534",
@@ -7162,8 +8081,13 @@
    "phase": "match",
    "t": 2031.96,
    "k": 50799,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1070.2,
+   "v": 313.2,
+   "how": "proposal",
+   "labels": [
+    "t04:p2"
+   ]
   },
   {
    "id": "te0535",
@@ -7172,8 +8096,13 @@
    "phase": "match",
    "t": 2033.04,
    "k": 50826,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1059.4,
+   "v": 299.5,
+   "how": "proposal",
+   "labels": [
+    "t03:p2"
+   ]
   },
   {
    "id": "te0536",
@@ -7182,8 +8111,13 @@
    "phase": "match",
    "t": 2033.56,
    "k": 50839,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 979.9,
+   "v": 571.0,
+   "how": "proposal",
+   "labels": [
+    "t02:p10"
+   ]
   },
   {
    "id": "te0537",
@@ -7192,8 +8126,10 @@
    "phase": "match",
    "t": 2033.96,
    "k": 50849,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low"
+   ]
   },
   {
    "id": "te0538",
@@ -7202,8 +8138,15 @@
    "phase": "match",
    "t": 2036.6,
    "k": 50915,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 838.0,
+   "v": 237.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t10:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0539",
@@ -7212,8 +8155,10 @@
    "phase": "match",
    "t": 2038.12,
    "k": 50953,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t06:ambiguous/low"
+   ]
   },
   {
    "id": "te0540",
@@ -7222,8 +8167,15 @@
    "phase": "match",
    "t": 2038.2,
    "k": 50955,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1131.0,
+   "v": 186.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0541",
@@ -7232,8 +8184,13 @@
    "phase": "match",
    "t": 2038.88,
    "k": 50972,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 912.8,
+   "v": 241.0,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0542",
@@ -7242,8 +8199,10 @@
    "phase": "match",
    "t": 2040.04,
    "k": 51001,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t11:ambiguous/low"
+   ]
   },
   {
    "id": "te0543",
@@ -7252,8 +8211,13 @@
    "phase": "match",
    "t": 2048.52,
    "k": 51213,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 969.6,
+   "v": 284.2,
+   "how": "proposal",
+   "labels": [
+    "t05:p2"
+   ]
   },
   {
    "id": "te0544",
@@ -7262,8 +8226,15 @@
    "phase": "match",
    "t": 2051.76,
    "k": 51294,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 938.0,
+   "v": 137.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t07:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0545",
@@ -7272,8 +8243,13 @@
    "phase": "match",
    "t": 2052.88,
    "k": 51322,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1079.2,
+   "v": 1026.4,
+   "how": "proposal",
+   "labels": [
+    "t08:p1"
+   ]
   },
   {
    "id": "te0546",
@@ -7282,8 +8258,10 @@
    "phase": "match",
    "t": 2053.88,
    "k": 51347,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t04:ambiguous/low"
+   ]
   },
   {
    "id": "te0547",
@@ -7292,8 +8270,15 @@
    "phase": "match",
    "t": 2056.0,
    "k": 51400,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 907.0,
+   "v": 131.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0548",
@@ -7302,8 +8287,13 @@
    "phase": "match",
    "t": 2058.56,
    "k": 51464,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1750.1,
+   "v": 680.5,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0549",
@@ -7312,8 +8302,13 @@
    "phase": "match",
    "t": 2058.8,
    "k": 51470,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1630.6,
+   "v": 470.5,
+   "how": "proposal",
+   "labels": [
+    "t02:p1/low"
+   ]
   },
   {
    "id": "te0550",
@@ -7322,8 +8317,13 @@
    "phase": "match",
    "t": 2059.12,
    "k": 51478,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1396.5,
+   "v": 59.7,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0551",
@@ -7332,8 +8332,11 @@
    "phase": "match",
    "t": 2062.16,
    "k": 51554,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t02:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0552",
@@ -7342,8 +8345,15 @@
    "phase": "match",
    "t": 2064.4,
    "k": 51610,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 901.0,
+   "v": 239.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0553",
@@ -7352,8 +8362,15 @@
    "phase": "match",
    "t": 2064.84,
    "k": 51621,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 871.0,
+   "v": 284.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t09:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0554",
@@ -7362,8 +8379,13 @@
    "phase": "match",
    "t": 2066.92,
    "k": 51673,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1051.5,
+   "v": 344.5,
+   "how": "proposal",
+   "labels": [
+    "t03:p1"
+   ]
   },
   {
    "id": "te0555",
@@ -7372,8 +8394,13 @@
    "phase": "match",
    "t": 2067.0,
    "k": 51675,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1064.7,
+   "v": 329.2,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0556",
@@ -7382,8 +8409,13 @@
    "phase": "match",
    "t": 2067.32,
    "k": 51683,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1101.3,
+   "v": 313.8,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0557",
@@ -7392,8 +8424,13 @@
    "phase": "match",
    "t": 2072.92,
    "k": 51823,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 771.6,
+   "v": 237.5,
+   "how": "proposal",
+   "labels": [
+    "t06:p5/low"
+   ]
   },
   {
    "id": "te0558",
@@ -7402,8 +8439,15 @@
    "phase": "match",
    "t": 2174.56,
    "k": 54364,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 938.0,
+   "v": 301.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t09:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0559",
@@ -7412,8 +8456,15 @@
    "phase": "match",
    "t": 2174.72,
    "k": 54368,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 931.0,
+   "v": 308.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t06:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0560",
@@ -7422,8 +8473,13 @@
    "phase": "match",
    "t": 2196.76,
    "k": 54919,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1015.5,
+   "v": 334.0,
+   "how": "proposal",
+   "labels": [
+    "t04:p1"
+   ]
   },
   {
    "id": "te0561",
@@ -7432,8 +8488,15 @@
    "phase": "match",
    "t": 2197.76,
    "k": 54944,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 938.0,
+   "v": 230.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0562",
@@ -7442,8 +8505,13 @@
    "phase": "match",
    "t": 2198.2,
    "k": 54955,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 865.3,
+   "v": 51.8,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0563",
@@ -7452,8 +8520,11 @@
    "phase": "match",
    "t": 2198.96,
    "k": 54974,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t02:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0564",
@@ -7462,8 +8533,10 @@
    "phase": "match",
    "t": 2199.56,
    "k": 54989,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t08:ambiguous/low"
+   ]
   },
   {
    "id": "te0565",
@@ -7472,8 +8545,13 @@
    "phase": "match",
    "t": 2210.48,
    "k": 55262,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 841.9,
+   "v": 306.8,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0566",
@@ -7482,8 +8560,13 @@
    "phase": "match",
    "t": 2210.88,
    "k": 55272,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 805.1,
+   "v": 295.2,
+   "how": "proposal",
+   "labels": [
+    "t09:p10"
+   ]
   },
   {
    "id": "te0567",
@@ -7492,8 +8575,10 @@
    "phase": "match",
    "t": 2211.88,
    "k": 55297,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t10:ambiguous/low"
+   ]
   },
   {
    "id": "te0568",
@@ -7502,8 +8587,14 @@
    "phase": "match",
    "t": 2212.96,
    "k": 55324,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1182.0,
+   "v": 685.5,
+   "how": "proposal",
+   "labels": [
+    "t04:p1",
+    "t05:p1"
+   ]
   },
   {
    "id": "te0569",
@@ -7512,8 +8603,10 @@
    "phase": "match",
    "t": 2214.32,
    "k": 55358,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low"
+   ]
   },
   {
    "id": "te0570",
@@ -7522,8 +8615,10 @@
    "phase": "match",
    "t": 2215.52,
    "k": 55388,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low"
+   ]
   },
   {
    "id": "te0571",
@@ -7532,8 +8627,11 @@
    "phase": "match",
    "t": 2215.92,
    "k": 55398,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t10:none",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0572",
@@ -7542,8 +8640,14 @@
    "phase": "match",
    "t": 2391.24,
    "k": 59781,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 842.7,
+   "v": 353.0,
+   "how": "proposal",
+   "labels": [
+    "t03:p1",
+    "t05:p1"
+   ]
   },
   {
    "id": "te0573",
@@ -7552,8 +8656,13 @@
    "phase": "match",
    "t": 2403.04,
    "k": 60076,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1389.3,
+   "v": 602.4,
+   "how": "proposal",
+   "labels": [
+    "t02:p2"
+   ]
   },
   {
    "id": "te0574",
@@ -7562,8 +8671,15 @@
    "phase": "match",
    "t": 2403.56,
    "k": 60089,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1338.0,
+   "v": 289.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0575",
@@ -7572,8 +8688,13 @@
    "phase": "match",
    "t": 2407.2,
    "k": 60180,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 709.0,
+   "v": 638.0,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0576",
@@ -7582,8 +8703,13 @@
    "phase": "match",
    "t": 2407.24,
    "k": 60181,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 700.8,
+   "v": 659.5,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0577",
@@ -7592,8 +8718,13 @@
    "phase": "match",
    "t": 2409.96,
    "k": 60249,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 860.2,
+   "v": 133.4,
+   "how": "proposal",
+   "labels": [
+    "t01:p3"
+   ]
   },
   {
    "id": "te0578",
@@ -7602,8 +8733,15 @@
    "phase": "match",
    "t": 2412.12,
    "k": 60303,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 935.0,
+   "v": 293.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0579",
@@ -7612,8 +8750,13 @@
    "phase": "match",
    "t": 2414.4,
    "k": 60360,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 747.6,
+   "v": 660.8,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0580",
@@ -7622,8 +8765,13 @@
    "phase": "match",
    "t": 2415.44,
    "k": 60386,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 842.8,
+   "v": 352.0,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0581",
@@ -7632,8 +8780,13 @@
    "phase": "match",
    "t": 2416.48,
    "k": 60412,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 904.7,
+   "v": 246.0,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0582",
@@ -7642,8 +8795,11 @@
    "phase": "match",
    "t": 2417.6,
    "k": 60440,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t07:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0583",
@@ -7652,8 +8808,13 @@
    "phase": "match",
    "t": 2417.84,
    "k": 60446,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1080.8,
+   "v": 283.8,
+   "how": "proposal",
+   "labels": [
+    "t02:p4"
+   ]
   },
   {
    "id": "te0584",
@@ -7662,8 +8823,11 @@
    "phase": "match",
    "t": 2418.64,
    "k": 60466,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t08:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0585",
@@ -7672,8 +8836,14 @@
    "phase": "match",
    "t": 2419.16,
    "k": 60479,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1043.8,
+   "v": 273.3,
+   "how": "proposal",
+   "labels": [
+    "t01:p3",
+    "t08:p3/low"
+   ]
   },
   {
    "id": "te0586",
@@ -7682,8 +8852,13 @@
    "phase": "match",
    "t": 2419.4,
    "k": 60485,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1029.0,
+   "v": 321.8,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0587",
@@ -7692,8 +8867,10 @@
    "phase": "match",
    "t": 2420.24,
    "k": 60506,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t08:ambiguous/low"
+   ]
   },
   {
    "id": "te0588",
@@ -7702,8 +8879,13 @@
    "phase": "match",
    "t": 2572.16,
    "k": 64304,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 840.2,
+   "v": 322.2,
+   "how": "proposal",
+   "labels": [
+    "t08:p5"
+   ]
   },
   {
    "id": "te0589",
@@ -7712,8 +8894,13 @@
    "phase": "match",
    "t": 2649.68,
    "k": 66242,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1000.7,
+   "v": 221.1,
+   "how": "proposal",
+   "labels": [
+    "t04:p4"
+   ]
   },
   {
    "id": "te0590",
@@ -7722,8 +8909,13 @@
    "phase": "match",
    "t": 2690.16,
    "k": 67254,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 814.5,
+   "v": 489.5,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0591",
@@ -7732,8 +8924,13 @@
    "phase": "match",
    "t": 2694.64,
    "k": 67366,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 790.2,
+   "v": 263.9,
+   "how": "proposal",
+   "labels": [
+    "t10:p6"
+   ]
   },
   {
    "id": "te0592",
@@ -7742,8 +8939,11 @@
    "phase": "match",
    "t": 2754.84,
    "k": 68871,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t04:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0593",
@@ -7752,8 +8952,12 @@
    "phase": "match",
    "t": 2755.08,
    "k": 68877,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t04:none/low",
+    "t08:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0594",
@@ -7762,8 +8966,13 @@
    "phase": "match",
    "t": 2755.92,
    "k": 68898,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1067.2,
+   "v": 406.2,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0595",
@@ -7772,8 +8981,15 @@
    "phase": "match",
    "t": 2757.28,
    "k": 68932,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1068.0,
+   "v": 213.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t05:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0596",
@@ -7782,8 +8998,15 @@
    "phase": "match",
    "t": 2757.88,
    "k": 68947,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 976.0,
+   "v": 230.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0597",
@@ -7792,8 +9015,13 @@
    "phase": "match",
    "t": 2757.92,
    "k": 68948,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 967.2,
+   "v": 235.6,
+   "how": "proposal",
+   "labels": [
+    "t10:p1/low"
+   ]
   },
   {
    "id": "te0598",
@@ -7802,8 +9030,13 @@
    "phase": "match",
    "t": 2761.52,
    "k": 69038,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1047.4,
+   "v": 426.0,
+   "how": "proposal",
+   "labels": [
+    "t04:p1"
+   ]
   },
   {
    "id": "te0599",
@@ -7812,8 +9045,13 @@
    "phase": "match",
    "t": 2761.84,
    "k": 69046,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1025.2,
+   "v": 429.9,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0600",
@@ -7822,8 +9060,13 @@
    "phase": "match",
    "t": 2774.96,
    "k": 69374,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 927.6,
+   "v": 306.3,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0601",
@@ -7832,8 +9075,10 @@
    "phase": "match",
    "t": 2778.72,
    "k": 69468,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low"
+   ]
   },
   {
    "id": "te0602",
@@ -7842,8 +9087,13 @@
    "phase": "match",
    "t": 2779.96,
    "k": 69499,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1226.6,
+   "v": 1030.7,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0603",
@@ -7852,8 +9102,10 @@
    "phase": "match",
    "t": 2863.76,
    "k": 71594,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t02:ambiguous/low"
+   ]
   },
   {
    "id": "te0604",
@@ -7862,8 +9114,13 @@
    "phase": "match",
    "t": 2865.0,
    "k": 71625,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 871.2,
+   "v": 622.5,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0605",
@@ -7872,8 +9129,13 @@
    "phase": "match",
    "t": 2869.32,
    "k": 71733,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 800.6,
+   "v": 388.2,
+   "how": "proposal",
+   "labels": [
+    "t11:p3"
+   ]
   },
   {
    "id": "te0606",
@@ -7882,8 +9144,15 @@
    "phase": "match",
    "t": 2879.92,
    "k": 71998,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1115.0,
+   "v": 149.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0607",
@@ -7892,8 +9161,11 @@
    "phase": "match",
    "t": 2901.88,
    "k": 72547,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t11:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0608",
@@ -7902,8 +9174,13 @@
    "phase": "match",
    "t": 2902.08,
    "k": 72552,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 856.3,
+   "v": 209.1,
+   "how": "proposal",
+   "labels": [
+    "t03:p3/low"
+   ]
   },
   {
    "id": "te0609",
@@ -7912,8 +9189,13 @@
    "phase": "match",
    "t": 2965.8,
    "k": 74145,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 986.4,
+   "v": 266.1,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0610",
@@ -7922,8 +9204,11 @@
    "phase": "match",
    "t": 2966.44,
    "k": 74161,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t06:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0611",
@@ -7932,8 +9217,15 @@
    "phase": "match",
    "t": 2966.76,
    "k": 74169,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 985.0,
+   "v": 246.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0612",
@@ -7942,8 +9234,15 @@
    "phase": "match",
    "t": 2966.92,
    "k": 74173,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 980.0,
+   "v": 220.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0613",
@@ -7952,8 +9251,13 @@
    "phase": "match",
    "t": 2968.48,
    "k": 74212,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1007.8,
+   "v": 321.5,
+   "how": "proposal",
+   "labels": [
+    "t02:p1"
+   ]
   },
   {
    "id": "te0614",
@@ -7962,8 +9266,15 @@
    "phase": "match",
    "t": 2970.72,
    "k": 74268,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 882.0,
+   "v": 240.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t05:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0615",
@@ -7972,8 +9283,13 @@
    "phase": "match",
    "t": 2971.44,
    "k": 74286,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 817.7,
+   "v": 146.1,
+   "how": "proposal",
+   "labels": [
+    "t03:p1/low"
+   ]
   },
   {
    "id": "te0616",
@@ -7982,8 +9298,10 @@
    "phase": "match",
    "t": 2990.68,
    "k": 74767,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t10:ambiguous/low"
+   ]
   },
   {
    "id": "te0617",
@@ -7992,8 +9310,15 @@
    "phase": "match",
    "t": 2994.6,
    "k": 74865,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 844.0,
+   "v": 208.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t10:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0618",
@@ -8002,8 +9327,13 @@
    "phase": "match",
    "t": 2996.2,
    "k": 74905,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1192.8,
+   "v": 568.8,
+   "how": "proposal",
+   "labels": [
+    "t03:p1"
+   ]
   },
   {
    "id": "te0619",
@@ -8012,8 +9342,16 @@
    "phase": "match",
    "t": 2997.44,
    "k": 74936,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 961.0,
+   "v": 220.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t01:none/low",
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0620",
@@ -8022,8 +9360,10 @@
    "phase": "match",
    "t": 2998.04,
    "k": 74951,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t03:ambiguous/low"
+   ]
   },
   {
    "id": "te0621",
@@ -8032,8 +9372,13 @@
    "phase": "match",
    "t": 3002.0,
    "k": 75050,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 811.5,
+   "v": 288.0,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0622",
@@ -8042,8 +9387,13 @@
    "phase": "match",
    "t": 3002.44,
    "k": 75061,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 786.9,
+   "v": 272.1,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0623",
@@ -8052,8 +9402,15 @@
    "phase": "match",
    "t": 3002.72,
    "k": 75068,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 786.0,
+   "v": 210.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0624",
@@ -8062,8 +9419,13 @@
    "phase": "match",
    "t": 3003.2,
    "k": 75080,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 792.2,
+   "v": 240.8,
+   "how": "proposal",
+   "labels": [
+    "t03:p1"
+   ]
   },
   {
    "id": "te0625",
@@ -8072,8 +9434,13 @@
    "phase": "match",
    "t": 3019.48,
    "k": 75487,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 874.3,
+   "v": 354.8,
+   "how": "proposal",
+   "labels": [
+    "t11:p2"
+   ]
   },
   {
    "id": "te0626",
@@ -8082,8 +9449,13 @@
    "phase": "match",
    "t": 3076.24,
    "k": 76906,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 956.2,
+   "v": 240.0,
+   "how": "proposal",
+   "labels": [
+    "t06:p1/low"
+   ]
   },
   {
    "id": "te0627",
@@ -8092,8 +9464,13 @@
    "phase": "match",
    "t": 3079.08,
    "k": 76977,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1004.1,
+   "v": 216.5,
+   "how": "proposal",
+   "labels": [
+    "t05:p2/low"
+   ]
   },
   {
    "id": "te0628",
@@ -8102,8 +9479,13 @@
    "phase": "match",
    "t": 3080.28,
    "k": 77007,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 840.3,
+   "v": 668.2,
+   "how": "proposal",
+   "labels": [
+    "t08:p1"
+   ]
   },
   {
    "id": "te0629",
@@ -8112,8 +9494,11 @@
    "phase": "match",
    "t": 3081.68,
    "k": 77042,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t11:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0630",
@@ -8122,8 +9507,13 @@
    "phase": "match",
    "t": 3082.52,
    "k": 77063,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t11:none/low",
+    "adjA:unclear",
+    "adjB:unclear"
+   ]
   },
   {
    "id": "te0631",
@@ -8132,8 +9522,11 @@
    "phase": "match",
    "t": 3083.36,
    "k": 77084,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t02:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0632",
@@ -8142,8 +9535,11 @@
    "phase": "match",
    "t": 3083.64,
    "k": 77091,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t04:ambiguous/low",
+    "t08:none/low"
+   ]
   },
   {
    "id": "te0633",
@@ -8152,8 +9548,12 @@
    "phase": "match",
    "t": 3083.88,
    "k": 77097,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t10:none",
+    "adjA:none",
+    "adjB:none"
+   ]
   },
   {
    "id": "te0634",
@@ -8162,8 +9562,14 @@
    "phase": "match",
    "t": 3084.44,
    "k": 77111,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 807.9,
+   "v": 283.8,
+   "how": "proposal",
+   "labels": [
+    "t09:p2",
+    "t10:p2"
+   ]
   },
   {
    "id": "te0635",
@@ -8172,8 +9578,11 @@
    "phase": "match",
    "t": 3087.52,
    "k": 77188,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t04:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0636",
@@ -8182,8 +9591,13 @@
    "phase": "match",
    "t": 3088.84,
    "k": 77221,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 970.8,
+   "v": 511.8,
+   "how": "proposal",
+   "labels": [
+    "t03:p4"
+   ]
   },
   {
    "id": "te0637",
@@ -8192,8 +9606,10 @@
    "phase": "match",
    "t": 3090.28,
    "k": 77257,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t02:ambiguous/low"
+   ]
   },
   {
    "id": "te0638",
@@ -8202,8 +9618,13 @@
    "phase": "match",
    "t": 3090.76,
    "k": 77269,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 809.1,
+   "v": 255.6,
+   "how": "proposal",
+   "labels": [
+    "t09:p6"
+   ]
   },
   {
    "id": "te0639",
@@ -8212,8 +9633,13 @@
    "phase": "match",
    "t": 3096.32,
    "k": 77408,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 987.6,
+   "v": 481.2,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0640",
@@ -8222,8 +9648,15 @@
    "phase": "match",
    "t": 3098.16,
    "k": 77454,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 895.0,
+   "v": 197.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0641",
@@ -8232,8 +9665,13 @@
    "phase": "match",
    "t": 3099.44,
    "k": 77486,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1276.9,
+   "v": 929.8,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0642",
@@ -8242,8 +9680,14 @@
    "phase": "match",
    "t": 3099.8,
    "k": 77495,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1548.0,
+   "v": 1042.5,
+   "how": "zoom",
+   "labels": [
+    "t06:none/low",
+    "zoom:point(1032.0,695.0)"
+   ]
   },
   {
    "id": "te0643",
@@ -8252,8 +9696,15 @@
    "phase": "match",
    "t": 3164.48,
    "k": 79112,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 960.0,
+   "v": 230.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t10:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0644",
@@ -8262,8 +9713,13 @@
    "phase": "match",
    "t": 3165.16,
    "k": 79129,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t03:unlisted(605,251)/low",
+    "adjA:unclear",
+    "adjB:unclear"
+   ]
   },
   {
    "id": "te0645",
@@ -8272,8 +9728,13 @@
    "phase": "match",
    "t": 3167.32,
    "k": 79183,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 738.2,
+   "v": 282.5,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0646",
@@ -8282,8 +9743,15 @@
    "phase": "match",
    "t": 3167.92,
    "k": 79198,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 791.0,
+   "v": 191.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t05:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0647",
@@ -8292,8 +9760,13 @@
    "phase": "match",
    "t": 3168.88,
    "k": 79222,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 960.2,
+   "v": 360.3,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0648",
@@ -8302,8 +9775,13 @@
    "phase": "match",
    "t": 3169.4,
    "k": 79235,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t04:none/low",
+    "adjA:none",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0649",
@@ -8312,8 +9790,13 @@
    "phase": "match",
    "t": 3182.48,
    "k": 79562,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1045.9,
+   "v": 266.2,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0650",
@@ -8322,8 +9805,14 @@
    "phase": "match",
    "t": 3184.08,
    "k": 79602,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 816.0,
+   "v": 249.5,
+   "how": "proposal",
+   "labels": [
+    "t05:p1/low",
+    "t08:p1/low"
+   ]
   },
   {
    "id": "te0651",
@@ -8332,8 +9821,13 @@
    "phase": "match",
    "t": 3184.24,
    "k": 79606,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 793.8,
+   "v": 264.3,
+   "how": "proposal",
+   "labels": [
+    "t03:p3"
+   ]
   },
   {
    "id": "te0652",
@@ -8342,8 +9836,13 @@
    "phase": "match",
    "t": 3185.48,
    "k": 79637,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t07:none/low",
+    "adjA:unclear",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0653",
@@ -8352,8 +9851,13 @@
    "phase": "match",
    "t": 3223.32,
    "k": 80583,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1050.9,
+   "v": 242.7,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0654",
@@ -8362,8 +9866,13 @@
    "phase": "match",
    "t": 3224.24,
    "k": 80606,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 976.5,
+   "v": 270.0,
+   "how": "proposal",
+   "labels": [
+    "t02:p1"
+   ]
   },
   {
    "id": "te0655",
@@ -8372,8 +9881,10 @@
    "phase": "match",
    "t": 3225.28,
    "k": 80632,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t02:ambiguous/low"
+   ]
   },
   {
    "id": "te0656",
@@ -8382,8 +9893,13 @@
    "phase": "match",
    "t": 3227.16,
    "k": 80679,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1035.9,
+   "v": 231.1,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0657",
@@ -8392,8 +9908,13 @@
    "phase": "match",
    "t": 3231.52,
    "k": 80788,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1103.8,
+   "v": 514.7,
+   "how": "proposal",
+   "labels": [
+    "t11:p2"
+   ]
   },
   {
    "id": "te0658",
@@ -8402,8 +9923,10 @@
    "phase": "match",
    "t": 3234.08,
    "k": 80852,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low"
+   ]
   },
   {
    "id": "te0659",
@@ -8412,8 +9935,13 @@
    "phase": "match",
    "t": 3235.16,
    "k": 80879,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 884.1,
+   "v": 388.8,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0660",
@@ -8422,8 +9950,15 @@
    "phase": "match",
    "t": 3236.12,
    "k": 80903,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1037.0,
+   "v": 306.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t11:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0661",
@@ -8432,8 +9967,13 @@
    "phase": "match",
    "t": 3238.72,
    "k": 80968,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 945.8,
+   "v": 291.3,
+   "how": "proposal",
+   "labels": [
+    "t07:p3"
+   ]
   },
   {
    "id": "te0662",
@@ -8442,8 +9982,15 @@
    "phase": "match",
    "t": 3239.96,
    "k": 80999,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 979.5,
+   "v": 237.0,
+   "how": "adjudicated_click",
+   "labels": [
+    "t01:p5/low",
+    "adjA:elsewhere(656,158)",
+    "adjB:elsewhere(650,158)"
+   ]
   },
   {
    "id": "te0663",
@@ -8452,8 +9999,14 @@
    "phase": "match",
    "t": 3240.4,
    "k": 81010,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 960.8,
+   "v": 253.8,
+   "how": "proposal",
+   "labels": [
+    "t02:p1",
+    "t11:p1"
+   ]
   },
   {
    "id": "te0664",
@@ -8462,8 +10015,13 @@
    "phase": "match",
    "t": 3242.2,
    "k": 81055,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1005.4,
+   "v": 107.4,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0665",
@@ -8472,8 +10030,13 @@
    "phase": "match",
    "t": 3444.56,
    "k": 86114,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 848.4,
+   "v": 360.6,
+   "how": "proposal",
+   "labels": [
+    "t02:p1"
+   ]
   },
   {
    "id": "te0666",
@@ -8482,8 +10045,10 @@
    "phase": "match",
    "t": 3448.64,
    "k": 86216,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t02:ambiguous/low"
+   ]
   },
   {
    "id": "te0667",
@@ -8492,8 +10057,13 @@
    "phase": "match",
    "t": 3557.76,
    "k": 88944,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 937.9,
+   "v": 244.5,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0668",
@@ -8502,8 +10072,13 @@
    "phase": "match",
    "t": 3568.76,
    "k": 89219,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 951.2,
+   "v": 370.5,
+   "how": "proposal",
+   "labels": [
+    "t08:p2"
+   ]
   },
   {
    "id": "te0669",
@@ -8512,8 +10087,13 @@
    "phase": "match",
    "t": 3569.4,
    "k": 89235,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1028.6,
+   "v": 302.4,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0670",
@@ -8522,8 +10102,13 @@
    "phase": "match",
    "t": 3570.88,
    "k": 89272,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 855.3,
+   "v": 353.2,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0671",
@@ -8532,8 +10117,13 @@
    "phase": "match",
    "t": 3619.8,
    "k": 90495,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1326.8,
+   "v": 597.8,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0672",
@@ -8542,8 +10132,11 @@
    "phase": "match",
    "t": 3622.24,
    "k": 90556,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t05:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0673",
@@ -8552,8 +10145,14 @@
    "phase": "match",
    "t": 3623.64,
    "k": 90591,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 787.3,
+   "v": 527.5,
+   "how": "proposal",
+   "labels": [
+    "t01:p2",
+    "t10:p2"
+   ]
   },
   {
    "id": "te0674",
@@ -8562,8 +10161,13 @@
    "phase": "match",
    "t": 3625.4,
    "k": 90635,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1027.8,
+   "v": 220.8,
+   "how": "proposal",
+   "labels": [
+    "t01:p7/low"
+   ]
   },
   {
    "id": "te0675",
@@ -8572,8 +10176,15 @@
    "phase": "match",
    "t": 3625.52,
    "k": 90638,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1028.0,
+   "v": 215.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0676",
@@ -8582,8 +10193,13 @@
    "phase": "match",
    "t": 3625.84,
    "k": 90646,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1017.8,
+   "v": 231.6,
+   "how": "proposal",
+   "labels": [
+    "t06:p2"
+   ]
   },
   {
    "id": "te0677",
@@ -8592,8 +10208,13 @@
    "phase": "match",
    "t": 3627.2,
    "k": 90680,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 868.9,
+   "v": 499.8,
+   "how": "proposal",
+   "labels": [
+    "t02:p1"
+   ]
   },
   {
    "id": "te0678",
@@ -8602,8 +10223,13 @@
    "phase": "match",
    "t": 3627.64,
    "k": 90691,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 895.1,
+   "v": 125.1,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0679",
@@ -8612,8 +10238,13 @@
    "phase": "match",
    "t": 3630.84,
    "k": 90771,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 694.2,
+   "v": 550.2,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0680",
@@ -8622,8 +10253,15 @@
    "phase": "match",
    "t": 3632.48,
    "k": 90812,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 895.0,
+   "v": 390.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t01:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0681",
@@ -8632,8 +10270,11 @@
    "phase": "match",
    "t": 3655.0,
    "k": 91375,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t06:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0682",
@@ -8642,8 +10283,13 @@
    "phase": "match",
    "t": 3655.92,
    "k": 91398,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1150.1,
+   "v": 437.5,
+   "how": "proposal",
+   "labels": [
+    "t09:p2"
+   ]
   },
   {
    "id": "te0683",
@@ -8652,8 +10298,13 @@
    "phase": "match",
    "t": 3659.32,
    "k": 91483,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 890.7,
+   "v": 200.1,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0684",
@@ -8662,8 +10313,13 @@
    "phase": "match",
    "t": 3659.36,
    "k": 91484,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 891.4,
+   "v": 216.1,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0685",
@@ -8672,8 +10328,13 @@
    "phase": "match",
    "t": 3660.96,
    "k": 91524,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 916.1,
+   "v": 687.2,
+   "how": "proposal",
+   "labels": [
+    "t07:p2"
+   ]
   },
   {
    "id": "te0686",
@@ -8682,8 +10343,10 @@
    "phase": "match",
    "t": 3665.16,
    "k": 91629,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t04:ambiguous/low"
+   ]
   },
   {
    "id": "te0687",
@@ -8692,8 +10355,13 @@
    "phase": "match",
    "t": 3666.84,
    "k": 91671,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1069.8,
+   "v": 326.2,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0688",
@@ -8702,8 +10370,14 @@
    "phase": "match",
    "t": 3667.12,
    "k": 91678,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1029.8,
+   "v": 242.2,
+   "how": "proposal",
+   "labels": [
+    "t07:p3",
+    "t09:p3"
+   ]
   },
   {
    "id": "te0689",
@@ -8712,8 +10386,13 @@
    "phase": "match",
    "t": 3668.28,
    "k": 91707,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t10:none/low",
+    "adjA:unclear",
+    "adjB:unclear"
+   ]
   },
   {
    "id": "te0690",
@@ -8722,8 +10401,13 @@
    "phase": "match",
    "t": 3670.0,
    "k": 91750,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 912.9,
+   "v": 597.5,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0691",
@@ -8732,8 +10416,13 @@
    "phase": "match",
    "t": 3673.44,
    "k": 91836,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 897.8,
+   "v": 351.8,
+   "how": "proposal",
+   "labels": [
+    "t10:p4"
+   ]
   },
   {
    "id": "te0692",
@@ -8742,8 +10431,11 @@
    "phase": "match",
    "t": 3677.56,
    "k": 91939,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t03:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0693",
@@ -8752,8 +10444,13 @@
    "phase": "match",
    "t": 3678.72,
    "k": 91968,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 787.9,
+   "v": 71.2,
+   "how": "proposal",
+   "labels": [
+    "t04:p1"
+   ]
   },
   {
    "id": "te0694",
@@ -8762,8 +10459,13 @@
    "phase": "match",
    "t": 3678.8,
    "k": 91970,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 791.2,
+   "v": 17.1,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0695",
@@ -8772,8 +10474,13 @@
    "phase": "match",
    "t": 3680.8,
    "k": 92020,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 848.8,
+   "v": 190.9,
+   "how": "proposal",
+   "labels": [
+    "t02:p4"
+   ]
   },
   {
    "id": "te0696",
@@ -8782,8 +10489,14 @@
    "phase": "match",
    "t": 3703.28,
    "k": 92582,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 769.9,
+   "v": 484.0,
+   "how": "proposal",
+   "labels": [
+    "t09:p1",
+    "t11:p1"
+   ]
   },
   {
    "id": "te0697",
@@ -8792,8 +10505,13 @@
    "phase": "match",
    "t": 3767.4,
    "k": 94185,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 600.8,
+   "v": 607.0,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0698",
@@ -8802,8 +10520,14 @@
    "phase": "match",
    "t": 3768.92,
    "k": 94223,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 942.4,
+   "v": 258.8,
+   "how": "proposal",
+   "labels": [
+    "t03:p3/low",
+    "t11:p3/low"
+   ]
   },
   {
    "id": "te0699",
@@ -8812,8 +10536,13 @@
    "phase": "match",
    "t": 3769.04,
    "k": 94226,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 946.2,
+   "v": 246.3,
+   "how": "proposal",
+   "labels": [
+    "t04:p7"
+   ]
   },
   {
    "id": "te0700",
@@ -8822,8 +10551,15 @@
    "phase": "match",
    "t": 3769.64,
    "k": 94241,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 913.0,
+   "v": 220.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0701",
@@ -8832,8 +10568,13 @@
    "phase": "match",
    "t": 3770.36,
    "k": 94259,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 704.7,
+   "v": 397.8,
+   "how": "proposal",
+   "labels": [
+    "t08:p2"
+   ]
   },
   {
    "id": "te0702",
@@ -8842,8 +10583,13 @@
    "phase": "match",
    "t": 3774.84,
    "k": 94371,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 826.1,
+   "v": 196.5,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0703",
@@ -8852,8 +10598,13 @@
    "phase": "match",
    "t": 3774.88,
    "k": 94372,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 819.6,
+   "v": 174.6,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0704",
@@ -8862,8 +10613,12 @@
    "phase": "match",
    "t": 3777.24,
    "k": 94431,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t01:none/low",
+    "t09:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0705",
@@ -8872,8 +10627,13 @@
    "phase": "match",
    "t": 3779.84,
    "k": 94496,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 893.1,
+   "v": 244.5,
+   "how": "proposal",
+   "labels": [
+    "t04:p2"
+   ]
   },
   {
    "id": "te0706",
@@ -8882,8 +10642,13 @@
    "phase": "match",
    "t": 3781.08,
    "k": 94527,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 988.1,
+   "v": 336.1,
+   "how": "proposal",
+   "labels": [
+    "t04:p1"
+   ]
   },
   {
    "id": "te0707",
@@ -8892,8 +10657,14 @@
    "phase": "match",
    "t": 3781.12,
    "k": 94528,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 994.3,
+   "v": 356.1,
+   "how": "proposal",
+   "labels": [
+    "t02:p1",
+    "t06:p1"
+   ]
   },
   {
    "id": "te0708",
@@ -8902,8 +10673,13 @@
    "phase": "match",
    "t": 3781.56,
    "k": 94539,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1072.3,
+   "v": 482.2,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0709",
@@ -8912,8 +10688,10 @@
    "phase": "match",
    "t": 3782.68,
    "k": 94567,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t06:ambiguous/low"
+   ]
   },
   {
    "id": "te0710",
@@ -8922,8 +10700,13 @@
    "phase": "match",
    "t": 3786.16,
    "k": 94654,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 629.5,
+   "v": 712.7,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0711",
@@ -8932,8 +10715,13 @@
    "phase": "match",
    "t": 3786.96,
    "k": 94674,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 837.0,
+   "v": 190.8,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0712",
@@ -8942,8 +10730,15 @@
    "phase": "match",
    "t": 3787.16,
    "k": 94679,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 878.0,
+   "v": 186.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t10:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0713",
@@ -8952,8 +10747,13 @@
    "phase": "match",
    "t": 3787.84,
    "k": 94696,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 940.7,
+   "v": 278.1,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0714",
@@ -8962,8 +10762,13 @@
    "phase": "match",
    "t": 3789.36,
    "k": 94734,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 810.6,
+   "v": 458.0,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0715",
@@ -8972,8 +10777,15 @@
    "phase": "match",
    "t": 3793.76,
    "k": 94844,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 927.0,
+   "v": 270.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t10:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0716",
@@ -8982,8 +10794,13 @@
    "phase": "match",
    "t": 3795.4,
    "k": 94885,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 847.7,
+   "v": 385.3,
+   "how": "proposal",
+   "labels": [
+    "t01:p2"
+   ]
   },
   {
    "id": "te0717",
@@ -8992,8 +10809,15 @@
    "phase": "match",
    "t": 3796.68,
    "k": 94917,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 896.0,
+   "v": 193.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t05:none",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0718",
@@ -9002,8 +10826,10 @@
    "phase": "match",
    "t": 3797.64,
    "k": 94941,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t02:ambiguous/low"
+   ]
   },
   {
    "id": "te0719",
@@ -9012,8 +10838,15 @@
    "phase": "match",
    "t": 3802.16,
    "k": 95054,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 851.0,
+   "v": 234.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t05:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0720",
@@ -9022,8 +10855,15 @@
    "phase": "match",
    "t": 3802.24,
    "k": 95056,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 840.0,
+   "v": 234.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0721",
@@ -9032,8 +10872,13 @@
    "phase": "match",
    "t": 3804.12,
    "k": 95103,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 973.2,
+   "v": 292.4,
+   "how": "proposal",
+   "labels": [
+    "t04:p2"
+   ]
   },
   {
    "id": "te0722",
@@ -9042,8 +10887,14 @@
    "phase": "match",
    "t": 3807.92,
    "k": 95198,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 973.9,
+   "v": 442.3,
+   "how": "proposal",
+   "labels": [
+    "t01:p3",
+    "t08:p3"
+   ]
   },
   {
    "id": "te0723",
@@ -9052,8 +10903,13 @@
    "phase": "match",
    "t": 3809.72,
    "k": 95243,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1011.0,
+   "v": 246.8,
+   "how": "proposal",
+   "labels": [
+    "t06:p1/low"
+   ]
   },
   {
    "id": "te0724",
@@ -9062,8 +10918,12 @@
    "phase": "match",
    "t": 3812.16,
    "k": 95304,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t09:p2/low",
+    "adjA:none",
+    "adjB:none"
+   ]
   },
   {
    "id": "te0725",
@@ -9072,8 +10932,12 @@
    "phase": "match",
    "t": 3812.88,
    "k": 95322,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t05:none/low",
+    "adjA:none",
+    "adjB:none"
+   ]
   },
   {
    "id": "te0726",
@@ -9082,8 +10946,13 @@
    "phase": "match",
    "t": 3815.32,
    "k": 95383,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 815.2,
+   "v": 261.0,
+   "how": "proposal",
+   "labels": [
+    "t03:p1"
+   ]
   },
   {
    "id": "te0727",
@@ -9092,8 +10961,15 @@
    "phase": "match",
    "t": 3815.4,
    "k": 95385,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 800.0,
+   "v": 298.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:unlisted(533,199)",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0728",
@@ -9102,8 +10978,13 @@
    "phase": "match",
    "t": 3815.92,
    "k": 95398,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 763.8,
+   "v": 436.5,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0729",
@@ -9112,8 +10993,13 @@
    "phase": "match",
    "t": 3816.68,
    "k": 95417,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 829.2,
+   "v": 385.7,
+   "how": "proposal",
+   "labels": [
+    "t10:p1/low"
+   ]
   },
   {
    "id": "te0730",
@@ -9122,8 +11008,13 @@
    "phase": "practice",
    "t": 3953.32,
    "k": 98833,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 648.5,
+   "v": 436.0,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0731",
@@ -9132,8 +11023,15 @@
    "phase": "practice",
    "t": 3955.0,
    "k": 98875,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 854.0,
+   "v": 236.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0732",
@@ -9142,8 +11040,13 @@
    "phase": "practice",
    "t": 3957.92,
    "k": 98948,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 797.7,
+   "v": 254.1,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0733",
@@ -9152,8 +11055,13 @@
    "phase": "practice",
    "t": 3960.68,
    "k": 99017,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1008.3,
+   "v": 483.6,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0734",
@@ -9162,8 +11070,10 @@
    "phase": "practice",
    "t": 3962.52,
    "k": 99063,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t11:ambiguous/low"
+   ]
   },
   {
    "id": "te0735",
@@ -9172,8 +11082,13 @@
    "phase": "practice",
    "t": 3964.72,
    "k": 99118,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 808.7,
+   "v": 655.7,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0736",
@@ -9182,8 +11097,13 @@
    "phase": "practice",
    "t": 3965.44,
    "k": 99136,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1071.8,
+   "v": 499.7,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0737",
@@ -9192,8 +11112,13 @@
    "phase": "practice",
    "t": 3975.76,
    "k": 99394,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 964.9,
+   "v": 243.9,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0738",
@@ -9202,8 +11127,11 @@
    "phase": "practice",
    "t": 3978.36,
    "k": 99459,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t04:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0739",
@@ -9212,8 +11140,13 @@
    "phase": "practice",
    "t": 3979.08,
    "k": 99477,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 876.3,
+   "v": 197.9,
+   "how": "proposal",
+   "labels": [
+    "t02:p1/low"
+   ]
   },
   {
    "id": "te0740",
@@ -9222,8 +11155,15 @@
    "phase": "practice",
    "t": 3979.24,
    "k": 99481,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 875.0,
+   "v": 128.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t10:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0741",
@@ -9232,8 +11172,13 @@
    "phase": "practice",
    "t": 3980.76,
    "k": 99519,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t06:p9/low",
+    "adjA:unclear",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0742",
@@ -9242,8 +11187,15 @@
    "phase": "practice",
    "t": 3982.64,
    "k": 99566,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 897.0,
+   "v": 218.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0743",
@@ -9252,8 +11204,15 @@
    "phase": "practice",
    "t": 3983.68,
    "k": 99592,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 895.0,
+   "v": 180.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0744",
@@ -9262,8 +11221,11 @@
    "phase": "practice",
    "t": 3984.32,
    "k": 99608,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low",
+    "t04:p1"
+   ]
   },
   {
    "id": "te0745",
@@ -9272,8 +11234,10 @@
    "phase": "practice",
    "t": 3986.48,
    "k": 99662,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t02:ambiguous/low"
+   ]
   },
   {
    "id": "te0746",
@@ -9282,8 +11246,16 @@
    "phase": "practice",
    "t": 3987.0,
    "k": 99675,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 375.0,
+   "v": 969.0,
+   "how": "adjudicated_click",
+   "labels": [
+    "t08:p3",
+    "t10:p3",
+    "adjA:elsewhere(248,646)",
+    "adjB:elsewhere(252,646)"
+   ]
   },
   {
    "id": "te0747",
@@ -9292,8 +11264,13 @@
    "phase": "practice",
    "t": 3987.88,
    "k": 99697,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 737.7,
+   "v": 180.9,
+   "how": "proposal",
+   "labels": [
+    "t04:p1"
+   ]
   },
   {
    "id": "te0748",
@@ -9302,8 +11279,15 @@
    "phase": "practice",
    "t": 3988.56,
    "k": 99714,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 814.0,
+   "v": 221.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0749",
@@ -9312,8 +11296,13 @@
    "phase": "practice",
    "t": 4025.16,
    "k": 100629,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 985.8,
+   "v": 263.1,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0750",
@@ -9322,8 +11311,13 @@
    "phase": "practice",
    "t": 4025.84,
    "k": 100646,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1358.2,
+   "v": 642.5,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0751",
@@ -9332,8 +11326,13 @@
    "phase": "practice",
    "t": 4025.88,
    "k": 100647,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1394.7,
+   "v": 654.3,
+   "how": "proposal",
+   "labels": [
+    "t04:p1"
+   ]
   },
   {
    "id": "te0752",
@@ -9342,8 +11341,13 @@
    "phase": "practice",
    "t": 4028.52,
    "k": 100713,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t07:none/low",
+    "adjA:yes",
+    "adjB:unclear"
+   ]
   },
   {
    "id": "te0753",
@@ -9352,8 +11356,13 @@
    "phase": "practice",
    "t": 4029.96,
    "k": 100749,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t09:unlisted(710,275)/low",
+    "adjA:yes",
+    "adjB:none"
+   ]
   },
   {
    "id": "te0754",
@@ -9362,8 +11371,13 @@
    "phase": "practice",
    "t": 4097.64,
    "k": 102441,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 957.2,
+   "v": 375.0,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0755",
@@ -9372,8 +11386,10 @@
    "phase": "practice",
    "t": 4097.96,
    "k": 102449,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t07:ambiguous/low"
+   ]
   },
   {
    "id": "te0756",
@@ -9382,8 +11398,15 @@
    "phase": "practice",
    "t": 4111.52,
    "k": 102788,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1200.0,
+   "v": 211.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t09:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0757",
@@ -9392,8 +11415,15 @@
    "phase": "practice",
    "t": 4112.52,
    "k": 102813,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1465.0,
+   "v": 566.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t09:p2",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0758",
@@ -9402,8 +11432,15 @@
    "phase": "practice",
    "t": 4112.6,
    "k": 102815,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1482.0,
+   "v": 758.2,
+   "how": "adjudicated_click",
+   "labels": [
+    "t07:unlisted(990,506)",
+    "adjA:elsewhere(986,505)",
+    "adjB:elsewhere(990,506)"
+   ]
   },
   {
    "id": "te0759",
@@ -9412,8 +11449,13 @@
    "phase": "practice",
    "t": 4113.72,
    "k": 102843,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1149.2,
+   "v": 612.0,
+   "how": "proposal",
+   "labels": [
+    "t04:p2/low"
+   ]
   },
   {
    "id": "te0760",
@@ -9422,8 +11464,13 @@
    "phase": "practice",
    "t": 4122.08,
    "k": 103052,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1004.8,
+   "v": 328.4,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0761",
@@ -9432,8 +11479,13 @@
    "phase": "practice",
    "t": 4122.64,
    "k": 103066,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 974.2,
+   "v": 305.5,
+   "how": "proposal",
+   "labels": [
+    "t08:p2"
+   ]
   },
   {
    "id": "te0762",
@@ -9442,8 +11494,13 @@
    "phase": "practice",
    "t": 4123.16,
    "k": 103079,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 977.7,
+   "v": 265.6,
+   "how": "proposal",
+   "labels": [
+    "t03:p3"
+   ]
   },
   {
    "id": "te0763",
@@ -9452,8 +11509,15 @@
    "phase": "practice",
    "t": 4123.4,
    "k": 103085,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 981.0,
+   "v": 262.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t09:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0764",
@@ -9462,8 +11526,14 @@
    "phase": "practice",
    "t": 4124.64,
    "k": 103116,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t04:none/low",
+    "t11:none/low",
+    "adjA:yes",
+    "adjB:none"
+   ]
   },
   {
    "id": "te0765",
@@ -9472,8 +11542,10 @@
    "phase": "practice",
    "t": 4199.12,
    "k": 104978,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low"
+   ]
   },
   {
    "id": "te0766",
@@ -9482,8 +11554,15 @@
    "phase": "practice",
    "t": 4199.48,
    "k": 104987,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1044.0,
+   "v": 186.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t08:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0767",
@@ -9492,8 +11571,13 @@
    "phase": "practice",
    "t": 4202.56,
    "k": 105064,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 867.9,
+   "v": 299.7,
+   "how": "proposal",
+   "labels": [
+    "t05:p2"
+   ]
   },
   {
    "id": "te0768",
@@ -9502,8 +11586,15 @@
    "phase": "practice",
    "t": 4204.0,
    "k": 105100,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 962.0,
+   "v": 207.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t06:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0769",
@@ -9512,8 +11603,13 @@
    "phase": "practice",
    "t": 4204.84,
    "k": 105121,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 980.1,
+   "v": 261.0,
+   "how": "proposal",
+   "labels": [
+    "t03:p1/low"
+   ]
   },
   {
    "id": "te0770",
@@ -9522,8 +11618,13 @@
    "phase": "practice",
    "t": 4205.16,
    "k": 105129,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 985.9,
+   "v": 247.0,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0771",
@@ -9532,8 +11633,14 @@
    "phase": "practice",
    "t": 4206.96,
    "k": 105174,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 887.7,
+   "v": 1036.9,
+   "how": "proposal",
+   "labels": [
+    "t10:p1",
+    "t11:p1"
+   ]
   },
   {
    "id": "te0772",
@@ -9542,8 +11649,12 @@
    "phase": "practice",
    "t": 4207.04,
    "k": 105176,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t06:none/low",
+    "adjA:none",
+    "adjB:none"
+   ]
   },
   {
    "id": "te0773",
@@ -9552,8 +11663,15 @@
    "phase": "practice",
    "t": 4209.8,
    "k": 105245,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 943.0,
+   "v": 222.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t06:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0774",
@@ -9562,8 +11680,15 @@
    "phase": "practice",
    "t": 4209.88,
    "k": 105247,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 948.0,
+   "v": 228.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t06:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0775",
@@ -9572,8 +11697,13 @@
    "phase": "practice",
    "t": 4211.0,
    "k": 105275,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1219.5,
+   "v": 663.5,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0776",
@@ -9582,8 +11712,13 @@
    "phase": "practice",
    "t": 4214.52,
    "k": 105363,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1336.2,
+   "v": 801.2,
+   "how": "proposal",
+   "labels": [
+    "t03:p1"
+   ]
   },
   {
    "id": "te0777",
@@ -9592,8 +11727,13 @@
    "phase": "practice",
    "t": 4214.6,
    "k": 105365,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1395.3,
+   "v": 829.2,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0778",
@@ -9602,8 +11742,13 @@
    "phase": "practice",
    "t": 4219.08,
    "k": 105477,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 785.8,
+   "v": 211.5,
+   "how": "proposal",
+   "labels": [
+    "t08:p1"
+   ]
   },
   {
    "id": "te0779",
@@ -9612,8 +11757,13 @@
    "phase": "practice",
    "t": 4221.16,
    "k": 105529,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 869.4,
+   "v": 528.0,
+   "how": "proposal",
+   "labels": [
+    "t08:p1"
+   ]
   },
   {
    "id": "te0780",
@@ -9622,8 +11772,11 @@
    "phase": "practice",
    "t": 4274.16,
    "k": 106854,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t05:none/low",
+    "zoom:ambiguous"
+   ]
   },
   {
    "id": "te0781",
@@ -9632,8 +11785,10 @@
    "phase": "practice",
    "t": 4283.92,
    "k": 107098,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t02:ambiguous/low"
+   ]
   },
   {
    "id": "te0782",
@@ -9642,8 +11797,13 @@
    "phase": "practice",
    "t": 4286.52,
    "k": 107163,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 843.6,
+   "v": 190.5,
+   "how": "proposal",
+   "labels": [
+    "t07:p1/low"
+   ]
   },
   {
    "id": "te0783",
@@ -9652,8 +11812,13 @@
    "phase": "practice",
    "t": 4324.32,
    "k": 108108,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 921.6,
+   "v": 240.6,
+   "how": "proposal",
+   "labels": [
+    "t04:p1"
+   ]
   },
   {
    "id": "te0784",
@@ -9662,8 +11827,13 @@
    "phase": "practice",
    "t": 4325.56,
    "k": 108139,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 502.5,
+   "v": 521.1,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0785",
@@ -9672,8 +11842,13 @@
    "phase": "practice",
    "t": 4357.96,
    "k": 108949,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 867.9,
+   "v": 278.9,
+   "how": "proposal",
+   "labels": [
+    "t09:p6"
+   ]
   },
   {
    "id": "te0786",
@@ -9682,8 +11857,13 @@
    "phase": "practice",
    "t": 4358.36,
    "k": 108959,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 922.2,
+   "v": 248.1,
+   "how": "proposal",
+   "labels": [
+    "t05:p1"
+   ]
   },
   {
    "id": "te0787",
@@ -9692,8 +11872,13 @@
    "phase": "practice",
    "t": 4358.64,
    "k": 108966,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 945.3,
+   "v": 280.0,
+   "how": "proposal",
+   "labels": [
+    "t05:p3"
+   ]
   },
   {
    "id": "te0788",
@@ -9702,8 +11887,15 @@
    "phase": "practice",
    "t": 4358.76,
    "k": 108969,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 954.0,
+   "v": 302.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t11:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0789",
@@ -9712,8 +11904,15 @@
    "phase": "practice",
    "t": 4362.08,
    "k": 109052,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 800.0,
+   "v": 214.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t09:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0790",
@@ -9722,8 +11921,13 @@
    "phase": "practice",
    "t": 4363.44,
    "k": 109086,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 740.4,
+   "v": 259.2,
+   "how": "proposal",
+   "labels": [
+    "t03:p1"
+   ]
   },
   {
    "id": "te0791",
@@ -9732,8 +11936,13 @@
    "phase": "practice",
    "t": 4363.72,
    "k": 109093,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 781.3,
+   "v": 252.3,
+   "how": "proposal",
+   "labels": [
+    "t08:p1"
+   ]
   },
   {
    "id": "te0792",
@@ -9742,8 +11951,13 @@
    "phase": "practice",
    "t": 4365.88,
    "k": 109147,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 811.2,
+   "v": 497.4,
+   "how": "proposal",
+   "labels": [
+    "t02:p3"
+   ]
   },
   {
    "id": "te0793",
@@ -9752,8 +11966,13 @@
    "phase": "practice",
    "t": 4368.72,
    "k": 109218,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 909.0,
+   "v": 423.2,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0794",
@@ -9762,8 +11981,13 @@
    "phase": "practice",
    "t": 4371.48,
    "k": 109287,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 914.2,
+   "v": 302.5,
+   "how": "proposal",
+   "labels": [
+    "t10:p1/low"
+   ]
   },
   {
    "id": "te0795",
@@ -9772,8 +11996,10 @@
    "phase": "practice",
    "t": 4421.76,
    "k": 110544,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low"
+   ]
   },
   {
    "id": "te0796",
@@ -9782,8 +12008,16 @@
    "phase": "practice",
    "t": 4423.4,
    "k": 110585,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1166.0,
+   "v": 147.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t05:none/low",
+    "t07:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0797",
@@ -9792,8 +12026,13 @@
    "phase": "practice",
    "t": 4423.88,
    "k": 110597,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1052.6,
+   "v": 114.8,
+   "how": "proposal",
+   "labels": [
+    "t06:p1/low"
+   ]
   },
   {
    "id": "te0798",
@@ -9802,8 +12041,13 @@
    "phase": "practice",
    "t": 4424.0,
    "k": 110600,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1033.9,
+   "v": 131.6,
+   "how": "proposal",
+   "labels": [
+    "t06:p1/low"
+   ]
   },
   {
    "id": "te0799",
@@ -9812,8 +12056,11 @@
    "phase": "practice",
    "t": 4446.76,
    "k": 111169,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t03:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0800",
@@ -9822,8 +12069,14 @@
    "phase": "practice",
    "t": 4448.0,
    "k": 111200,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 902.6,
+   "v": 502.5,
+   "how": "proposal",
+   "labels": [
+    "t01:p1",
+    "t10:p1"
+   ]
   },
   {
    "id": "te0801",
@@ -9832,8 +12085,13 @@
    "phase": "practice",
    "t": 4449.92,
    "k": 111248,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1016.2,
+   "v": 308.2,
+   "how": "proposal",
+   "labels": [
+    "t06:p2"
+   ]
   },
   {
    "id": "te0802",
@@ -9842,8 +12100,15 @@
    "phase": "practice",
    "t": 4450.16,
    "k": 111254,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1024.0,
+   "v": 279.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t02:unlisted(683,186)",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0803",
@@ -9852,8 +12117,11 @@
    "phase": "practice",
    "t": 4456.4,
    "k": 111410,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t04:none/low",
+    "t05:ambiguous/low"
+   ]
   },
   {
    "id": "te0804",
@@ -9862,8 +12130,13 @@
    "phase": "practice",
    "t": 4456.68,
    "k": 111417,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1001.2,
+   "v": 233.5,
+   "how": "proposal",
+   "labels": [
+    "t06:p5/low"
+   ]
   },
   {
    "id": "te0805",
@@ -9872,8 +12145,11 @@
    "phase": "practice",
    "t": 4457.56,
    "k": 111439,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t10:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0806",
@@ -9882,8 +12158,12 @@
    "phase": "practice",
    "t": 4469.04,
    "k": 111726,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t04:none/low",
+    "adjA:none",
+    "adjB:none"
+   ]
   },
   {
    "id": "te0807",
@@ -9892,8 +12172,15 @@
    "phase": "practice",
    "t": 4469.08,
    "k": 111727,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1125.0,
+   "v": 213.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t01:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0808",
@@ -9902,8 +12189,13 @@
    "phase": "practice",
    "t": 4472.6,
    "k": 111815,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t04:none/low",
+    "adjA:elsewhere(662,166)",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0809",
@@ -9912,8 +12204,13 @@
    "phase": "practice",
    "t": 4475.44,
    "k": 111886,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 700.5,
+   "v": 373.2,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0810",
@@ -9922,8 +12219,11 @@
    "phase": "practice",
    "t": 4476.8,
    "k": 111920,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t02:ambiguous/low",
+    "t05:p1"
+   ]
   },
   {
    "id": "te0811",
@@ -9932,8 +12232,13 @@
    "phase": "practice",
    "t": 4478.52,
    "k": 111963,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1037.8,
+   "v": 159.8,
+   "how": "proposal",
+   "labels": [
+    "t09:p1/low"
+   ]
   },
   {
    "id": "te0812",
@@ -9942,8 +12247,15 @@
    "phase": "practice",
    "t": 4498.76,
    "k": 112469,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1003.0,
+   "v": 285.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t09:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0813",
@@ -9952,8 +12264,13 @@
    "phase": "practice",
    "t": 4499.72,
    "k": 112493,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1012.3,
+   "v": 307.2,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0814",
@@ -9962,8 +12279,14 @@
    "phase": "practice",
    "t": 4500.92,
    "k": 112523,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t01:none/low",
+    "t10:none/low",
+    "adjA:unclear",
+    "adjB:none"
+   ]
   },
   {
    "id": "te0815",
@@ -9972,8 +12295,13 @@
    "phase": "practice",
    "t": 4509.28,
    "k": 112732,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 966.0,
+   "v": 265.6,
+   "how": "proposal",
+   "labels": [
+    "t09:p3"
+   ]
   },
   {
    "id": "te0816",
@@ -9982,8 +12310,13 @@
    "phase": "practice",
    "t": 4648.96,
    "k": 116224,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 863.7,
+   "v": 390.2,
+   "how": "proposal",
+   "labels": [
+    "t03:p1/low"
+   ]
   },
   {
    "id": "te0817",
@@ -9992,8 +12325,13 @@
    "phase": "practice",
    "t": 4649.68,
    "k": 116242,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 612.9,
+   "v": 622.8,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0818",
@@ -10002,8 +12340,13 @@
    "phase": "practice",
    "t": 4650.08,
    "k": 116252,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 737.5,
+   "v": 232.8,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0819",
@@ -10012,8 +12355,10 @@
    "phase": "practice",
    "t": 4650.4,
    "k": 116260,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low"
+   ]
   },
   {
    "id": "te0820",
@@ -10022,8 +12367,13 @@
    "phase": "practice",
    "t": 4665.56,
    "k": 116639,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1040.2,
+   "v": 344.1,
+   "how": "proposal",
+   "labels": [
+    "t08:p1"
+   ]
   },
   {
    "id": "te0821",
@@ -10032,8 +12382,13 @@
    "phase": "practice",
    "t": 4666.0,
    "k": 116650,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1211.7,
+   "v": 587.2,
+   "how": "proposal",
+   "labels": [
+    "t10:p1"
+   ]
   },
   {
    "id": "te0822",
@@ -10042,8 +12397,15 @@
    "phase": "practice",
    "t": 4739.4,
    "k": 118485,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 854.0,
+   "v": 288.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0823",
@@ -10052,8 +12414,10 @@
    "phase": "practice",
    "t": 4742.88,
    "k": 118572,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t09:ambiguous/low"
+   ]
   },
   {
    "id": "te0824",
@@ -10062,8 +12426,15 @@
    "phase": "practice",
    "t": 4747.04,
    "k": 118676,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1196.0,
+   "v": 316.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t04:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0825",
@@ -10072,8 +12443,11 @@
    "phase": "practice",
    "t": 4748.56,
    "k": 118714,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t08:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0826",
@@ -10082,8 +12456,11 @@
    "phase": "practice",
    "t": 4749.8,
    "k": 118745,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t10:none",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0827",
@@ -10092,8 +12469,13 @@
    "phase": "practice",
    "t": 4752.28,
    "k": 118807,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1834.8,
+   "v": 711.2,
+   "how": "proposal",
+   "labels": [
+    "t11:p1/low"
+   ]
   },
   {
    "id": "te0828",
@@ -10102,8 +12484,11 @@
    "phase": "practice",
    "t": 4753.8,
    "k": 118845,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t03:ambiguous/low",
+    "t05:none/low"
+   ]
   },
   {
    "id": "te0829",
@@ -10112,8 +12497,13 @@
    "phase": "practice",
    "t": 4802.32,
    "k": 120058,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 869.8,
+   "v": 370.5,
+   "how": "proposal",
+   "labels": [
+    "t08:p2"
+   ]
   },
   {
    "id": "te0830",
@@ -10122,8 +12512,14 @@
    "phase": "practice",
    "t": 4805.16,
    "k": 120129,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 896.8,
+   "v": 535.3,
+   "how": "proposal",
+   "labels": [
+    "t06:p1",
+    "t07:p1"
+   ]
   },
   {
    "id": "te0831",
@@ -10132,8 +12528,13 @@
    "phase": "practice",
    "t": 4805.56,
    "k": 120139,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 848.7,
+   "v": 610.7,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0832",
@@ -10142,8 +12543,13 @@
    "phase": "practice",
    "t": 4805.68,
    "k": 120142,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 865.7,
+   "v": 575.5,
+   "how": "proposal",
+   "labels": [
+    "t02:p2"
+   ]
   },
   {
    "id": "te0833",
@@ -10152,8 +12558,10 @@
    "phase": "practice",
    "t": 4806.16,
    "k": 120154,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t08:ambiguous/low"
+   ]
   },
   {
    "id": "te0834",
@@ -10162,8 +12570,13 @@
    "phase": "practice",
    "t": 4806.32,
    "k": 120158,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1050.8,
+   "v": 204.3,
+   "how": "proposal",
+   "labels": [
+    "t03:p1/low"
+   ]
   },
   {
    "id": "te0835",
@@ -10172,8 +12585,10 @@
    "phase": "practice",
    "t": 4813.16,
    "k": 120329,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t11:ambiguous/low"
+   ]
   },
   {
    "id": "te0836",
@@ -10182,8 +12597,13 @@
    "phase": "practice",
    "t": 4816.2,
    "k": 120405,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 841.7,
+   "v": 436.8,
+   "how": "proposal",
+   "labels": [
+    "t04:p1"
+   ]
   },
   {
    "id": "te0837",
@@ -10192,8 +12612,14 @@
    "phase": "practice",
    "t": 4816.24,
    "k": 120406,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 847.5,
+   "v": 403.7,
+   "how": "proposal",
+   "labels": [
+    "t04:p1",
+    "t05:p1"
+   ]
   },
   {
    "id": "te0838",
@@ -10202,8 +12628,15 @@
    "phase": "practice",
    "t": 4817.52,
    "k": 120438,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 863.0,
+   "v": 178.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t04:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0839",
@@ -10212,8 +12645,13 @@
    "phase": "practice",
    "t": 4817.84,
    "k": 120446,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 842.8,
+   "v": 78.6,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0840",
@@ -10222,8 +12660,13 @@
    "phase": "practice",
    "t": 4818.92,
    "k": 120473,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 741.5,
+   "v": 541.7,
+   "how": "proposal",
+   "labels": [
+    "t11:p2"
+   ]
   },
   {
    "id": "te0841",
@@ -10232,8 +12675,11 @@
    "phase": "practice",
    "t": 4821.04,
    "k": 120526,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t04:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0842",
@@ -10242,8 +12688,11 @@
    "phase": "practice",
    "t": 4837.92,
    "k": 120948,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t11:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0843",
@@ -10252,8 +12701,15 @@
    "phase": "practice",
    "t": 4838.48,
    "k": 120962,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 779.0,
+   "v": 222.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t07:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0844",
@@ -10262,8 +12718,13 @@
    "phase": "practice",
    "t": 4847.36,
    "k": 121184,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 713.4,
+   "v": 661.5,
+   "how": "proposal",
+   "labels": [
+    "t10:p2"
+   ]
   },
   {
    "id": "te0845",
@@ -10272,8 +12733,13 @@
    "phase": "practice",
    "t": 4847.6,
    "k": 121190,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 865.3,
+   "v": 394.5,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0846",
@@ -10282,8 +12748,15 @@
    "phase": "practice",
    "t": 4848.8,
    "k": 121220,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1059.0,
+   "v": 255.0,
+   "how": "adjudicated_click",
+   "labels": [
+    "t09:p4",
+    "adjA:elsewhere(706,169)",
+    "adjB:elsewhere(706,171)"
+   ]
   },
   {
    "id": "te0847",
@@ -10292,8 +12765,11 @@
    "phase": "practice",
    "t": 4850.04,
    "k": 121251,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t06:p2",
+    "t09:p3"
+   ]
   },
   {
    "id": "te0848",
@@ -10302,8 +12778,14 @@
    "phase": "practice",
    "t": 4850.32,
    "k": 121258,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1254.9,
+   "v": 712.7,
+   "how": "proposal",
+   "labels": [
+    "t09:p2",
+    "t10:p2"
+   ]
   },
   {
    "id": "te0849",
@@ -10312,8 +12794,15 @@
    "phase": "practice",
    "t": 4851.64,
    "k": 121291,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 950.0,
+   "v": 219.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t11:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0850",
@@ -10322,8 +12811,13 @@
    "phase": "practice",
    "t": 4851.72,
    "k": 121293,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 954.9,
+   "v": 224.9,
+   "how": "proposal",
+   "labels": [
+    "t07:p3/low"
+   ]
   },
   {
    "id": "te0851",
@@ -10332,8 +12826,13 @@
    "phase": "practice",
    "t": 4851.76,
    "k": 121294,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 962.2,
+   "v": 224.2,
+   "how": "proposal",
+   "labels": [
+    "t05:p1/low"
+   ]
   },
   {
    "id": "te0852",
@@ -10342,8 +12841,10 @@
    "phase": "practice",
    "t": 4852.92,
    "k": 121323,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t02:ambiguous/low"
+   ]
   },
   {
    "id": "te0853",
@@ -10352,8 +12853,15 @@
    "phase": "practice",
    "t": 4852.96,
    "k": 121324,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1567.5,
+   "v": 727.5,
+   "how": "adjudicated_click",
+   "labels": [
+    "t11:p2",
+    "adjA:elsewhere(1045,485)",
+    "adjB:elsewhere(1045,485)"
+   ]
   },
   {
    "id": "te0854",
@@ -10362,8 +12870,10 @@
    "phase": "practice",
    "t": 4881.44,
    "k": 122036,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t08:ambiguous/low"
+   ]
   },
   {
    "id": "te0855",
@@ -10372,8 +12882,10 @@
    "phase": "practice",
    "t": 4884.28,
    "k": 122107,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low"
+   ]
   },
   {
    "id": "te0856",
@@ -10382,8 +12894,12 @@
    "phase": "practice",
    "t": 4885.36,
    "k": 122134,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t01:none/low",
+    "t09:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0857",
@@ -10392,8 +12908,13 @@
    "phase": "practice",
    "t": 4940.64,
    "k": 123516,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1275.2,
+   "v": 370.8,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0858",
@@ -10402,8 +12923,15 @@
    "phase": "practice",
    "t": 4941.12,
    "k": 123528,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1133.0,
+   "v": 295.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t07:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0859",
@@ -10412,8 +12940,10 @@
    "phase": "practice",
    "t": 4941.68,
    "k": 123542,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t05:ambiguous/low"
+   ]
   },
   {
    "id": "te0860",
@@ -10422,8 +12952,13 @@
    "phase": "practice",
    "t": 4942.84,
    "k": 123571,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1159.7,
+   "v": 444.2,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0861",
@@ -10432,8 +12967,13 @@
    "phase": "practice",
    "t": 4982.92,
    "k": 124573,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1316.7,
+   "v": 659.4,
+   "how": "proposal",
+   "labels": [
+    "t02:p1"
+   ]
   },
   {
    "id": "te0862",
@@ -10442,8 +12982,13 @@
    "phase": "practice",
    "t": 4985.28,
    "k": 124632,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 850.5,
+   "v": 356.5,
+   "how": "proposal",
+   "labels": [
+    "t04:p2"
+   ]
   },
   {
    "id": "te0863",
@@ -10452,8 +12997,15 @@
    "phase": "practice",
    "t": 4988.28,
    "k": 124707,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 953.0,
+   "v": 302.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t09:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0864",
@@ -10462,8 +13014,13 @@
    "phase": "practice",
    "t": 4988.96,
    "k": 124724,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 968.8,
+   "v": 386.8,
+   "how": "proposal",
+   "labels": [
+    "t08:p8"
+   ]
   },
   {
    "id": "te0865",
@@ -10472,8 +13029,11 @@
    "phase": "practice",
    "t": 4990.52,
    "k": 124763,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t01:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0866",
@@ -10482,8 +13042,11 @@
    "phase": "practice",
    "t": 5004.4,
    "k": 125110,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t10:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0867",
@@ -10492,8 +13055,10 @@
    "phase": "practice",
    "t": 5005.96,
    "k": 125149,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t03:ambiguous/low"
+   ]
   },
   {
    "id": "te0868",
@@ -10502,8 +13067,15 @@
    "phase": "practice",
    "t": 5006.52,
    "k": 125163,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 716.0,
+   "v": 178.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t11:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0869",
@@ -10512,8 +13084,14 @@
    "phase": "practice",
    "t": 5007.32,
    "k": 125183,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 259.0,
+   "v": 733.5,
+   "how": "proposal",
+   "labels": [
+    "t04:p1/low",
+    "t05:p1/low"
+   ]
   },
   {
    "id": "te0870",
@@ -10522,8 +13100,14 @@
    "phase": "practice",
    "t": 5017.8,
    "k": 125445,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t01:none/low",
+    "t08:none/low",
+    "adjA:unclear",
+    "adjB:unclear"
+   ]
   },
   {
    "id": "te0871",
@@ -10532,8 +13116,11 @@
    "phase": "practice",
    "t": 5017.92,
    "k": 125448,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t05:none",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0872",
@@ -10542,8 +13129,13 @@
    "phase": "practice",
    "t": 5019.6,
    "k": 125490,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 766.7,
+   "v": 680.7,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0873",
@@ -10552,8 +13144,15 @@
    "phase": "practice",
    "t": 5020.24,
    "k": 125506,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 391.0,
+   "v": 996.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t03:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0874",
@@ -10562,8 +13161,13 @@
    "phase": "practice",
    "t": 5020.52,
    "k": 125513,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 452.2,
+   "v": 627.3,
+   "how": "proposal",
+   "labels": [
+    "t05:p3"
+   ]
   },
   {
    "id": "te0875",
@@ -10572,8 +13176,10 @@
    "phase": "practice",
    "t": 5049.04,
    "k": 126226,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t09:ambiguous/low"
+   ]
   },
   {
    "id": "te0876",
@@ -10582,8 +13188,13 @@
    "phase": "practice",
    "t": 5049.36,
    "k": 126234,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 782.1,
+   "v": 290.7,
+   "how": "proposal",
+   "labels": [
+    "t04:p9/low"
+   ]
   },
   {
    "id": "te0877",
@@ -10592,8 +13203,13 @@
    "phase": "practice",
    "t": 5140.8,
    "k": 128520,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1007.8,
+   "v": 259.4,
+   "how": "proposal",
+   "labels": [
+    "t07:p3"
+   ]
   },
   {
    "id": "te0878",
@@ -10602,8 +13218,13 @@
    "phase": "practice",
    "t": 5140.96,
    "k": 128524,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1056.8,
+   "v": 300.9,
+   "how": "proposal",
+   "labels": [
+    "t05:p2"
+   ]
   },
   {
    "id": "te0879",
@@ -10612,8 +13233,13 @@
    "phase": "practice",
    "t": 5142.08,
    "k": 128552,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1225.8,
+   "v": 380.4,
+   "how": "proposal",
+   "labels": [
+    "t04:p1"
+   ]
   },
   {
    "id": "te0880",
@@ -10622,8 +13248,13 @@
    "phase": "practice",
    "t": 5142.72,
    "k": 128568,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 991.2,
+   "v": 255.3,
+   "how": "proposal",
+   "labels": [
+    "t07:p1"
+   ]
   },
   {
    "id": "te0881",
@@ -10632,8 +13263,13 @@
    "phase": "practice",
    "t": 5144.0,
    "k": 128600,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 842.7,
+   "v": 262.8,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0882",
@@ -10642,8 +13278,11 @@
    "phase": "practice",
    "t": 5144.64,
    "k": 128616,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t05:none/low",
+    "zoom:none"
+   ]
   },
   {
    "id": "te0883",
@@ -10652,8 +13291,13 @@
    "phase": "practice",
    "t": 5227.72,
    "k": 130693,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1465.8,
+   "v": 627.6,
+   "how": "proposal",
+   "labels": [
+    "t04:p3"
+   ]
   },
   {
    "id": "te0884",
@@ -10662,8 +13306,13 @@
    "phase": "practice",
    "t": 5228.12,
    "k": 130703,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1128.9,
+   "v": 354.8,
+   "how": "proposal",
+   "labels": [
+    "t08:p3"
+   ]
   },
   {
    "id": "te0885",
@@ -10672,8 +13321,10 @@
    "phase": "practice",
    "t": 5228.44,
    "k": 130711,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t04:ambiguous/low"
+   ]
   },
   {
    "id": "te0886",
@@ -10682,8 +13333,14 @@
    "phase": "practice",
    "t": 5229.92,
    "k": 130748,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 856.8,
+   "v": 282.9,
+   "how": "proposal",
+   "labels": [
+    "t01:p3",
+    "t03:p3"
+   ]
   },
   {
    "id": "te0887",
@@ -10692,8 +13349,15 @@
    "phase": "practice",
    "t": 5273.16,
    "k": 131829,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 913.0,
+   "v": 239.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t10:none",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0888",
@@ -10702,8 +13366,10 @@
    "phase": "practice",
    "t": 5274.2,
    "k": 131855,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t10:ambiguous/low"
+   ]
   },
   {
    "id": "te0889",
@@ -10712,8 +13378,13 @@
    "phase": "practice",
    "t": 5274.4,
    "k": 131860,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 49.8,
+   "v": 860.4,
+   "how": "proposal",
+   "labels": [
+    "t11:p1/low"
+   ]
   },
   {
    "id": "te0890",
@@ -10722,8 +13393,13 @@
    "phase": "practice",
    "t": 5315.88,
    "k": 132897,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 867.8,
+   "v": 358.8,
+   "how": "proposal",
+   "labels": [
+    "t02:p1"
+   ]
   },
   {
    "id": "te0891",
@@ -10732,8 +13408,13 @@
    "phase": "practice",
    "t": 5317.72,
    "k": 132943,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 704.8,
+   "v": 544.3,
+   "how": "proposal",
+   "labels": [
+    "t09:p1"
+   ]
   },
   {
    "id": "te0892",
@@ -10742,8 +13423,11 @@
    "phase": "practice",
    "t": 5318.16,
    "k": 132954,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "labels": [
+    "t01:ambiguous/low",
+    "t04:ambiguous/low"
+   ]
   },
   {
    "id": "te0893",
@@ -10752,8 +13436,13 @@
    "phase": "practice",
    "t": 5318.6,
    "k": 132965,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1039.7,
+   "v": 419.7,
+   "how": "proposal",
+   "labels": [
+    "t11:p1"
+   ]
   },
   {
    "id": "te0894",
@@ -10762,8 +13451,13 @@
    "phase": "practice",
    "t": 5321.16,
    "k": 133029,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ambiguous",
+   "adj_reason": "adjudicators disagree",
+   "labels": [
+    "t05:none",
+    "adjA:none",
+    "adjB:unclear"
+   ]
   },
   {
    "id": "te0895",
@@ -10772,8 +13466,16 @@
    "phase": "practice",
    "t": 5321.4,
    "k": 133035,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 716.0,
+   "v": 247.0,
+   "how": "adjudicated_marker",
+   "labels": [
+    "t04:none/low",
+    "t11:none/low",
+    "adjA:yes",
+    "adjB:yes"
+   ]
   },
   {
    "id": "te0896",
@@ -10782,8 +13484,13 @@
    "phase": "practice",
    "t": 5325.24,
    "k": 133131,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 778.5,
+   "v": 337.2,
+   "how": "proposal",
+   "labels": [
+    "t06:p1"
+   ]
   },
   {
    "id": "te0897",
@@ -10792,8 +13499,13 @@
    "phase": "practice",
    "t": 5327.36,
    "k": 133184,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1087.1,
+   "v": 611.0,
+   "how": "proposal",
+   "labels": [
+    "t02:p1"
+   ]
   },
   {
    "id": "te0898",
@@ -10802,8 +13514,13 @@
    "phase": "practice",
    "t": 5327.52,
    "k": 133188,
-   "status": "unlabelled",
-   "labels": []
+   "status": "ball",
+   "u": 1130.4,
+   "v": 578.8,
+   "how": "proposal",
+   "labels": [
+    "t01:p1"
+   ]
   },
   {
    "id": "te0899",
@@ -10812,22 +13529,214 @@
    "phase": "practice",
    "t": 5329.68,
    "k": 133242,
-   "status": "unlabelled",
-   "labels": []
+   "status": "none",
+   "labels": [
+    "t06:none/low",
+    "zoom:none"
+   ]
   }
  ],
  "agreement": {
-  "double_labelled": 36,
-  "agreed": 32,
-  "disagreed": 4,
+  "double_labelled": 91,
+  "agreed": 79,
+  "disagreed": 12,
   "disagreed_ids": {
    "tu0136": "ambiguous",
    "tu0152": "ambiguous",
    "tu0188": "presence",
-   "tu0349": "ambiguous"
+   "tu0349": "ambiguous",
+   "te0449": "ambiguous",
+   "te0488": "position",
+   "te0632": "ambiguous",
+   "te0744": "ambiguous",
+   "te0803": "ambiguous",
+   "te0810": "ambiguous",
+   "te0828": "ambiguous",
+   "te0847": "position"
   },
   "pending_refinement": [],
-  "tolerance_proxy_px": 6
+  "tolerance_proxy_px": 6,
+  "adjudicators": {
+   "both_present": 135,
+   "agreed": 114,
+   "agreed_by_answer": {
+    "yes": 99,
+    "elsewhere": 8,
+    "none": 7
+   },
+   "disagreed": 21,
+   "disagreed_by_type": {
+    "unclear/yes": 6,
+    "unclear/unclear": 6,
+    "elsewhere/unclear": 1,
+    "none/unclear": 3,
+    "elsewhere/none": 1,
+    "none/yes": 3,
+    "elsewhere/yes": 1
+   },
+   "one_only": [],
+   "human_queue": [
+    "te0351",
+    "te0364",
+    "te0390",
+    "te0456",
+    "te0464",
+    "te0514",
+    "te0515",
+    "te0521",
+    "te0630",
+    "te0644",
+    "te0648",
+    "te0652",
+    "te0689",
+    "te0741",
+    "te0752",
+    "te0753",
+    "te0764",
+    "te0808",
+    "te0814",
+    "te0870",
+    "te0894"
+   ],
+   "click_tolerance_proxy_px": 12
+  }
+ },
+ "adjudication": {
+  "changed_from_agents": {
+   "te0351": "unlabelled->ambiguous",
+   "te0352": "unlabelled->ball",
+   "te0353": "none->ball",
+   "te0364": "none->ambiguous",
+   "te0371": "none->ball",
+   "te0377": "none->ball",
+   "te0383": "none->ball",
+   "te0387": "none->ball",
+   "te0389": "none->ball",
+   "te0390": "none->ambiguous",
+   "te0391": "ball moved",
+   "te0392": "unlabelled->ball",
+   "te0394": "none->ball",
+   "te0397": "none->ball",
+   "te0407": "none->ball",
+   "te0408": "none->ball",
+   "te0409": "none->ball",
+   "te0410": "none->ball",
+   "te0411": "none->ball",
+   "te0412": "none->ball",
+   "te0419": "none->ball",
+   "te0425": "none->ball",
+   "te0426": "none->ball",
+   "te0429": "ball->none",
+   "te0435": "none->ball",
+   "te0440": "none->ball",
+   "te0443": "none->ball",
+   "te0454": "none->ball",
+   "te0455": "none->ball",
+   "te0456": "none->ambiguous",
+   "te0460": "none->ball",
+   "te0461": "none->ball",
+   "te0464": "none->ambiguous",
+   "te0467": "none->ball",
+   "te0474": "none->ball",
+   "te0476": "unlabelled->ball",
+   "te0483": "none->ball",
+   "te0492": "none->ball",
+   "te0493": "none->ball",
+   "te0494": "none->ball",
+   "te0501": "none->ball",
+   "te0508": "ball moved",
+   "te0514": "none->ambiguous",
+   "te0515": "none->ambiguous",
+   "te0520": "none->ball",
+   "te0521": "none->ambiguous",
+   "te0538": "none->ball",
+   "te0540": "none->ball",
+   "te0544": "none->ball",
+   "te0547": "none->ball",
+   "te0552": "none->ball",
+   "te0553": "none->ball",
+   "te0558": "none->ball",
+   "te0559": "none->ball",
+   "te0561": "none->ball",
+   "te0574": "none->ball",
+   "te0578": "none->ball",
+   "te0595": "none->ball",
+   "te0596": "none->ball",
+   "te0606": "none->ball",
+   "te0611": "none->ball",
+   "te0612": "none->ball",
+   "te0614": "none->ball",
+   "te0617": "none->ball",
+   "te0619": "none->ball",
+   "te0623": "none->ball",
+   "te0630": "none->ambiguous",
+   "te0640": "none->ball",
+   "te0643": "none->ball",
+   "te0644": "unlabelled->ambiguous",
+   "te0646": "none->ball",
+   "te0648": "none->ambiguous",
+   "te0652": "none->ambiguous",
+   "te0660": "none->ball",
+   "te0675": "none->ball",
+   "te0680": "none->ball",
+   "te0689": "none->ambiguous",
+   "te0700": "none->ball",
+   "te0712": "none->ball",
+   "te0715": "none->ball",
+   "te0717": "none->ball",
+   "te0719": "none->ball",
+   "te0720": "none->ball",
+   "te0724": "ball->none",
+   "te0727": "unlabelled->ball",
+   "te0731": "none->ball",
+   "te0740": "none->ball",
+   "te0741": "ball->ambiguous",
+   "te0742": "none->ball",
+   "te0743": "none->ball",
+   "te0748": "none->ball",
+   "te0752": "none->ambiguous",
+   "te0753": "unlabelled->ambiguous",
+   "te0756": "none->ball",
+   "te0757": "ball moved",
+   "te0758": "unlabelled->ball",
+   "te0763": "none->ball",
+   "te0764": "none->ambiguous",
+   "te0766": "none->ball",
+   "te0768": "none->ball",
+   "te0773": "none->ball",
+   "te0774": "none->ball",
+   "te0788": "none->ball",
+   "te0789": "none->ball",
+   "te0796": "none->ball",
+   "te0802": "unlabelled->ball",
+   "te0807": "none->ball",
+   "te0808": "none->ambiguous",
+   "te0812": "none->ball",
+   "te0814": "none->ambiguous",
+   "te0822": "none->ball",
+   "te0824": "none->ball",
+   "te0838": "none->ball",
+   "te0843": "none->ball",
+   "te0849": "none->ball",
+   "te0858": "none->ball",
+   "te0863": "none->ball",
+   "te0868": "none->ball",
+   "te0870": "none->ambiguous",
+   "te0873": "none->ball",
+   "te0887": "none->ball",
+   "te0894": "none->ambiguous",
+   "te0895": "none->ball"
+  },
+  "files": [
+   "adj_3B.json",
+   "adj_1A.json",
+   "adj_3A.json",
+   "adj_2A.json",
+   "adj_1B.json",
+   "adj_2B.json",
+   "adj_4B.json",
+   "adj_4A.json"
+  ]
  },
  "human": {
   "answered": 48,

@@ -142,10 +142,15 @@ ball and another none, when positions are more than 6 proxy px apart, or when on
 ambiguous. Agreeing positions are averaged. u, v are source px (proxy × 1.5). Statuses are
 `ball`, `none`, `ambiguous` and `unlabelled`.
 
-**Human audit (overrides every agent).** The user is the ground truth. `answers/human_audit.json`
-is a JSON object (`labeller: "human"`, `method`, `frames`, `extra`); answer files that are not a
-list of entries with an `answer` (this file, `audit_none_marker.json` and other notes) are not read
-as agent answers. The user watched ±1 s proxy clips with the tracker marker of `tracks.json` at
+**Human audit (overrides every agent and adjudicator).** The user is the ground truth. Every
+`answers/human_*.json` (`human_audit.json`, a later `human_test.json`, ...; any other file with
+`labeller: "human"` too) is a JSON object (`labeller: "human"`, `method`, `frames`, `extra`,
+optional `tracks_rev`); files are read oldest first and a later file wins per id. Answer files that
+are not a list of entries with an `answer` (these files, `audit_none_marker.json` and other notes)
+are not read as agent answers. A human file's `yes` answers are placed at the ring of `tracks.json`
+at its `tracks_rev` (default `7c984ff`, what `human_audit.json` was judged on): a file judged on
+the frozen strips or clips must set `"tracks_rev": "4d242ac"`; merge warns when a file other than
+`human_audit.json` has none. The user watched ±1 s proxy clips with the tracker marker of `tracks.json` at
 commit `7c984ff` drawn as a ring and judged the ring at frame k. Merge recomputes that marker at
 t = k/25 with `scripts/ball-marker.mjs` (current `match.json`, which differs from 7c984ff only in
 its provenance timestamp; `tracks.json` from `git show 7c984ff:...`, cached in
@@ -175,6 +180,38 @@ are those of 7c984ff, which the human saw. A marker in the wrong place puts the 
 the crops, so only the thumbnail shows it. These strips show the tracker, so they are not blind:
 use them to adjudicate or audit only, never to make blind labels.
 
+**Tracker-assisted adjudication (any split; used on test).** Frames where the blind label and the
+frozen tracker disagree (`balllab/contested_test.json`) get ±0.8 s strips drawn with the marker of
+the frozen `tracks.json` at `4d242ac` (`ball_labels.py strips --tracks
+work/<m>/balllab/ref/tracks_4d242ac.json`). Two independent adjudicators, A and B, answer each
+strip in `answers/adj_<group><A|B>.json` (for example `adj_1A.json`, `adj_1B.json`), a JSON list
+of `{id, answer: yes|elsewhere|none|unclear, xy: [x, y] proxy px or null, note}`. Merge reads the
+files oldest first (a later file wins per adjudicator and id), recomputes the frozen marker at
+t = k/25 with `scripts/ball-marker.mjs` (`tracks.json` from `git show 4d242ac:...`, cached as
+`balllab/ref/tracks_4d242ac.json`) and, for each sample both adjudicators answered:
+
+- both `yes` → `ball` at the frozen marker (`how: "adjudicated_marker"`; `ambiguous`, reason
+  `no marker`, if no marker is drawn at k);
+- both `none` → `none`;
+- both `elsewhere` → `ball` at the mean of the two `xy` when both gave one and they are within
+  12 proxy px of each other (`how: "adjudicated_click"`), otherwise `ambiguous` (reason
+  `elsewhere position`);
+- any `unclear`, or two different answers → `ambiguous` (reason `adjudicators disagree`), and the
+  sample goes to `work/<m>/balllab/human_queue.json` (`id`, and `answer`, `xy`, `note` of A and B)
+  for the user.
+
+A sample with only one adjudicator's answer is not adjudicated (`one_only`). The adjudication
+overrides the first-pass and zoom result (labels `adjA:...`, `adjB:...`; the reason goes to
+`adj_reason`), and a human file overrides the adjudication. `agreement.adjudicators` in
+`ball_random.json` (and the merge output) gives the number with both answers, agreed (by answer),
+disagreed (by type: the answer pair such as `none/yes` or `unclear/unclear`, or `elsewhere
+position`), `one_only` and the human queue ids; `adjudication.changed_from_agents` lists what it
+changed. Unknown ids and answers outside the four are listed under `invalid_answers`. `adjcal_*`
+files (adjudicator calibration runs against the human audit) are never merged. These labels are
+not blind: the adjudicators saw the tracker. `ball-bench.mjs --random` prints the ball samples and
+the ≤24 px rate per `how` (proposal, refined, zoom, human_*, adjudicated_*) and the rate without
+the `adjudicated_*` samples, so results can be reported with and without them.
+
 **Metric** (`--random`, per split). On `ball` samples, the marker is within 24 source px
 (primary) or 12 px; a missing marker is a miss. A marker more than 24 px away (wrong place) is
 counted separately from a missing marker. On `none` samples, the false marker rate is the share
@@ -188,6 +225,7 @@ reported separately, along with the ambiguous and unlabelled counts, which are n
 .venv/bin/python pipeline/ball_labels.py merge
 .venv/bin/python pipeline/ball_labels.py zoom                # second pass over "none", then merge again
 .venv/bin/python pipeline/ball_labels.py strips --out work/court7_2026-12-16/balllab/strips_audit  # human-audit ids
+.venv/bin/python pipeline/ball_labels.py merge               # + adj_*.json -> balllab/human_queue.json
 node scripts/ball-bench.mjs data/court7_2026-12-16 --random [--errors]
 node scripts/ball-bench.mjs data/court7_2026-12-16 --random --split test   # final check only
 ```
@@ -195,4 +233,46 @@ node scripts/ball-bench.mjs data/court7_2026-12-16 --random --split test   # fin
 | Split | Ball | ≤24 px | ≤12 px | None | False marker |
 |---|---:|---:|---:|---:|---:|
 | Tune | 255 | 248 (97.3%) | 246 (96.5%) | 41 | 1 (2.4%) |
-| Test | (pending) | | | | |
+| Test | 406 | 397 (97.8%) | 397 (97.8%) | 60 | 6 (10.0%) |
+
+Tune is human-audited and was used to tune `4d242ac` (it was 245/255, 96.1%, and 2/41 false markers
+at `7c984ff`). Test was scored once, on the frozen `4d242ac`, after all tuning.
+
+### Final result on test (frozen 4d242ac)
+
+- Visible ball, marker within 24 px: 397/406 = **97.8%** [95.8, 98.8] (within 12 px: the same 397).
+  Match 279/284 = 98.2%, practice 118/122 = 96.7%.
+- False marker on no-ball frames: 6/60 = 10% [4.7, 20.1].
+- Ambiguous: 84/550 (15%), mostly racket contact and lob tops. These are not scored, so the result
+  does not cover them.
+
+**How the test labels were made.** Blind first pass and zoom pass as above. The 135 frames where
+the blind label and the frozen tracker disagreed were judged by two independent AI adjudicators on
+±0.8 s strips that show the frozen marker. The 21 frames where the adjudicators disagreed are
+excluded as ambiguous and queued in `work/<m>/balllab/human_queue.json`; the user has not judged
+them.
+
+**Caveats.**
+
+- Optimistic: 99 adjudicated `yes` labels sit on the marker by construction (tracker-assisted).
+- Pessimistic on coverage: blind-only labels give 298/299, because blind labellers skip the hard
+  far balls.
+- If all 21 disputed frames were tracker hits, the result would be 418/427 = 97.9%.
+- The older sets were biased: `ball_validation.json` labelled only the detector's top proposal
+  (244/758 frames). Its small "marker 13 px above the label" errors were label off-centring:
+  `ball_diag.py --bias` found no systematic offset.
+
+**Test errors (9 misses, 6 false markers).**
+
+| Class | Frames | Count |
+|---|---|---:|
+| Jump to an off-court object (hall, neighbouring court, light) | misses te0363, te0662, te0746 (786–1552 px off); false markers te0633, te0806, te0429 (ceiling light) | 6 |
+| Fast near-camera streak off-centre or missing | te0399 (74 px), te0853 (48 px), te0758 (missing) | 3 |
+| Missing at the hand or contact | te0846 (contact), te0373 (pre-serve ball in the server's hand: arguably correct, a held ball is not marked), te0642 (possible dead ball near the camera) | 3 |
+| Spare or rolling ball marked | te0465, te0725 | 2 |
+| Ball below the bottom edge, marker pinned there | te0772 | 1 |
+
+99% on test needs at most 4 misses of 406. That means removing at least 5 of the 9, across at
+least two classes that each need separate work. The whole tune round bought 3 errors of 255, and
+per-frame off-court rules were net-negative. See
+`meta/sessions/2026-12-17-ball-overlay-blind-benchmark.md`.

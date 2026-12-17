@@ -1,6 +1,6 @@
 """ball_labels.merge_labels on synthetic fixtures: single labels, double-label agreement and
 disagreement, unlisted -> refined / unlabelled, the zoom pass over "none", the newest-file rule
-and invalid proposals; proposals and the refine / zoom sheets on synthetic frames.
+invalid proposals, the tracker-assisted adjudication and multiple human files; proposals and the refine / zoom sheets on synthetic frames.
 
 Run: .venv/bin/python tests/pipeline/test_ball_labels.py
 """
@@ -27,8 +27,9 @@ def ans(i, answer, proposal=None, approx=None, conf="high"):
     return {"id": i, "answer": answer, "proposal": proposal, "approx": approx, "confidence": conf, "note": ""}
 
 
-def run(answers, refines=(), human=(), markers=None):
-    out = B.merge_labels(INFO, PROPS, answers, list(refines), human=list(human), markers=markers)
+def run(answers, refines=(), human=(), markers=None, adj=(), adj_markers=None):
+    out = B.merge_labels(INFO, PROPS, answers, list(refines), human=list(human), markers=markers,
+                         adj=list(adj), adj_markers=adj_markers)
     return out, {s["id"]: s for s in out["samples"]}
 
 
@@ -158,7 +159,7 @@ class Merge(unittest.TestCase):
             {"id": "te0005", "answer": "yes", "xy": None}],          # no marker -> unlabelled
             "extra": [{"id": "tu0004", "answer": "ball", "note": ""},
                       {"id": "tu0000", "answer": "ball", "note": ""}]})]
-        markers = {"tu0000": (640., 120.), "tu0004": (200., 300.), "te0005": None}
+        markers = {B.AUDIT_REV: {"tu0000": (640., 120.), "tu0004": (200., 300.), "te0005": None}}
         out, s = run(answers, refines, human, markers)
         self.assertEqual((s["tu0000"]["status"], s["tu0000"]["how"]), ("ball", "human_marker"))
         self.assertEqual((s["tu0000"]["u"], s["tu0000"]["v"]), (960., 180.))
@@ -180,6 +181,80 @@ class Merge(unittest.TestCase):
                                                     "tu0002": "none->ambiguous", "tu0003": "ball->none",
                                                     "tu0004": "none->ball"})
         self.assertIn("6 samples override the agents; changed 5", B.summary(out))
+
+    def test_adjudication(self):
+        # first pass: every sample proposal 1 (proxy 100, 200) except tu0004 none
+        answers = [("a1.json", [ans(i, "proposal", 1) for i in IDS[:4]] + [ans("tu0004", "none"),
+                                                                           ans("te0005", "none")])]
+
+        def adj(i, a, xy=None, note=""):
+            return {"id": i, "answer": a, "xy": xy, "note": note}
+        A = [adj("tu0000", "yes"), adj("tu0001", "none"), adj("tu0002", "elsewhere", [400, 50]),
+             adj("tu0003", "elsewhere", [400, 50]), adj("tu0004", "yes", note="faint"),
+             adj("te0005", "unclear"), adj("te0006", "yes"), adj("zz9999", "yes"), adj("tu0000", "maybe")]
+        Bs = [adj("tu0000", "yes"), adj("tu0001", "none"), adj("tu0002", "elsewhere", [410, 56]),
+              adj("tu0003", "elsewhere", [420, 50]), adj("tu0004", "none", note="no ball"),
+              adj("te0005", "unclear")]
+        mk = {"tu0000": (102., 201.), "tu0004": (300., 300.), "te0006": (1., 1.)}
+        human = [("human_test.json", {"labeller": "human", "tracks_rev": B.ADJ_REV, "frames": [
+            {"id": "tu0001", "answer": "yes", "xy": None}]})]
+        out, s = run(answers, adj=[("adj_1A.json", "A", A), ("adj_1B.json", "B", Bs)], adj_markers=mk,
+                     human=human, markers={B.ADJ_REV: {"tu0001": (90., 190.)}})
+        self.assertEqual((s["tu0000"]["status"], s["tu0000"]["how"]), ("ball", "adjudicated_marker"))
+        self.assertEqual((s["tu0000"]["u"], s["tu0000"]["v"]), (153., 301.5))
+        self.assertEqual(s["tu0000"]["labels"], ["a1:p1", "adjA:yes", "adjB:yes"])
+        # adjudicated none, then the human file (rings of ADJ_REV) overrides everything
+        self.assertEqual((s["tu0001"]["status"], s["tu0001"]["how"]), ("ball", "human_marker"))
+        self.assertEqual((s["tu0001"]["u"], s["tu0001"]["v"]), (135., 285.))
+        self.assertEqual((s["tu0002"]["status"], s["tu0002"]["how"]), ("ball", "adjudicated_click"))
+        self.assertEqual((s["tu0002"]["u"], s["tu0002"]["v"]), (607.5, 79.5))
+        self.assertEqual((s["tu0003"]["status"], s["tu0003"]["adj_reason"]), ("ambiguous", "elsewhere position"))
+        self.assertNotIn("u", s["tu0003"])
+        self.assertEqual((s["tu0004"]["status"], s["tu0004"]["adj_reason"]), ("ambiguous", "adjudicators disagree"))
+        self.assertEqual((s["te0005"]["status"], s["te0005"]["adj_reason"]), ("ambiguous", "adjudicators disagree"))
+        self.assertEqual(s["te0006"]["status"], "unlabelled")        # one adjudicator only: untouched
+        j = out["agreement"]["adjudicators"]
+        self.assertEqual((j["both_present"], j["agreed"], j["disagreed"]), (6, 3, 3))
+        self.assertEqual(j["agreed_by_answer"], {"yes": 1, "none": 1, "elsewhere": 1})
+        self.assertEqual(j["disagreed_by_type"], {"elsewhere position": 1, "none/yes": 1, "unclear/unclear": 1})
+        self.assertEqual(j["one_only"], ["te0006"])
+        self.assertEqual(j["human_queue"], ["te0005", "tu0004"])
+        q = {e["id"]: e for e in out["adjudication"]["queue"]}
+        self.assertEqual(q["tu0004"]["A"], {"answer": "yes", "xy": None, "note": "faint"})
+        self.assertEqual(q["tu0004"]["B"]["note"], "no ball")
+        self.assertEqual(out["adjudication"]["changed_from_agents"],
+                         {"tu0001": "ball->none", "tu0002": "ball moved", "tu0003": "ball->ambiguous",
+                          "tu0004": "none->ambiguous", "te0005": "none->ambiguous"})
+        self.assertEqual(out["human"]["changed_from_agents"], {"tu0001": "none->ball"})
+        self.assertEqual(sorted(out["invalid_answers"]), ["tu0000:adj_1A", "zz9999:adj_1A"])
+        text = B.summary(out)
+        self.assertIn("adjudicators: both present 6: agreed 3", text)
+        self.assertIn("human queue 2", text)
+
+    def test_adjudication_marker_missing(self):
+        out, s = run([], adj=[("adj_2A.json", "A", [{"id": "tu0000", "answer": "yes"}]),
+                              ("adj_2B.json", "B", [{"id": "tu0000", "answer": "yes"}])], adj_markers={})
+        self.assertEqual((s["tu0000"]["status"], s["tu0000"]["adj_reason"]), ("ambiguous", "no marker"))
+        self.assertEqual(out["agreement"]["adjudicators"]["human_queue"], [])
+
+    def test_adj_and_human_files(self):
+        import json
+        import os
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            a = Path(t) / "answers"
+            a.mkdir()
+            for n, name in enumerate(["b1.json", "adj_1A.json", "adj_1B.json", "adjcal_1.json", "adj_x.json"]):
+                (a / name).write_text(json.dumps([{"id": "tu0000", "answer": "yes"}]))
+                os.utime(a / name, (n, n))
+            (a / "human_audit.json").write_text(json.dumps({"labeller": "human", "frames": []}))
+            (a / "human_test.json").write_text(json.dumps({"frames": []}))
+            os.utime(a / "human_audit.json", (10, 10))
+            os.utime(a / "human_test.json", (11, 11))
+            self.assertEqual([p.name for p, _ in B.answer_files(Path(t))], ["b1.json"])
+            self.assertEqual([(p.name, w) for p, w, _ in B.adj_files(Path(t))],
+                             [("adj_1A.json", "A"), ("adj_1B.json", "B")])
+            self.assertEqual([p.name for p, _ in B.human_files(Path(t))], ["human_audit.json", "human_test.json"])
 
     def test_answer_files_skip_human_and_notes(self):
         import json

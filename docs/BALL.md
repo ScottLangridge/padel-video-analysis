@@ -74,6 +74,25 @@ candidate or verifier cache for a window, export retains its 3D projection and f
 confidence. The camera may also see balls on neighbouring courts. Simultaneous balls,
 occlusions against players and long intervals outside the frame remain ambiguous.
 
+### Measured accuracy and known failure classes
+
+On the blind random test set (docs/BALL_BENCH.md, frozen `4d242ac`, scored once), the marker is
+within 24 source px of a visible ball on 397/406 live-play frames (97.8%, 95% interval 95.8–98.8)
+and a marker is drawn on 6/60 frames without a ball (10%). 15% of the sampled frames were too
+ambiguous to score, mostly racket contact and lob tops. The 15 errors fall into these classes:
+
+- jump to an off-court object (hall, neighbouring court, ceiling light): 6;
+- fast near-camera streak off-centre or missing: 3;
+- missing at the hand or at contact: 3 (one is a held ball before a serve, which is not marked
+  on purpose);
+- spare or rolling ball marked: 2;
+- ball below the bottom edge with the marker pinned there: 1.
+
+Each class needs its own fix. Per-frame off-court rules are not one of them: the camera is inside
+the court at 3.9 m, so a ray mask cannot separate the neighbouring courts from our lobs, and such
+rules removed as many real lob markers as false ones. This is per-frame marker accuracy only. It
+does not measure the 3D flights behind the stats.
+
 ## Outputs
 
 `work/<match>/ball/` (caches and checkpoints):

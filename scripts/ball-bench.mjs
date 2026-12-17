@@ -43,6 +43,17 @@ function benchRandom() {
     console.log(`  ball misses: wrong place (>24px) ${c.wrong}, missing ${c.missing}`);
     console.log(`  false marker on none ${rateText(c.falseMarker, c.none)}`);
   }
+  // Ball samples per label source ("how"): proposal / refined / zoom are blind agent labels,
+  // human_* the user, adjudicated_* the tracker-assisted adjudicators (not blind).
+  console.log("ball samples by label source (how):");
+  const balls = rows.filter(s => s.status === "ball");
+  for (const [how, n] of countBy(balls, s => s.how ?? "?")) {
+    const c = summarize(balls.filter(s => (s.how ?? "?") === how));
+    console.log(`  ${how.padEnd(20)} n ${String(n).padStart(3)}  ≤24px ${rateText(c.within24, c.ball)}`);
+  }
+  const blind = rows.filter(s => !String(s.how ?? "").startsWith("adjudicated_"));
+  const cb = summarize(blind);
+  console.log(`  without adjudicated_*: ball ${cb.ball}  ≤24px ${rateText(cb.within24, cb.ball)}`);
   if (args.includes("--errors")) {
     for (const s of rows) {
       if (s.status === "ball" && !(s.d <= 12))
@@ -51,6 +62,12 @@ function benchRandom() {
       if (s.cls === "false") console.log(s.id, s.rally, s.t, "none ->", s.point.map(Math.round));
     }
   }
+}
+
+function countBy(rows, key) {
+  const m = new Map();
+  for (const r of rows) m.set(key(r), (m.get(key(r)) ?? 0) + 1);
+  return [...m].sort((a, b) => b[1] - a[1] || String(a[0]).localeCompare(String(b[0])));
 }
 
 function benchFixed() {

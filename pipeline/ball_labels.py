@@ -4,7 +4,7 @@
   ball_labels.py sheets --split tune    # decode the proxy once, write proposal sheets
   ball_labels.py refine [--ids ...]     # zoomed sheets for "unlisted" answers -> balllab/refine/
   ball_labels.py zoom [--ids ...] [--status none]  # far/near zoom + motion sheets -> balllab/zoom/
-  ball_labels.py merge                  # labeller answers -> data/<m>/labels/ball_random.json
+  ball_labels.py merge                  # labeller, adjudicator and human answers -> data/<m>/labels/ball_random.json
   ball_labels.py strips [--ids ...] [--tracks P] [--out D]  # tracker-assisted adjudication strips
 
 Frames are uniform over live play (serve_t, or start_t without a serve, to end_t) in rallies
@@ -12,11 +12,13 @@ that no earlier label set used. Proposals come from the proxy pictures only: pos
 contrast of max(G, R) against frames k-1 and k+1 (a streak gives its weighted centre) and
 yellow top-hat blobs for a slow ball, down-weighted inside the players stage's player boxes.
 The sheets never show the tracker's marker (no ball.json / tracks.json input). Only the human
-audit (answers/human_audit.json, judged on the marker of tracks.json at AUDIT_REV) and the
-adjudication strips use the tracker.
+files (answers/human_*.json, judged on the marker of tracks.json at AUDIT_REV or their
+"tracks_rev"), the adjudication strips and the adjudicator answers (answers/adj_<group><A|B>.json,
+judged on the marker of tracks.json at ADJ_REV) use the tracker.
 """
 import argparse
 import json
+import re
 import subprocess
 import sys
 from pathlib import Path
@@ -362,9 +364,12 @@ def answer_files(d):
     """[(path, entries)] of the agent labeller answers (answers/*.json, refine_ files included),
     oldest first. Ordered by modification time, then name, so a later file overrides an earlier
     one. Only JSON lists whose entries carry an "answer" count: a human audit file (a JSON object,
-    see human_files) and other notes in answers/ are left out."""
+    see human_files) and other notes in answers/ are left out, and so are the tracker-assisted
+    adjudicator files (adj_*, see adj_files) and their calibration runs (adjcal_*)."""
     out = []
     for p in sorted((d / "answers").glob("*.json"), key=lambda p: (p.stat().st_mtime, p.name)):
+        if p.name.startswith(("adj_", "adjcal_")):
+            continue
         try:
             entries = json.loads(p.read_text())
         except (OSError, json.JSONDecodeError) as e:
@@ -380,16 +385,45 @@ def answer_files(d):
 
 
 def human_files(d):
-    """[(path, doc)] of the human audit files: answers/*.json holding a JSON object with
-    labeller "human" and a "frames" list, oldest first (a later file wins per id)."""
+    """[(path, doc)] of the human files, oldest first (a later file wins per id): every
+    answers/human_*.json (human_audit.json, human_test.json, ...) and any other answers/*.json,
+    holding a JSON object with a "frames" list (other files need labeller "human")."""
     out = []
     for p in sorted((d / "answers").glob("*.json"), key=lambda p: (p.stat().st_mtime, p.name)):
         try:
             doc = json.loads(p.read_text())
-        except (OSError, json.JSONDecodeError):
+        except (OSError, json.JSONDecodeError) as e:
+            if p.name.startswith("human_"):
+                print(f"skipping unreadable {p.name}: {e}", file=sys.stderr)
             continue
-        if isinstance(doc, dict) and doc.get("labeller") == "human" and isinstance(doc.get("frames"), list):
+        if not (isinstance(doc, dict) and isinstance(doc.get("frames"), list)):
+            continue
+        if p.name.startswith("human_") or doc.get("labeller") == "human":
             out.append((p, doc))
+    return out
+
+
+ADJ_RE = re.compile(r"adj_(.+)([AB])\.json$")
+
+
+def adj_files(d):
+    """[(path, adjudicator "A" | "B", entries)] of answers/adj_<group><A|B>.json, oldest first (a
+    later file wins per (adjudicator, id)). Unreadable or non-list files are skipped."""
+    out = []
+    for p in sorted((d / "answers").glob("adj_*.json"), key=lambda p: (p.stat().st_mtime, p.name)):
+        m = ADJ_RE.match(p.name)
+        if not m:
+            print(f"skipping {p.name}: not adj_<group><A|B>.json", file=sys.stderr)
+            continue
+        try:
+            entries = json.loads(p.read_text())
+        except (OSError, json.JSONDecodeError) as e:
+            print(f"skipping unreadable {p.name}: {e}", file=sys.stderr)
+            continue
+        if not isinstance(entries, list):
+            print(f"skipping {p.name}: not a JSON list", file=sys.stderr)
+            continue
+        out.append((p, m.group(2), entries))
     return out
 
 
@@ -560,6 +594,7 @@ def zoom(match, ids=None, status="none", split=None):
 
 # --- tracker markers (human audit and adjudication strips only) ------------------------------
 AUDIT_REV = "7c984ff"   # the human audit's rings came from tracks.json at this commit
+ADJ_REV = "4d242ac"     # the adjudication strips' rings: the frozen v4 tracks.json
 
 
 def ref_tracks(match, rev=AUDIT_REV):
@@ -784,32 +819,40 @@ def zoom_override(r):
     return "none", None, None
 
 
-def human_answers(human, markers):
-    """Human audit docs -> {id: (status, xy proxy px or None, how, label)}.
+def human_rev(doc):
+    """The commit whose tracks.json drew the ring a human file judged (its "tracks_rev")."""
+    return doc.get("tracks_rev") or AUDIT_REV
 
-    human: [(file name, doc)] oldest first; markers: {id: (x, y) proxy px or None}, the audited
-    marker at the sample's frame k. Per doc, "extra" entries apply first and "frames" entries win;
+
+def human_answers(human, markers):
+    """Human docs -> {id: (status, xy proxy px or None, how, label)}.
+
+    human: [(file name, doc)] oldest first; markers: {rev: {id: (x, y) proxy px or None}}, the
+    marker of tracks.json at rev at the sample's frame k; a doc uses the markers of human_rev(doc).
+    Per doc, "extra" entries apply first and "frames" entries win;
     a later doc wins per id. frames: yes -> ball at the marker (how human_marker), elsewhere_at
     -> ball at xy (how human_click), none -> none, unclear -> ambiguous. extra: answer ball ->
     ball at the marker (how human_marker). A yes or ball without a marker stays unlabelled."""
     out = {}
 
-    def at_marker(i, tag):
-        m = markers.get(i)
+    def at_marker(i, tag, mk):
+        m = mk.get(i)
         if m is None:
             return "unlabelled", None, None, f"human:{tag}(no marker)"
         return "ball", tuple(m), "human_marker", f"human:{tag}@marker({m[0]:.1f},{m[1]:.1f})"
 
     for _, doc in human:
+        mk = markers.get(human_rev(doc), {})
+        at = lambda i, tag: at_marker(i, tag, mk)  # noqa: E731
         for e in doc.get("extra", []):
             if e.get("id") and e.get("answer") == "ball":
-                out[e["id"]] = at_marker(e["id"], "ball")
+                out[e["id"]] = at(e["id"], "ball")
         for e in doc.get("frames", []):
             i, a = e.get("id"), e.get("answer")
             if not i:
                 continue
             if a == "yes":
-                out[i] = at_marker(i, "yes")
+                out[i] = at(i, "yes")
             elif a == "elsewhere_at" and e.get("xy"):
                 xy = tuple(e["xy"])
                 out[i] = ("ball", xy, "human_click", "human:elsewhere_at({:.0f},{:.0f})".format(*xy))
@@ -820,16 +863,95 @@ def human_answers(human, markers):
     return out
 
 
-def merge_labels(info, props, answers, refines, method="", human=(), markers=None):
+ADJ_ANSWERS = ("yes", "elsewhere", "none", "unclear")
+ADJ_CLICK_PX = 12   # two "elsewhere" clicks agree when within this many proxy px
+
+
+def _adj_short(who, e):
+    a = e.get("answer")
+    s = f"adj{who}:{a}"
+    if a == "elsewhere" and e.get("xy"):
+        s += "({:.0f},{:.0f})".format(*e["xy"])
+    return s
+
+
+def adjudicate(adj, markers, ids):
+    """Two tracker-assisted adjudicators -> (results, stats, queue, invalid).
+
+    adj: [(file name, "A" | "B", entries)] oldest first (a later file wins per (adjudicator, id));
+    markers: {id: (x, y) proxy px or None}, the frozen (ADJ_REV) marker at frame k; ids: the known
+    sample ids (others are reported invalid). results: {id: (status, xy, how, labels, reason)} for
+    each id answered by both A and B:
+      yes + yes             -> ball at the marker (how adjudicated_marker; ambiguous "no marker"
+                               without one)
+      none + none           -> none
+      elsewhere + elsewhere -> ball at the mean xy (how adjudicated_click) when both gave xy within
+                               ADJ_CLICK_PX proxy px, else ambiguous "elsewhere position"
+      any unclear, or different answers -> ambiguous "adjudicators disagree", queued for a human.
+    An id answered by one adjudicator only is not adjudicated (stats "one_only")."""
+    by = {}
+    invalid = []
+    for name, who, entries in adj:
+        for e in entries:
+            i = e.get("id") if isinstance(e, dict) else None
+            if i not in ids or e.get("answer") not in ADJ_ANSWERS:
+                invalid.append(f"{i}:{Path(name).stem}")
+                continue
+            by.setdefault(i, {})[who] = e
+    results, queue = {}, []
+    agree_by, disagree_by, one_only = {}, {}, []
+    for i in sorted(by):
+        got = by[i]
+        if set(got) != {"A", "B"}:
+            one_only.append(i)
+            continue
+        a, b = got["A"], got["B"]
+        aa, ba = a["answer"], b["answer"]
+        labels = [_adj_short("A", a), _adj_short("B", b)]
+        if aa == ba and aa != "unclear":
+            if aa == "yes":
+                m = markers.get(i)
+                r = ("ball", tuple(m), "adjudicated_marker", None) if m else ("ambiguous", None, None, "no marker")
+            elif aa == "none":
+                r = ("none", None, None, None)
+            else:
+                pa, pb = a.get("xy"), b.get("xy")
+                if pa and pb and _dist(pa, pb) <= ADJ_CLICK_PX:
+                    r = ("ball", ((pa[0] + pb[0]) / 2, (pa[1] + pb[1]) / 2), "adjudicated_click", None)
+                else:
+                    r = ("ambiguous", None, None, "elsewhere position")
+            if r[3] is None:
+                agree_by[aa] = agree_by.get(aa, 0) + 1
+            else:
+                disagree_by[r[3]] = disagree_by.get(r[3], 0) + 1
+        else:
+            r = ("ambiguous", None, None, "adjudicators disagree")
+            kind = "/".join(sorted((aa, ba)))
+            disagree_by[kind] = disagree_by.get(kind, 0) + 1
+            queue.append({"id": i, "A": {k: a.get(k) for k in ("answer", "xy", "note")},
+                          "B": {k: b.get(k) for k in ("answer", "xy", "note")}})
+        results[i] = (*r[:3], labels, r[3])
+    stats = {"both_present": len(results), "agreed": sum(agree_by.values()),
+             "agreed_by_answer": agree_by, "disagreed": sum(disagree_by.values()),
+             "disagreed_by_type": disagree_by, "one_only": one_only, "human_queue": [q["id"] for q in queue],
+             "click_tolerance_proxy_px": ADJ_CLICK_PX}
+    return results, stats, queue, invalid
+
+
+def merge_labels(info, props, answers, refines, method="", human=(), markers=None, adj=(), adj_markers=None):
     """Pure merge (tested on synthetic fixtures).
 
     info: samples.json; props: proposals.json; answers: [(file name, [entries])] oldest first;
     refines: [(file name, [entries])] oldest first. Later files win per (labeller, id) and per
     refine id. A refine entry for a sample whose first-pass answers are all "none" is a zoom-pass
     answer and overrides that "none" (zoom_override); it never overrides a proposal, unlisted or
-    ambiguous first pass. human / markers: see human_answers; a human answer overrides every
-    agent answer for its sample (the agent labels stay in "labels" for the record)."""
+    ambiguous first pass. adj / adj_markers: see adjudicate; an adjudicated sample overrides the
+    first-pass and zoom result. human / markers: see human_answers; a human answer overrides
+    every agent and adjudicator answer for its sample (the other labels stay in "labels" for the
+    record). The adjudicators' human queue is returned in out["adjudication"]["queue"]."""
     hum = human_answers(human, markers or {})
+    adjr, adj_stats, queue, adj_invalid = adjudicate(list(adj), adj_markers or {},
+                                                     {x["id"] for x in info["samples"]})
     by = {}
     for path, entries in answers:
         for e in entries:
@@ -839,7 +961,7 @@ def merge_labels(info, props, answers, refines, method="", human=(), markers=Non
         for e in entries:
             ref[e["id"]] = e
     samples, double, agreed, disagreed, invalid, pending = [], 0, 0, {}, [], []
-    changed = {}
+    changed, adj_changed = {}, {}
     for s in info["samples"]:
         got = by.get(s["id"], {})
         row = {k: s[k] for k in ("id", "split", "rally", "phase", "t", "k")}
@@ -875,29 +997,48 @@ def merge_labels(info, props, answers, refines, method="", human=(), markers=Non
             if status == "ball":
                 row["u"], row["v"] = round(xy[0] * SRC, 1), round(xy[1] * SRC, 1)
                 row["how"] = how
+        if s["id"] in adjr:
+            status, xy, how, lab, why = adjr[s["id"]]
+            ch = _override(row, status, xy, how)
+            if ch:
+                adj_changed[s["id"]] = ch
+            if why:
+                row["adj_reason"] = why
+            labels += lab
         if s["id"] in hum:
             status, xy, how, lab = hum[s["id"]]
-            before = row["status"]
-            if before != status:
-                changed[s["id"]] = f"{before}->{status}"
-            elif status == "ball" and _dist((row["u"] / SRC, row["v"] / SRC), xy) > AGREE_PX:
-                changed[s["id"]] = "ball moved"
-            for k in ("u", "v", "how"):
-                row.pop(k, None)
-            row["status"] = status
-            if status == "ball":
-                row["u"], row["v"] = round(xy[0] * SRC, 1), round(xy[1] * SRC, 1)
-                row["how"] = how
+            ch = _override(row, status, xy, how)
+            if ch:
+                changed[s["id"]] = ch
+            row.pop("adj_reason", None)
             labels.append(lab)
         row["labels"] = labels
         samples.append(row)
     return {"method": method, "seed": info.get("seed"), "split": info["split"], "samples": samples,
             "agreement": {"double_labelled": double, "agreed": agreed, "disagreed": len(disagreed),
                           "disagreed_ids": disagreed, "pending_refinement": pending,
-                          "tolerance_proxy_px": AGREE_PX},
+                          "tolerance_proxy_px": AGREE_PX, "adjudicators": adj_stats},
+            "adjudication": {"changed_from_agents": adj_changed, "queue": queue},
             "human": {"answered": sum(i in hum for i in (x["id"] for x in info["samples"])),
                       "changed_from_agents": changed},
-            "invalid_answers": invalid}
+            "invalid_answers": invalid + adj_invalid}
+
+
+def _override(row, status, xy, how):
+    """Replace row's status / position with an overriding answer; the change it made (None,
+    "<before>-><after>" or "ball moved": a ball more than AGREE_PX proxy px away)."""
+    before, ch = row["status"], None
+    if before != status:
+        ch = f"{before}->{status}"
+    elif status == "ball" and _dist((row["u"] / SRC, row["v"] / SRC), xy) > AGREE_PX:
+        ch = "ball moved"
+    for k in ("u", "v", "how"):
+        row.pop(k, None)
+    row["status"] = status
+    if status == "ball":
+        row["u"], row["v"] = round(xy[0] * SRC, 1), round(xy[1] * SRC, 1)
+        row["how"] = how
+    return ch
 
 
 METHOD = ("Blind random frames for the video ball marker (pipeline/ball_labels.py, docs/BALL_BENCH.md). "
@@ -916,7 +1057,14 @@ METHOD = ("Blind random frames for the video ball marker (pipeline/ball_labels.p
           "the tracker ring of tracks.json at {rev} on +-1 s clips) override every agent answer: yes -> ball "
           "at that marker (how human_marker: presence human-verified, position from the marker, accepted as "
           "within ~1 ball width), elsewhere_at -> ball at the clicked xy (how human_click), none -> none, "
-          "unclear -> ambiguous. u, v in source px (proxy x 1.5).")
+          "unclear -> ambiguous. Tracker-assisted adjudication (answers/adj_<group><A|B>.json): two independent "
+          "adjudicators judged the ring of the frozen tracks.json at {adj_rev} on +-0.8 s strips for frames "
+          "contested between the blind label and the tracker; it overrides the first-pass and zoom answers. "
+          "Both yes -> ball at that marker (how adjudicated_marker), both none -> none, both elsewhere -> ball "
+          "at the mean of their xy when within {click} proxy px (how adjudicated_click; else ambiguous), any "
+          "unclear or disagreement -> ambiguous and queued for the human (balllab/human_queue.json). Human "
+          "files (answers/human_*.json; ring of tracks.json at the file's tracks_rev, default {rev}) override "
+          "everything. u, v in source px (proxy x 1.5).")
 
 
 def merge(match):
@@ -933,21 +1081,39 @@ def merge(match):
         if p.exists():
             excluded += sorted(json.loads(p.read_text())["rawIds"])
     method = METHOD.format(seed=info.get("seed"), excluded=", ".join(sorted(set(excluded))), tol=AGREE_PX,
-                           rev=AUDIT_REV)
-    human = [(p.name, doc) for p, doc in human_files(d)]
-    want = sorted({e["id"] for _, doc in human for e in doc.get("frames", []) + doc.get("extra", [])
-                   if e.get("id") and e.get("answer") in ("yes", "ball")})
+                           rev=AUDIT_REV, adj_rev=ADJ_REV, click=ADJ_CLICK_PX)
     kt = {x["id"]: x["k"] / info.get("rate", 25) for x in info["samples"]}
-    unknown = [i for i in want if i not in kt]
-    if unknown:
-        print(f"human answers for unknown samples ignored: {unknown}", file=sys.stderr)
-    want = [i for i in want if i in kt]
-    markers = dict(zip(want, tracker_markers(match, [kt[i] for i in want])))
-    out = merge_labels(info, props, answers, refines, method, human=human, markers=markers)
+
+    def markers_at(ids, rev):
+        ids = sorted(set(ids) & set(kt))
+        return dict(zip(ids, tracker_markers(match, [kt[i] for i in ids], ref_tracks(match, rev))))
+
+    human = [(p.name, doc) for p, doc in human_files(d)]
+    markers = {}
+    for name, doc in human:
+        if "tracks_rev" not in doc and name != "human_audit.json":
+            print(f"{name}: no tracks_rev, its rings are taken as tracks.json at {AUDIT_REV}", file=sys.stderr)
+        want = {e["id"] for e in doc.get("frames", []) + doc.get("extra", [])
+                if e.get("id") and e.get("answer") in ("yes", "ball")}
+        unknown = sorted(want - set(kt))
+        if unknown:
+            print(f"{name}: answers for unknown samples ignored: {unknown}", file=sys.stderr)
+        markers.setdefault(human_rev(doc), set()).update(want)
+    markers = {rev: markers_at(ids, rev) for rev, ids in markers.items()}
+    adj = [(p.name, who, e) for p, who, e in adj_files(d)]
+    adj_ids = {e.get("id") for _, _, entries in adj for e in entries if isinstance(e, dict)}
+    adj_markers = markers_at(adj_ids, ADJ_REV)
+    out = merge_labels(info, props, answers, refines, method, human=human, markers=markers,
+                       adj=adj, adj_markers=adj_markers)
+    queue = out["adjudication"].pop("queue")
+    out["adjudication"]["files"] = [name for name, _, _ in adj]
     dest = ROOT / "data" / match / "labels" / "ball_random.json"
     dest.write_text(json.dumps(out, indent=1) + "\n")
+    qf = d / "human_queue.json"
+    qf.write_text(json.dumps(queue, indent=1) + "\n")
     print(summary(out))
     print("wrote", dest)
+    print(f"wrote {qf} ({len(queue)} samples for a human)")
 
 
 def summary(out):
@@ -958,15 +1124,28 @@ def summary(out):
         refined = sum(s.get("how") == "refined" for s in rows)
         zoomed = sum(s.get("how") == "zoom" for s in rows)
         human = sum(any(l.startswith("human:") for l in s["labels"]) for s in rows)
+        adjudicated = sum(any(l.startswith("adjA:") for l in s["labels"])
+                          and any(l.startswith("adjB:") for l in s["labels"]) for s in rows)
         pending = sum(s["status"] == "unlabelled" and any(":unlisted" in l for l in s["labels"]) for s in rows)
         lines.append(f"{split}: {len(rows)} samples, ball {c['ball']} ({refined} refined"
                      + (f", {zoomed} from the zoom pass" if zoomed else "") + f"), none {c['none']}, "
                      f"ambiguous {c['ambiguous']}, unlabelled {c['unlabelled']} ({pending} unlisted awaiting refinement)"
+                     + (f"; {adjudicated} adjudicated" if adjudicated else "")
                      + (f"; {human} set by the human audit" if human else ""))
     a = out["agreement"]
     lines.append(f"double-labelled {a['double_labelled']}: agreed {a['agreed']}, disagreed {a['disagreed']}"
                  + (f" {a['disagreed_ids']}" if a["disagreed_ids"] else "")
                  + f", awaiting refinement {len(a['pending_refinement'])}")
+    j = a.get("adjudicators") or {}
+    if j.get("both_present") or j.get("one_only"):
+        lines.append(f"adjudicators: both present {j['both_present']}: agreed {j['agreed']} {j['agreed_by_answer']}, "
+                     f"disagreed {j['disagreed']} {j['disagreed_by_type']}; one only {len(j['one_only'])}; "
+                     f"human queue {len(j['human_queue'])}")
+        ch = (out.get("adjudication") or {}).get("changed_from_agents") or {}
+        kinds = {}
+        for v in ch.values():
+            kinds[v] = kinds.get(v, 0) + 1
+        lines.append(f"adjudication changed {len(ch)} first-pass results {kinds}")
     h = out.get("human") or {}
     if h.get("answered"):
         ch = h["changed_from_agents"]

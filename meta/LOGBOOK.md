@@ -460,3 +460,23 @@
 ## 2026-12-17 v4 ball overlay
 
 See [session handoff](sessions/2026-12-17-ball-tracking.md). Full export, independent scoring and Astra playback review pending confirmation.
+
+## 2026-12-17 Blind benchmark of the v4 ball overlay (orchestrated, Claude subagents)
+
+See [session report](sessions/2026-12-17-ball-overlay-blind-benchmark.md).
+- Goal: marker right ~99% of the time on visible-ball live-play frames (≤24 source px; a missing
+  marker is a miss), or show diminishing returns.
+- Old benchmarks were biased: `ball_validation.json` labelled only the detector's top proposal
+  (244/758 frames), and its "13 px above" errors were label off-centring (no systematic offset).
+- New blind random set `labels/ball_random.json` (149 unused rallies, split by rally, seed
+  20261217): TUNE 350, TEST 550. Tracker-independent proposal sheets, blind AI labellers, zoom pass
+  over "none", human audit of TUNE (46 frames), two AI adjudicators on contested TEST frames.
+- TUNE: 245/255 (96.1%) at 7c984ff -> 248/255 (97.3%) at 4d242ac; false markers 2/41 -> 1/41.
+  Rejected: static-blob mask, per-frame off-court floor rules (net-negative on lobs).
+- TEST (frozen 4d242ac, scored once): 397/406 = 97.8% [95.8, 98.8]; false markers 6/60 = 10%;
+  84/550 ambiguous. 6 of the 15 errors are jumps to off-court objects.
+- Verdict: diminishing returns. 99% needs ≤4 misses of 406, from at least two separate error
+  classes; the whole TUNE round bought 3 errors of 255.
+- The user questioned the per-frame bar: ball PATHS matter more. Next step is the user's choice:
+  on-video path continuity or the 3D flights behind the stats.
+- Not done: plan step E (Astra Playwright playback audit), skipped after the redirect.
