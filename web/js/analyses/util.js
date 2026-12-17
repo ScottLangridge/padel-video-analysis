@@ -264,6 +264,19 @@ export function prevShot(match, shot) {
   return list.length ? list[list.length - 1] : null;
 }
 
+/** The next shot in the same rally (by index), or null. */
+export function nextShot(match, shot) {
+  const r = rallyById(match, shot?.rally_id);
+  return (r?.shots ?? []).find((x) => isNum(x?.index) && x.index > shot.index) ?? null;
+}
+
+/** Confidence of a shot's type (prov.type, else the shot's own), or null. */
+export function typeConfidence(shot) {
+  const c = shot?.prov?.type?.confidence;
+  if (shot?.prov?.type?.source === "manual") return 1;
+  return isNum(c) ? c : isNum(shot?.confidence) ? shot.confidence : null;
+}
+
 export const OUT_OUTCOMES = ["out_left", "out_right", "out_back"];
 export const ERROR_END_REASONS = ["error", "out_left", "out_right", "out_back", "net"];
 
