@@ -3,7 +3,7 @@
 // Spawns src/server.js on a free port with a temporary match folder and checks the
 // security and HTTP behaviours from the 2026-12-17 review (M8, L1, /api/matches).
 import { spawn } from "node:child_process";
-import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import http from "node:http";
 import net from "node:net";
@@ -94,6 +94,13 @@ try {
   const saved = JSON.parse(readFileSync(path.join(dir2, "calibration_points.json"), "utf8"));
   check(cp.status === 200 && saved.points.far_left_corner[0] === 779 && !("far_T" in saved.points), "calibration points saved (nulls dropped)");
   check((await req("PUT", `/data/${ID2}/other.json`, { headers: JSONH, body: good })).status === 405, "other data files stay read-only");
+  check(!readdirSync(dir2).some((f) => f.endsWith(".tmp")), "atomic writes leave no temp files");
+  // The landmark names the server accepts are the ones the calibration page offers.
+  const srvNames = [...readFileSync(new URL("../../src/server.js", import.meta.url), "utf8")
+    .match(/const LANDMARKS = new Set\(\[([^\]]*)\]/)[1].matchAll(/"(\w+)"/g)].map((m) => m[1]).sort();
+  const pageNames = [...readFileSync(new URL("../../web/js/calibrate.js", import.meta.url), "utf8")
+    .matchAll(/^\s*\["(\w+)", /gm)].map((m) => m[1]).sort();
+  check(srvNames.length === 12 && JSON.stringify(srvNames) === JSON.stringify(pageNames), "server and calibrate.js landmark lists match");
 
   // Pipeline status (pipeline/run.py status --json)
   const sl = await req("GET", "/api/status");

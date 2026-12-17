@@ -239,16 +239,34 @@ function withLock(id, fn) {
   return next;
 }
 
-let tmpSeq = 0;
-async function writeOverrides(req, res, id, method) {
+/**
+ * The common start of a write to data/<id>/: refuse a cross-origin or non-JSON request, check the
+ * match id and that data/<id>/<requires> exists, read the JSON body. Returns { dir, body }, or
+ * null once the error response is sent.
+ */
+async function beginWrite(req, res, id, requires, missing) {
   const refused = writeRefused(req);
-  if (refused) return send(res, ...refused);
-  if (!MATCH_ID.test(id)) return send(res, 400, "Bad match id");
+  if (refused) { send(res, ...refused); return null; }
+  if (!MATCH_ID.test(id)) { send(res, 400, "Bad match id"); return null; }
   const dir = path.join(REPO, "data", id);
-  try { await fsp.access(path.join(dir, "match.json")); } catch { return send(res, 404, "No such match"); }
-
+  try { await fsp.access(path.join(dir, requires)); } catch { send(res, 404, missing); return null; }
   const { body, error } = await readJsonBody(req);
-  if (error) return send(res, ...error);
+  if (error) { send(res, ...error); return null; }
+  return { dir, body };
+}
+
+/** Write dir/name atomically: a uniquely named temp file in the same folder, then rename. */
+let tmpSeq = 0;
+async function atomicWrite(dir, name, text) {
+  const tmp = path.join(dir, `.${path.basename(name, ".json")}.${process.pid}.${++tmpSeq}.${crypto.randomBytes(4).toString("hex")}.tmp`);
+  await fsp.writeFile(tmp, text);
+  await fsp.rename(tmp, path.join(dir, name));
+}
+
+async function writeOverrides(req, res, id, method) {
+  const begun = await beginWrite(req, res, id, "match.json", "No such match");
+  if (!begun) return;
+  const { dir, body } = begun;
   if (!body || typeof body !== "object" || Array.isArray(body)) return send(res, 400, "Expected an object");
 
   return withLock(id, async () => {
@@ -270,14 +288,13 @@ async function writeOverrides(req, res, id, method) {
     next.schema ??= "padel-overrides/1";
     next.match_id = id;
     const text = JSON.stringify(next, null, 2) + "\n";
-    const tmp = path.join(dir, `.overrides.${process.pid}.${++tmpSeq}.${crypto.randomBytes(4).toString("hex")}.tmp`);
-    await fsp.writeFile(tmp, text);
-    await fsp.rename(tmp, file);
+    await atomicWrite(dir, "overrides.json", text);
     send(res, 200, { ok: true, etag: etagOf(text) }, { ETag: etagOf(text) });
   });
 }
 
-// Landmark names pipeline/calib_setup.py knows (LANDMARKS there).
+// Landmark names pipeline/calib_setup.py knows (LANDMARKS there); web/js/calibrate.js offers the
+// same list (tests/server/run.mjs checks the two JS lists match).
 const LANDMARKS = new Set(["far_left_corner", "far_right_corner", "far_service_left", "far_service_right", "far_T",
   "net_post_left_base", "net_post_right_base", "near_service_left", "near_service_right", "near_T",
   "near_left_corner", "near_right_corner"]);
@@ -299,22 +316,16 @@ function badPoints(body) {
 }
 
 async function writeCalibrationPoints(req, res, id) {
-  const refused = writeRefused(req);
-  if (refused) return send(res, ...refused);
-  if (!MATCH_ID.test(id)) return send(res, 400, "Bad match id");
-  const dir = path.join(REPO, "data", id);
-  try { await fsp.access(path.join(dir, "match_config.json")); } catch { return send(res, 404, "No such match (no match_config.json)"); }
-  const { body, error } = await readJsonBody(req);
-  if (error) return send(res, ...error);
+  const begun = await beginWrite(req, res, id, "match_config.json", "No such match (no match_config.json)");
+  if (!begun) return;
+  const { dir, body } = begun;
   const bad = badPoints(body);
   if (bad) return send(res, 400, bad);
   const doc = { image_size: body.image_size, points: Object.fromEntries(Object.entries(body.points).filter(([, v]) => v !== null)),
                 saved: new Date().toISOString(), source: "web/calibrate.html" };
   return withLock(`${id}/calibration_points`, async () => {
     const text = JSON.stringify(doc, null, 1) + "\n";
-    const tmp = path.join(dir, `.calibration_points.${process.pid}.${++tmpSeq}.tmp`);
-    await fsp.writeFile(tmp, text);
-    await fsp.rename(tmp, path.join(dir, "calibration_points.json"));
+    await atomicWrite(dir, "calibration_points.json", text);
     send(res, 200, { ok: true, points: Object.keys(doc.points).length });
   });
 }
@@ -346,7 +357,7 @@ async function pipelineStatus(req, res, match) {
   if (req.headers["sec-fetch-site"] === "cross-site") return send(res, 403, "Cross-site request refused");
   if (match !== null && !MATCH_ID.test(match)) return send(res, 400, "Bad match id");
   if (match) {
-    try { fs.accessSync(path.join(REPO, "data", match, "match_config.json")); } catch { return send(res, 404, "No such match (no match_config.json)"); }
+    try { await fsp.access(path.join(REPO, "data", match, "match_config.json")); } catch { return send(res, 404, "No such match (no match_config.json)"); }
   }
   const [code, body] = await runStatus(match);
   send(res, code, body, { "Cache-Control": "no-store" });
