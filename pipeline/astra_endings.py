@@ -77,6 +77,7 @@ REDO_VERSION = "v3"    # redo windows: the timing sentence of v2 describes them 
 
 # The end_type vocabulary and, per type, whether the last hitter's pair wins the point: end_types.py
 from end_types import HITTER_WINS  # noqa: E402
+from schema import PLAYER_IDS  # noqa: E402
 
 
 class Match(J.AstraMatch):
@@ -226,7 +227,7 @@ def load_plan(m: Match) -> dict:
 
 def render_prompt(m: Match, b: dict, version: str) -> str:
     tpl = (m.data / "prompts" / PROMPTS[version][0]).read_text()
-    players = "\n".join(f"- {m.descriptor(p)}" for p in ("P1", "P2", "P3", "P4"))
+    players = "\n".join(f"- {m.descriptor(p)}" for p in PLAYER_IDS)
     labels = "\n".join(
         f"- {e['label']} (clip {e['clip_t0']:.2f}-{e['clip_t0'] + e['frames'] / FPS:.2f} s): "
         f"near = {' + '.join(e['near'])}, far = {' + '.join(e['far'])}" for e in b["endings"])

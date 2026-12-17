@@ -34,6 +34,7 @@ import astra_endings as E  # noqa: E402
 import astra_job as J  # noqa: E402
 import config as C  # noqa: E402
 import jsonio  # noqa: E402
+from schema import PLAYER_IDS  # noqa: E402
 
 VERSION = "v1"
 TEMPLATE, SCHEMA = "adjudication_template_v1.txt", "adjudication_schema_v1.json"
@@ -110,7 +111,7 @@ def render(m: Match, b: dict, rnd: "Round") -> str:
     """The prompt of a batch. Round 1 asks the question of the batch's kind; round 2 marks the
     segments that join a long rally mid-way. The text is hashed into the cache key."""
     tpl = (m.data / "prompts" / rnd.template).read_text()
-    players = "\n".join(f"- {m.descriptor(p)}" for p in ("P1", "P2", "P3", "P4"))
+    players = "\n".join(f"- {m.descriptor(p)}" for p in PLAYER_IDS)
     labels = "\n".join(f"- {e['label']} (clip {e['clip_t0']:.2f}-{e['clip_t0'] + e['frames'] / b['fps']:.2f} s"
                        f"{', joined mid-rally' if e.get('cut') else ''}): near = {' + '.join(e['near'])}, "
                        f"far = {' + '.join(e['far'])}" for e in b["endings"])

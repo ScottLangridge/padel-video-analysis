@@ -8,6 +8,8 @@ import numpy as np
 from .appearance import N_HUE
 from .common import RATE, C, Ctx
 
+from schema import PLAYER_IDS  # noqa: E402  (pipeline/ on sys.path via .common)
+
 NAME_WIN_S = 120.0            # naming: median x over this long after the warm-up (Astra overview)
 
 HUE_NAMES = ["red-orange", "orange-yellow", "yellow", "lime", "green", "green", "teal", "blue", "blue",
@@ -79,7 +81,7 @@ def name_players(ctx: Ctx, idn: dict, cols: dict, observed: np.ndarray):
         pairs = sorted((keyed[k], i) for k, i in slots.items())
     else:
         method = "convention (no usable overview): near pair left-right, then far pair"
-        pairs = list(zip(["P1", "P2", "P3", "P4"], slots.values()))
+        pairs = list(zip(PLAYER_IDS, slots.values()))
     names, order = [p for p, _ in pairs], [i for _, i in pairs]
     # appearance check against the overview descriptors
     checks = {}

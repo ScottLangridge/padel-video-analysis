@@ -5,6 +5,7 @@ from __future__ import annotations
 import math
 
 import config as C
+from schema import PLAYER_IDS
 
 from .common import r3
 
@@ -22,7 +23,7 @@ ASTRA_TEAM_CHANGED_CONF = 0.3   # the team changed and only the other call named
 ALTERNATION_SCALE = 0.6     # confidence factor of a hit by the same team as the previous one
 WRONG_SIDE_SCALE = 0.5      # confidence factor of a hitter tracked on the wrong half
 SERVER_BACK_M = 5.0         # a server tracked in front of this |y| is flagged
-SERVER_IDS = ("P1", "P2", "P3", "P4")
+SERVER_IDS = PLAYER_IDS
 
 
 def ball_at(inp, t):
