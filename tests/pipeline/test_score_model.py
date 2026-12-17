@@ -6,11 +6,8 @@ turns it into observations, and checks what the model recovers. Standard library
 Run: python3 tests/pipeline/test_score_model.py
 """
 import random
-import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+from _lib import ROOT  # also puts pipeline/ on sys.path
 import score_model as SM  # noqa: E402
 
 LINEUP = {"A": ["P1", "P2"], "B": ["P3", "P4"]}
@@ -206,9 +203,7 @@ def test_configured_result_is_reconstructed():
     """Real data invariant: when match_config gives a match phase's result, the fused match.json
     reproduces it (winner and sets won), and practice rallies carry no winner or score."""
     import json
-    from pathlib import Path
-    root = Path(__file__).resolve().parents[2]
-    for cfgp in sorted((root / "data").glob("*/match_config.json")):
+    for cfgp in sorted((ROOT / "data").glob("*/match_config.json")):
         mp = cfgp.parent / "match.json"
         if not mp.exists():
             continue

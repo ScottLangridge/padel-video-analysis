@@ -4,11 +4,8 @@ rallies_local.py, fusion, ball_rally.py and hits_audit.py rely on.
 Run: python3 tests/pipeline/test_player_tracks.py
 """
 import math
-import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+import _lib  # noqa: F401  (puts pipeline/ on sys.path)
 from player_tracks import PlayerTracks  # noqa: E402
 
 DOC = {"rate_hz": 5.0, "t0": 0.0, "n": 6, "players": {

@@ -5,19 +5,17 @@ periods of 1-2 games) is simulated: blocks of set 1 (team A near) and set 2 (tea
 cached tracklets are interleaved on a new timeline, with block lengths of one or two games. The
 segmentation must find every join (within 30 s) and nothing else.
 
-Run: .venv/bin/python tests/pipeline/test_periods.py   (skips without work/<m>/players/tracklets.npz)
+Run: .venv/bin/python tests/pipeline/test_periods.py   (skips, exit 77, without work/<m>/players/tracklets.npz)
 """
 import math
 import sys
-from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+from _lib import REAL_MATCH, ROOT, skip  # also puts pipeline/ on sys.path
 import players as P  # noqa: E402
 
-TRACKLETS = ROOT / "work/court7_2026-12-16/players/tracklets.npz"
+TRACKLETS = ROOT / "work" / REAL_MATCH / "players/tracklets.npz"
 SETS = {"A_near": (600.0, 1800.0), "B_near": (1900.0, 3840.0)}     # sources inside one end period
 BLOCKS = [125, 265, 115, 290, 140, 250, 135, 275, 120, 260]          # s: ~1 game, then ~2-game periods
 # (the earlier 3-min-window segmentation found only 2 of these 9 joins)
@@ -49,8 +47,7 @@ def synth(det, desc, clean, tid):
 
 def main() -> int:
     if not TRACKLETS.exists():
-        print(f"SKIP: {TRACKLETS} missing")
-        return 0
+        return skip(f"{TRACKLETS} missing")
     z = np.load(TRACKLETS)
     det, desc, clean, tid, joins, total = synth(z["det"], z["desc"], z["clean"], z["tid"])
     n = int(math.ceil(total * P.RATE))
@@ -62,7 +59,9 @@ def main() -> int:
     extra = [f for f in found if not any(abs(f - j) <= 30 for j in joins)]
     assert not missed, f"missed changeovers at {missed}"
     assert not extra, f"spurious boundaries at {extra}"
-    # and the real match: exactly its two set-break changeovers
+    # and the real match: exactly its two set-break changeovers. These times are ground truth (the
+    # players' set breaks, data/<m>/match_config.json), not a pipeline output, so pinning them is
+    # allowed (AGENTS.md: no pins of real-match outputs).
     periods, info = P.segment_periods(z["det"], z["desc"], z["clean"], z["tid"], int(math.ceil(5354.2 * P.RATE)))
     real = info["boundaries_s"]
     assert len(real) == 2 and abs(real[0] - 1840) <= 30 and abs(real[1] - 3900) <= 40, real

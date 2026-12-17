@@ -11,7 +11,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
+from _lib import ROOT
 sys.path.insert(0, str(ROOT))
 from tools.ball import labels as B  # noqa: E402
 

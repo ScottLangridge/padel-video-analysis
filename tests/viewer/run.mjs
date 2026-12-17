@@ -2,19 +2,16 @@
 // Plain node, no DOM: the Player gets a stub <video>, a stub store and a fake clock.
 //   node tests/viewer/run.mjs
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { buildModel } from "../../web/js/model.js";
+import { check, done, readMatch, root } from "../lib/harness.mjs";
 
 globalThis.requestAnimationFrame = () => 0;
 globalThis.cancelAnimationFrame = () => {};
 const { Player } = await import("../../web/js/viewer/player.js");
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const raw = JSON.parse(readFileSync(path.join(root, "data/synthetic/match.json"), "utf8"));
+const raw = readMatch("synthetic");
 
-let failures = 0, passes = 0;
-const check = (c, msg) => { if (c) passes++; else { failures++; console.error(`  FAIL ${msg}`); } };
 
 function store(init) {
   const s = { ...init }, subs = {};
@@ -227,5 +224,4 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
   check(d.rate === 1.25, `an unlisted rate steps from 1× (${d.rate})`);
 }
 
-console.log(`${passes} passed, ${failures} failed`);
-process.exit(failures ? 1 : 0);
+done({ blankLine: false });

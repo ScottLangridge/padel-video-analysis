@@ -11,14 +11,12 @@ import json
 import os
 import sys
 import tempfile
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+from _lib import REAL_MATCH, ROOT, skip_part  # also puts pipeline/ on sys.path
 import model as M  # noqa: E402
 import score as S  # noqa: E402
 
-REAL = ROOT / "data" / "court7_2026-12-16" / "match.json"
+REAL = ROOT / "data" / REAL_MATCH / "match.json"
 SYN = ROOT / "data" / "synthetic" / "match.json"
 
 
@@ -173,7 +171,7 @@ def test_correction_through_loader():
         assert by[r["id"]]["prov"]["score_before"]["source"] == "recomputed"
         assert by[r["id"]]["prov"]["score_before"]["confidence"] >= S.MANUAL_GAME_CONFIDENCE
     else:
-        print("  (no golden-point 40-40 game point in the real match: loader correction check skipped)")
+        skip_part("no golden-point 40-40 game point in the real match: loader correction check")
     plain = M.load_match_dict(str(REAL), overrides=False, tracks=False)
     assert all(a["score_before"] == b.get("score_before") for a, b in zip(plain["rallies"], raw(REAL)["rallies"]))
 

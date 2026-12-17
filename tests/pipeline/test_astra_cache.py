@@ -18,7 +18,7 @@ Snapshot mode, for refactors that must not change behaviour:
   --check PATH   compare with a recorded snapshot; exit 1 on any difference
 Timestamps and the repository root are normalised, so a worktree compares with the main checkout.
 
-Needs work/court7_2026-12-16/astra/ (cached answers, gitignored); skips without it.
+Needs work/court7_2026-12-16/astra/ (cached answers, gitignored); skips without it (exit 77).
 Run: .venv/bin/python tests/pipeline/test_astra_cache.py [--record PATH | --check PATH]
 """
 from __future__ import annotations
@@ -37,9 +37,7 @@ import subprocess
 import sys
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
-MATCH = "court7_2026-12-16"
+from _lib import REAL_MATCH as MATCH, ROOT, skip  # also puts pipeline/ on sys.path
 WORK = ROOT / "work" / MATCH / "astra"
 DATA = ROOT / "data" / MATCH / "astra"
 # In a git worktree work/ is a symlink to the main checkout's; astra._rel() resolves symlinks, so
@@ -520,8 +518,7 @@ def main() -> int:
     ap.add_argument("--check")
     a = ap.parse_args()
     if not WORK.exists() or not (ROOT / "work" / MATCH / "players.json").exists():
-        print("SKIP: cached Astra answers (work/<m>/astra) missing")
-        return 0
+        return skip("cached Astra answers (work/<m>/astra) missing")
     before = mtimes()
     items, failures = run_items()
     cmds = []

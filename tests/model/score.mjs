@@ -3,23 +3,19 @@
 // Exact values are checked on synthetic fixtures only; on the real match (whose values change with
 // every fuse run) only invariants, with rallies picked from the data.
 //   node tests/model/score.mjs        (needs python3 on PATH)
-import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { applyOverrides, normalise, buildModel, upgrade, isPoint } from "../../web/js/model.js";
 import { applyResult, revertResult } from "../../web/js/corrections.js";
 import * as S from "../../web/js/score.js";
+import { REAL_MATCH, check, done, hasMatch, readMatch, root, skipPart } from "../lib/harness.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const load = (id) => upgrade(JSON.parse(readFileSync(path.join(root, `data/${id}/match.json`), "utf8")));
-const REAL = "court7_2026-12-16";
+const load = (id) => upgrade(readMatch(id));
+const REAL = REAL_MATCH;
 // The real match is optional (data/ may hold only the synthetic one): its checks are skipped then.
-const real = existsSync(path.join(root, `data/${REAL}/match.json`)) ? load(REAL) : null, syn = load("synthetic");
-if (!real) console.log(`real match (${REAL}) not present: its checks are skipped`);
+const real = hasMatch(REAL) ? load(REAL) : null, syn = load("synthetic");
+if (!real) skipPart(`real match (${REAL}) not present: its checks are skipped`);
 
-let fails = 0, passes = 0;
-const check = (c, msg) => { if (c) passes++; else { fails++; console.error(`  FAIL ${msg}`); } };
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
 /** Play winners from a state; returns the states before each point and the end state. */
@@ -346,5 +342,4 @@ console.log("rule predicates");
   check(agree, "setFinished agrees with the tally's set end on whole-number games");
 }
 
-console.log(`\n${passes} passed, ${fails} failed`);
-process.exit(fails ? 1 : 0);
+done();

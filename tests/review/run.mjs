@@ -4,9 +4,9 @@
 //   node tests/review/run.mjs
 // Python parity for the new override fields: tests/model/cases.json case "review answers"
 // (tests/model/run.mjs) and tests/pipeline/test_review_fields.py (validation).
-import { readFileSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
+import { readFileSync } from "node:fs";
 import path from "node:path";
+import { REAL_MATCH, check, done, hasMatch, root, skipPart } from "../lib/harness.mjs";
 
 // Browser globals the modules touch: localStorage (override layer, session) and fetch (persist).
 const store = new Map();
@@ -30,7 +30,6 @@ const D = await import("../../web/js/views/review-data.js");
 const { writeRallyFields, undoRallyFields } = await import("../../web/js/ui/results.js");
 const conf = await import("../../web/js/confidence.js");
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const load = (id) => {
   const dir = path.join(root, "data", id);
   const raw = JSON.parse(readFileSync(path.join(dir, "match.json"), "utf8"));
@@ -38,8 +37,6 @@ const load = (id) => {
   return buildModel(raw);
 };
 
-let fails = 0, passes = 0;
-const check = (c, msg) => { if (c) passes++; else { fails++; console.error(`  FAIL ${msg}`); } };
 const state = () => { const ev = []; return { ev, emit: (e, x) => ev.push(e), on: () => () => {}, get: () => null }; };
 const flush = () => new Promise((r) => setTimeout(r, 0));
 
@@ -64,10 +61,9 @@ console.log("queues (synthetic)");
   check(Math.abs(w.t0 - Math.max(0, r3.start_t - D.CLIP.pre)) < 1e-9, "clip: whole rally from its start");
 }
 
-const REAL = "court7_2026-12-16";
-if (existsSync(path.join(root, "data", REAL, "match.json"))) {
+if (hasMatch(REAL_MATCH)) {
   console.log("queues (real match)");
-  const m = load(REAL);
+  const m = load(REAL_MATCH);
   const fl = D.buildQueue(m, "flagged");
   const ids = new Set(fl.map((x) => x.id));
   const adjudicated = m.rallies.filter((r) => (r.ext?.flags ?? []).includes("adjudicated_not_a_point"));
@@ -80,7 +76,7 @@ if (existsSync(path.join(root, "data", REAL, "match.json"))) {
   }
   const uns = D.buildQueue(m, "unsure");
   check(uns.length > 10 && uns.length < m.rallies.length, `unsure: a subset (${uns.length} of ${m.rallies.length})`);
-}
+} else skipPart("real match not present: real-match queues");
 
 // ---------------------------------------------------------------- answers
 console.log("answers");
@@ -196,5 +192,4 @@ console.log("session");
   check(D.loadSession(m.id, st).kind === "unsure", "a corrupt session falls back to the default");
 }
 
-console.log(`\n${passes} passed, ${fails} failed`);
-process.exit(fails ? 1 : 0);
+done();

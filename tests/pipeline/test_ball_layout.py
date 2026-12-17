@@ -1,14 +1,11 @@
 """Structure of the ball code: pipeline/ never imports tools/, the tracker parameters are one
 read-only mapping with each key once, and the burned-in masks cut the boxes they describe."""
 import ast
-import sys
 import unittest
-from pathlib import Path
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+from _lib import ROOT  # also puts pipeline/ on sys.path
 import ball_params  # noqa: E402
 from ball_camera import apply_masks  # noqa: E402
 

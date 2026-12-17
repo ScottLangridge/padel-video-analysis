@@ -3,17 +3,14 @@
 //   node tests/model/run.mjs        (needs python3 on PATH)
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { applyOverrides, normalise, buildModel, upgrade, isPoint } from "../../web/js/model.js";
+import { check, done, readMatch, root } from "../lib/harness.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const raw = JSON.parse(readFileSync(path.join(root, "data/synthetic/match.json"), "utf8"));
+const raw = readMatch("synthetic");
 const { cases } = JSON.parse(readFileSync(path.join(root, "tests/model/cases.json"), "utf8"));
 const KEYS = ["title", "teams", "players", "rallies", "shots", "events", "segments"];
 
-let fails = 0, passes = 0;
-const check = (c, msg) => { if (c) passes++; else { fails++; console.error(`  FAIL ${msg}`); } };
 
 function diff(a, b, where, out) {
   if (out.length > 5) return;
@@ -95,5 +92,4 @@ const tm = buildModel(tricky);
 const sv = tm.index.shots.get(pre.shot_id);
 check(sv.bounce && sv.bounce.event_id !== pre.id && sv.bounce.t >= sv.t, "M3: pre-serve bounce is not the serve's bounce");
 
-console.log(`\n${passes} passed, ${fails} failed`);
-process.exit(fails ? 1 : 0);
+done();
