@@ -304,6 +304,14 @@ def violations(path: Path, theta, net_ok=False, dt=0.02):
             if X[jj, 2] < NET_H + 0.05 and abs(X[jj, 0]) < HW:
                 tot += NET_H + 0.05 - X[jj, 2]
                 out.append(Prior(A[jj, 2], NET_H + 0.15 - bb[jj, 2], 0.05))
+    else:
+        # a net contact is below the tape
+        for k in range(1, path.np_):
+            if path.kinds[k] == NET:
+                z = float(path.M[k][2] @ theta + path.m[k][2])
+                if z > NET_H:
+                    tot += z - NET_H
+                    out.append(Prior(path.M[k][2], NET_H - 0.1 - path.m[k][2], 0.05))
     return out, tot
 
 
@@ -330,11 +338,12 @@ def contact_sign_violation(path: Path, theta) -> float:
 
 class WindowCands:
     """Candidates of one rally window: frame index, time, raw px, normalised coords, quality,
-    inside-person flag. Sorted by frame."""
+    inside-person flag, verifier score (0..1, ball_verify; 0.5 when unknown). Sorted by frame."""
 
-    def __init__(self, fr, uv, n, q, inp, fps):
+    def __init__(self, fr, uv, n, q, inp, fps, vs=None):
         o = np.argsort(fr, kind="stable")
         self.fr, self.uv, self.n, self.q, self.inp = fr[o], uv[o], n[o], q[o], inp[o]
+        self.vs = np.full(len(fr), 0.5) if vs is None else np.asarray(vs, float)[o]
         self.t = self.fr / fps
         self.fps = fps
 
@@ -367,8 +376,9 @@ class FitResult:
 P2 = dict(
     sigma_px=2.0,          # detection noise
     gate_px=6.0, gate_rel=0.15,   # truncation threshold (px) + share of the image speed (px/frame)
-    inp_pen=16.0,          # extra (px/sigma)^2 cost of a candidate inside a person box
-    q_pen=6.0,             # extra (px/sigma)^2 cost of a weak candidate (x (1 - quality prior))
+    inp_pen=16.0,          # extra (px/sigma)^2 cost of a candidate inside a person box (x (1 - verifier))
+    q_pen=3.0,             # extra (px/sigma)^2 cost of a weak candidate (x (1 - quality prior))
+    v_pen=10.0,            # extra (px/sigma)^2 cost of a candidate the verifier rejects (x (1 - verifier))
     lam_contact=6.0,       # model-selection cost per contact (in units of a missed frame)
     viol_w=400.0,          # cost per metre of remaining physical violation
     sign_w=10.0,           # cost per m/s of wrong-direction contact speed
@@ -441,7 +451,7 @@ class Fitter:
         per-frame truncated cost sum, number of frames)."""
         return self.associate_fn(lambda t: path.pos(theta, t), t0, t1, gate_scale)
 
-    def associate_fn(self, posfn, t0, t1, gate_scale=1.0):
+    def associate_fn(self, posfn, t0, t1, gate_scale=1.0, strict=False):
         """associate() for any trajectory function posfn(times) -> (N, 3)."""
         C, prm = self.C, self.prm
         fa, fb = int(np.ceil(t0 * C.fps - 1e-6)), int(np.floor(t1 * C.fps + 1e-6))
@@ -467,9 +477,15 @@ class Fitter:
         if len(idx):
             k = C.fr[idx] - fa
             d = np.linalg.norm(C.n[idx] - pn[k], axis=1) * self.f
-            pen = prm["inp_pen"] * C.inp[idx] + prm["q_pen"] * (1.0 - C.q[idx])
+            vs = C.vs[idx]
+            pen = (prm["inp_pen"] * C.inp[idx] * (1.0 - vs) + prm["q_pen"] * (1.0 - C.q[idx])
+                   + prm["v_pen"] * (1.0 - vs))
             c = (d / prm["sigma_px"]) ** 2 + np.where(self.trusted[idx], 0.0, pen)
-            c = np.where(ok[k] & (d < gate[k]), c, np.inf)
+            # strict: a candidate costing more than a miss is not taken (a head or a racket the
+            # verifier rejects needs the path to pass very close). The hypothesis search keeps them
+            # (they cost no more than a miss, and they give the early rounds a foothold); the final
+            # refit and the reported inliers are strict.
+            c = np.where(ok[k] & (d < gate[k]) & ((c < T2[k]) | (not strict)), c, np.inf)
             o = np.lexsort((c, k))
             k_s, c_s = k[o], c[o]
             first = np.r_[True, k_s[1:] != k_s[:-1]]
@@ -671,7 +687,10 @@ class Fitter:
             n = len(T)
             bounds = {i: (T[0] + 0.02, T[-1] - 0.02) for i in range(1, n - 1)}
             free = list(range(1, n - 1))
-            r = self.fit_fixed(full, T, priors_fn, None, rounds=4, theta0=r1.theta, gates=(3.0, 2.0, 1.4, 1.0))
+            # init: when theta0 does not fit the expanded path (piece count changed with the times),
+            # the first association still follows the stage-1 path, not the priors alone
+            r = self.fit_fixed(full, T, priors_fn, None, rounds=4, theta0=r1.theta, gates=(3.0, 2.0, 1.4, 1.0),
+                               init=r1)
             if free:
                 r, T, _ = self.optimise_times(full, T, priors_fn, free, bounds, None, steps=(0.04, 0.02),
                                               start=r, max_sweeps=1)
@@ -839,7 +858,7 @@ def refine(cam, C: WindowCands, res: FitResult, start_prior, end_prior, sigma_px
     parameters are the start position, the velocity of each piece and the contact times; the
     model is the quadratic-drag Chain. Observations: candidate indices `idx` (default: the
     flight's associated detections). init: start from this Chain instead of the linear fit.
-    Returns (Chain, cost)."""
+    Returns (Chain, cost). max_nfev=0: no optimisation, the cost of the start point."""
     from scipy.optimize import least_squares
     tr = init if init is not None else PathTraj(res)
     T, kinds = np.asarray(tr.T, float).copy(), list(tr.kinds)
@@ -886,6 +905,9 @@ def refine(cam, C: WindowCands, res: FitResult, start_prior, end_prior, sigma_px
             Pk, vin, vout = ch.contact(k)
             e, se, a_t, sa = REST[kind]
             r = [(Pk[ax] - val) / 0.003]
+            if kind == NET:         # the net is a wall below the tape only
+                r.append(max(0.0, float(Pk[2]) - NET_H) / 0.02)
+                r.append(max(0.0, abs(float(Pk[0])) - HW) / 0.02)
             for d in range(3):
                 if d == ax:
                     r.append((vout[d] + e * vin[d]) / (se * abs(vin[d]) + 0.8))
@@ -899,12 +921,18 @@ def refine(cam, C: WindowCands, res: FitResult, start_prior, end_prior, sigma_px
                np.maximum(0, (np.abs(X[:, 1]) - HL) * (X[:, 2] < 4.0)),
                np.maximum(0, MIN_CAM_DIST - np.linalg.norm(X - CAMERA_C, axis=1)) if CAMERA_C is not None
                else np.zeros(len(X))]
+        if end_prior is not None:
+            # the point went on (a next hit): the ball stayed inside the court volume at any height
+            pen += [np.maximum(0, np.abs(X[:, 0]) - (HW + 0.3)), np.maximum(0, np.abs(X[:, 1]) - (HL + 0.3))]
         if not net_ok:
             cross = np.sign(X[:-1, 1]) * np.sign(X[1:, 1]) < 0
             pen.append(np.maximum(0, NET_H - X[:-1, 2]) * cross * (np.abs(X[:-1, 0]) < HW))
         out.append(np.concatenate(pen) / 0.03)
         return np.concatenate(out)
 
+    if max_nfev == 0:            # evaluate the cost of the start point only
+        r = fun(x0)
+        return unpack(x0), float(0.5 * f_scale ** 2 * np.sum(2.0 * (np.sqrt(1.0 + (r / f_scale) ** 2) - 1.0)))
     try:
         sol = least_squares(fun, x0, bounds=(lo, hi), loss="soft_l1", f_scale=f_scale, max_nfev=max_nfev,
                             x_scale="jac")
@@ -913,6 +941,59 @@ def refine(cam, C: WindowCands, res: FitResult, start_prior, end_prior, sigma_px
     except Exception:
         x, cost = x0, float("nan")
     return unpack(x), cost
+
+
+def drop_contact(chain: "Chain", k: int) -> "Chain":
+    """The chain without boundary k (the piece before it runs on to the next boundary)."""
+    T = np.delete(np.asarray(chain.T, float), k)
+    kinds = [x for i, x in enumerate(chain.kinds) if i != k]
+    return Chain(T, kinds, chain.p0, np.delete(chain.v, k, axis=0))
+
+
+def contact_evidence(cam, C: WindowCands, chain: "Chain", idx, start_prior, end_prior, max_nfev=60) -> list:
+    """Per interior contact of `chain` (one value per boundary 1..K, in order): how much worse the
+    best path without that contact explains the same detections and hit priors (cost units of
+    refine, ~ (px / sigma)^2 / 2 per point). A contact the data needs scores high; a contact the
+    path could do without (an unseen rebound guessed from a change of direction) scores near 0."""
+    _, c_with = refine(cam, C, None, start_prior, end_prior, idx=idx, init=chain, max_nfev=0)
+    out = []
+    for k in range(1, len(chain.T) - 1):
+        try:
+            _, c_wo = refine(cam, C, None, start_prior, end_prior, idx=idx, init=drop_contact(chain, k),
+                             max_nfev=max_nfev)
+        except Exception:
+            c_wo = float("nan")
+        out.append(float(c_wo - c_with) if np.isfinite(c_wo) else float("nan"))
+    return out
+
+
+def energy_gain(chain: "Chain") -> float:
+    """Largest speed gain (m/s) at a passive contact (0 when none gains). Contacts on the hitter's
+    own side within 0.6 s of the hit are left out: there a 'bounce' that speeds the ball up is
+    usually the incoming ball's bounce followed by the hit (an early Astra hit time, `before_hit`)."""
+    g = 0.0
+    own = np.sign(chain.p0[1])
+    for k in range(1, len(chain.T) - 1):
+        if chain.kinds[k] in PLANE:
+            P_, vin, vout = chain.contact(k)
+            if np.sign(P_[1]) == own and chain.T[k] - chain.T[0] < 0.6:
+                continue
+            g = max(g, float(np.linalg.norm(vout) - np.linalg.norm(vin)))
+    return g
+
+
+def ray_aligned_s(cam, chain: "Chain", min_speed=4.0, max_img_px=1.0, fps=50.0) -> float:
+    """Seconds of the path that move fast in 3D (> min_speed m/s) but barely in the image
+    (< max_img_px px per frame): motion along the camera ray. A real ball does that only for an
+    instant; a long stretch is a degenerate fit that explains a still blob (or nothing) by a ball
+    flying towards or away from the lens."""
+    t = np.arange(chain.T[0], chain.T[-1], 1.0 / fps)
+    if len(t) < 3:
+        return 0.0
+    X = chain.pos(t)
+    img = np.linalg.norm(np.diff(cam.project_norm(X), axis=0), axis=1) * cam.f
+    sp = np.linalg.norm(np.diff(X, axis=0), axis=1) * fps
+    return float(np.sum((img < max_img_px) & (sp > min_speed)) / fps)
 
 
 # ---------------------------------------------------------------------------
@@ -944,8 +1025,8 @@ def outcome_of(tr, hitter_side: str, is_serve: bool, server_x: float | None = No
             continue
         X, vin, vout = tr.contact(k)
         t = float(tr.T[k])
-        c = {"kind": kind, "t": t, "pos": X, "v_in": vin, "v_out": vout}
         after_net = crossed_t is not None and t >= crossed_t - 1e-6
+        c = {"kind": kind, "t": t, "pos": X, "v_in": vin, "v_out": vout, "k": k, "after_net": after_net}
         if kind == FLOOR:
             c["type"] = "bounce"
             if outcome is None:

@@ -5,20 +5,30 @@ candidates in every source frame (50 fps, full resolution), then fits each **fli
 racket hit to the next) as a piecewise 3D ballistic path through the calibrated camera. The path
 has floor bounces, glass/fence rebounds and net contacts. The output is a 25 Hz track, the contact
 events (bounce with in/out, wall with which wall, net, hit) and an outcome guess per flight. The
-stage runs on the CPU only (OpenCV, numpy, scipy; no learned model). `pipeline/ball_flight.py`
-contains the flight model and the fitter.
+stage runs on the CPU only (OpenCV, numpy, scipy, and a 44 k-parameter torch CNN).
+`pipeline/ball_flight.py` contains the flight model and the fitter. `pipeline/ball_verify.py`
+contains the candidate verifier (v3), a tiny CNN that scores "is this candidate the ball".
 
 ```
+.venv/bin/python pipeline/ball_verify.py score          # verifier score of every cached candidate (parallel, resumable)
 .venv/bin/python pipeline/ball.py track                 # every rally: candidates + flights (parallel, resumable)
 .venv/bin/python pipeline/ball.py track --rallies r031  # some rallies
 .venv/bin/python pipeline/ball.py export                # rally checkpoints -> work/<match>/ball.json
-.venv/bin/python pipeline/ball.py check --rallies r031  # eye-check sheet -> work/ball_check/v2/check_r031.jpg
+.venv/bin/python pipeline/ball.py check --rallies r031  # eye-check sheets -> work/ball_check/v3/check_r031_{s,e}.jpg
 ```
+
+Order for a new match: `ball.py track` once creates the candidate caches (and tracks without
+verifier scores, with a warning), then `ball_verify.py score`, then delete
+`work/<match>/ball/rallies/` and run `ball.py track` again. The verifier weights are
+`pipeline/models/ball_verifier.pt` (180 KB). To retrain them (weak labels from a v2-style run,
+see Method §1b): `ball_verify.py dataset` then `ball_verify.py train` (~25 min of decoding and
+~5 min of training on this machine).
 
 Options: `--match` (default court7_2026-12-16) and `--workers` (default 6 processes).
 
 Inputs:
-- the source video (`video.source.path` of `data/<match>/match.json`);
+- the source video: `video.source.path` of `data/<match>/match_config.json` (pipeline/config.py).
+  The stage stops when it is missing; it never guesses between videos;
 - `data/<match>/calibration.json` (`camera` pose and `distortion` lens, through `pipeline/model.py`);
 - `data/<match>/astra/annotations.json`: rallies (`start_s`, `end_s`) and hits (`t`, `player`,
   `shot_type`), timed to about ±0.1–0.25 s;
@@ -32,7 +42,10 @@ Inputs:
 | file | content |
 |---|---|
 | `cands/cands_<t0>_<t1>.npz` | raw candidates of a rally window (`start_s − 1` .. `end_s + 1`): frame, u, v, size, peak/mean difference, colour, crowd |
-| `rallies/<rally id>.json` | the rally record: flights with fitted path (`chain`), contacts, outcome, inlier frames, quality, timing (or `{"id", "error"}`) |
+| `verif/verif_<t0>_<t1>.npy` | verifier score per candidate of the window (file row order); `WEAK` (0.15) for candidates below the peak-difference floor, NaN at the window edges |
+| `rallies/<rally id>.json` | the rally record: flights with fitted path (`chain`), contacts, outcome, inlier frames and their verifier scores, contact evidence, quality flags, timing (or `{"id", "error"}`) |
+| `rallies_v2/` | the v2 records, kept for comparison (not read by the stage) |
+| `verif_train/<rally id>.npz` | verifier training crops and weak labels (`ball_verify.py dataset`; 2 GB, can be deleted) |
 | `track.log` | log of the full run |
 
 ### `work/<match>/ball.json` (`padel-ball/2`)
@@ -47,7 +60,10 @@ SCHEMA §2: x across, y along, z up, origin at the centre of the net on the floo
   it.
   - `conf` is the flight quality × 0.85^(frames to the nearest supported detection − 1). A sample
     with conf ≥ 0.5 is a detection or lies within a few frames of one. A lower conf is a physics
-    extrapolation: a lob above the frame, an occlusion, or the far end of a flight.
+    extrapolation: a lob above the frame, an occlusion, or the far end of a flight. Detections the
+    verifier rejects (score < 0.25) do not count as support (v3).
+  - A terminal flight's track stops 0.1 s after the ball goes dead (`flights[].t_dead`, v3): no
+    track of the ball rolling, being caught or picked up after the point.
 - `events` (sorted by `t`):
   - All events have `type`, `t`, `court` [x, y], `z`, `px` [u, v] (where it projects; it can be
     outside the frame), `conf`, `rms_px` (the flight's fit residual) and `ext`. `ext` has
@@ -65,15 +81,21 @@ SCHEMA §2: x across, y along, z up, origin at the centre of the net on the floo
   - `net`: the ball meets the net plane below the tape.
   - The event `conf` is the flight quality × 1 if supported detections exist within 0.1 s on both
     sides of the contact, × 0.75 if on one side only, × 0.4 if on neither (the contact is
-    extrapolated).
-  - **Use `conf ≥ 0.5`** for decisions. On the evaluation rallies 80 % of those events were right,
-    against 2 of 13 below 0.5 (see Accuracy).
+    extrapolated). For `wall` and `net` (v3) it is also × clip(evidence / 8, 0.25, 1).
+  - `ext.evidence` (v3): how much worse the best path *without* this contact explains the same
+    detections and hit priors (refine cost units, ≈ (px/σ)²/2 per detection). Near 0: the path
+    could do without the contact (an unseen rebound guessed from a change of direction).
+  - Dead-ball contacts are not reported (v3, see Method §4).
+  - **Use `conf ≥ 0.5`** for decisions. On the 10 evaluation rallies 95 % of those events were
+    right in v3 (81 % in v2; see Accuracy).
 - `flights`: one record per flight:
   - identity and anchor: `id`, `rally_id`, `index` (hit index in the Astra rally), `hitter`,
     `shot_type`, `side` (hitter's half);
   - times: `t0`, `t1` (refined hit times; for a terminal flight `t1` is the end of the fitted span),
     `t_astra`, `terminal` (no next hit in the same point);
-  - result: `contacts` (contact kinds in order, e.g. `["F", "BF"]`) and `outcome`, one of:
+  - result: `contacts` (kinds of the reported contacts in order, e.g. `["F", "BF"]`; the `chain`
+    can have more, after `t_dead`), `t_dead` (terminal flights: when the ball went dead, else
+    null) and `outcome`, one of:
     - `in`: first bounce in;
     - `volleyed`: played before any contact;
     - `out_back`, `out_left`, `out_right`: glass/fence before the bounce, or a bounce outside the
@@ -83,6 +105,9 @@ SCHEMA §2: x across, y along, z up, origin at the centre of the net on the floo
     - `unknown`: a terminal flight with no contact in its span;
   - fit: `first_bounce_in`, `quality` (0..1), `n_inliers`, `n_frames`, `rms_px`, `margin` (cost gap
     to the second-best contact sequence; low = ambiguous);
+  - sanity flags (v3): `ray_s` (seconds the path moves > 4 m/s in 3D but < 1 px per frame in the
+    image: motion along the camera ray) and `energy_gain` (largest speed gain in m/s at a floor,
+    glass or net contact). Above 0.3 s or 1.5 m/s the flight's quality is × 0.3;
   - `chain`: the fitted path. `T` holds the boundary times and `kinds` the boundary kinds (`hit`,
     `F`, `BN`, `BF`, `L`, `R`, `N`, `end`). `p0` is the start position. `v` is the velocity at the
     start of each piece. `ball_flight.Chain.from_dict(chain).pos(t)` evaluates the path at any time.
@@ -126,6 +151,49 @@ segment made mostly of them (a head, a foot, a hand) is rejected.
 
 Person boxes (players stage) flag the candidates inside a padded box. Each candidate carries a
 quality prior `q` and an in-person flag. The flight fit uses both as association penalties.
+
+**Static blobs** (v3): a candidate with at least 12 others within 3 px over ±25 frames (its own
+±2 frames not counted) is a still blob: a ball lying on the floor, a lamp, a still part of a
+person. A path running along the camera ray can explain it as a ball flying towards the lens.
+Static candidates never seed, and their verifier score is × 0.2.
+
+### 1b. Candidate verifier (v3, `pipeline/ball_verify.py`)
+
+A tiny CNN scores each candidate: P(this blob is the ball in play).
+
+- Input: a 32×32 crop at full resolution around the candidate (B, G, R, |G − G_prev|,
+  |G − G_next|), the same 5 channels over a 64×64 context averaged to 32×32 (a head on a body, a
+  racket in a hand, an empty floor), and 8 blob features (size, box, peak/mean difference, crowd,
+  image position).
+- Net: conv 10→12 (stride 2), conv 12→24 + pool, conv 24→32 + pool, FC 520→64→1; 44 k
+  parameters, 1.4 MFLOP per candidate.
+- Weak labels from the v2 run (`label_rally`): positives are inliers of well-fitted flights
+  (rms ≤ 2.6 px, ≥ 15 inliers, observed share ≥ 0.4), more than 0.12 s from either hit, within
+  3 px of the path, with ≥ 6 inliers in ±4 frames (≥ 8 inside a person box). Negatives are the
+  other candidates of the same frames, more than 25 px from the ball: a third of those inside a
+  person box (heads, rackets, feet), and the others sampled by strength.
+- Data: 185 rallies (the 10 evaluation rallies are never used), 148 for training and 37 held out
+  for validation; 120 k training samples (24 k positive). 5 epochs, AdamW, flips; ~4 min.
+- Held-out rallies (weak labels): at 0.5, precision 0.96 and recall 0.98; 0.3 % of in-person
+  negatives score ≥ 0.5.
+- Hand check (`ball_verify.py sheet`, `work/ball_check/v3/verifier_check.jpg`): 40 decisions on
+  the evaluation rallies, 2 high and 2 low per rally among candidates with q ≥ 0.15. Of 20 scored
+  ≥ 0.5: 14 on a ball, 3 not (2 shoes, people behind the fence), 3 unclear. Of 20 scored < 0.5:
+  19 not a ball, 1 unclear. So real precision at 0.5 is ~70–82 % (lower than the weak labels
+  say: shoes and pale blobs near the feet fool it), and a rejection is nearly always right.
+- Scoring: every candidate with a peak difference ≥ 18 (78 % of all; 99.9 % of the positives) is
+  scored from the window's frames (decoded as the detector decoded them); weaker ones get 0.15.
+
+How the tracker uses the score `s`:
+- seeds only from candidates with s ≥ 0.2; the 3D segment extension ignores s < 0.03; a segment
+  made mostly of unverified in-person candidates is rejected;
+- association cost of a candidate: (d/σ)² + 16·inside_person·(1 − s) + 3·(1 − q) + 10·(1 − s)
+  (v2: 16·inside_person + 6·(1 − q)). A head or racket the verifier rejects costs more than a
+  miss, so it is only taken when the path passes within a few px;
+- the final refit and the reported inliers are **strict**: a candidate whose cost exceeds the miss
+  cost is not an inlier. The hypothesis search keeps them, because they give the early rounds of
+  a fit a foothold (making the search strict too lost whole flights);
+- inliers with s < 0.25 do not support the track `conf` or event `conf`.
 
 ### 2. Trusted pieces of flight
 
@@ -255,6 +323,10 @@ The cost of a hypothesis adds:
 - a floor bounce less than 0.2 s after the hit is not allowed (it is the server's pre-serve bounce
   or a mis-timed anchor).
 
+**Restart** (v3). A flight that shares its start with the previous flight's end (hit time, and
+the end position when that end was well supported) and then finds fewer than max(5, 15 %) inliers
+is fitted again from the hitter prior, with its hit time free: the previous end was wrong.
+
 **Final refinement.** The selected hypothesis is refitted in true reprojection error with
 `scipy.optimize.least_squares`:
 - model: the quadratic-drag `Chain`, integrated in ≤ 0.1 s closed-form steps with the drag
@@ -264,11 +336,25 @@ The cost of a hypothesis adds:
 - residuals: the stage-2 inliers, the hit and contact priors, and the physical penalties.
 
 It runs twice, with one re-association in between. This removes the bias of the linear-drag
-approximation near bounces (15–25 px before).
+approximation near bounces (15–25 px before). v3 adds two one-sided penalties: a non-terminal
+flight (the point went on) stays inside the court volume at any height (|x| ≤ 5.3, |y| ≤ 10.3 m),
+and a net contact is below the tape (z ≤ 0.9 m, |x| ≤ 5 m; the linear stage has the same penalty).
+v2 had fitted a "net" contact at 2.4 m.
+
+**Sanity flags** (v3): `ray_s` and `energy_gain` (see Outputs) flag degenerate fits (a still
+blob explained by motion along the camera ray) and unphysical ones (a bounce that speeds the ball
+up: usually a missed Astra hit). Own-side contacts within 0.6 s of the hit are not counted for the
+energy gain: there a speed-up is the incoming ball's bounce followed by the hit (`before_hit`).
 
 **Bridging.** A lob that leaves the top of the frame, a flight hidden by a player, or the unseen
 last metre before the near glass are all covered by the fitted physics: the path is continuous
 from hit to hit. Such samples have a low `conf` in the track.
+
+**Contact evidence** (v3). For each contact of the final path, the path without it (that
+boundary removed, refitted with the same detections and priors) is compared with the path with it.
+The cost difference is `evidence`. A floor bounce that the detections show scores hundreds to
+thousands; a rebound that nothing shows scores near 0. Wall and net contacts carry it in their
+`conf` (× clip(evidence / 8, 0.25, 1)).
 
 **Events and outcome.** Contacts come from the selected path. The first contact after the path
 crosses the net decides the outcome:
@@ -277,6 +363,13 @@ crosses the net decides the outcome:
 - a glass or fence contact first is `out_back`, `out_left` or `out_right`;
 - a bounce on the hitter's own side, or a net contact, is `net`.
 
+**Dead ball** (v3, `live_contacts`). After the last hit of a point (a terminal flight), the ball
+goes dead at the deciding contact: an out bounce, a glass/fence contact before the bounce, the net,
+or, after a bounce in, the next floor bounce (back/side glass rebounds in between stay). Contacts
+after it, and any contact later than Astra's rally end + 0.3 s, are not reported. The terminal
+flight's track stops 0.1 s after `t_dead`. Without a deciding contact, `t_dead` is the rally end
++ 0.3 s.
+
 ### Learned detectors (considered, not used)
 
 TrackNet-style heatmap networks (TrackNetV2/V3, tennis/badminton weights on GitHub) and small YOLO
@@ -284,12 +377,56 @@ ball detectors exist, but (a) their training footage is broadcast tennis/badmint
 viewpoint, ball size and background, (b) a TrackNet forward pass at 512x288 costs several GFLOPs,
 about 0.2–0.5 s per frame on two loaded CPU cores, i.e. 10+ hours for the rally time of one match
 at 50 fps, and (c) the classical candidates already contain the ball in nearly every frame where it
-is visible: the errors are in association, which the 3D fit addresses. A learned *verifier* on the
-few candidates that seed tracks (a tiny CNN on 32x32 crops, trained on crops labelled by this
-tracker) is the better next step if precision needs to rise.
+is visible: the errors are in association, which the 3D fit addresses. v3 adds a learned
+*verifier* on the candidates instead (§1b): 1.4 MFLOP per candidate, trained on this match's own
+footage with labels from the tracker.
 
 
 ## Accuracy
+
+### v3 vs v2 (the same 10 rallies, the same protocol)
+
+Rallies: the five v2 evaluation rallies (r018, r019, r027, r028, r031) and the five v2 spot-check
+rallies (r075, r123, r162, r165, r191). None of them was used to train the verifier. For each
+version, `ball.py check` draws 12 random 25 Hz samples with conf ≥ 0.5 per rally (seed 0; the
+draws differ because the confident sets differ) and a 3-frame strip at every reported contact.
+Every crop was judged by eye. Sheets: `work/ball_check/v3/v2/` and `work/ball_check/v3/v3/`.
+
+| 120 samples, conf ≥ 0.5 | v2 | v3 |
+|---|---|---|
+| clearly on the ball | 68 (57 %) | 82 (68 %) |
+| plausible (ball-like blob on the path) | 21 | 22 |
+| wrong (head, racket, shoe, empty) | 28 (23 %) | 15 (12.5 %) |
+| unclear | 3 | 1 |
+
+| contacts | v2 | v3 |
+|---|---|---|
+| reported, all conf | 116, 63 right (54 %) | 108, 66 right (61 %) |
+| conf ≥ 0.5 | 77, 62 right (81 %) | 61, 58 right (95 %) |
+| walls, all conf | 18, 2 right | 14, 2 right |
+| walls, conf ≥ 0.5 | 7, 2 right | 1, 1 right |
+
+- Coverage (25 Hz instants of play in the 10 rallies, 5779): with a position 89 % → 87 %, with
+  conf ≥ 0.5 54 % → 47 %. v3 trades some coverage for precision: rejected detections no longer
+  count as support.
+- Precision: the wrong confident samples halve. The verifier keeps the paths off heads and
+  rackets at flight ends, and the pre-serve stretch where v2 tracked a player's shirt is gone.
+- Contacts: at conf ≥ 0.5 nearly every reported contact is right. 4 fewer right ones pass 0.5
+  (62 → 58). Two dead-ball "bounces" remain: a second bounce fitted on the ball in a player's
+  hand (conf 0.75), and a pick-up at conf 0.
+- Walls: detection did not improve (2 right in both). The velocity reversal near |y| = 10 or
+  |x| = 5 after a bounce is already a hypothesis of the fit (`F B`, `F L`, ...). What the eye
+  check shows is that most reported walls are not visible: the near glass is below the frame, and
+  at the far glass the ball is hidden by the player. The evidence test makes the confidence honest:
+  only one wall passed 0.5, and it was right. One correct v2 back-glass rebound (r162) became a
+  floor bounce next to the glass in v3. Treat walls as hints.
+- Visual QA items (meta/reviews/2026-12-17-astra-visual-qa.md, R029 1199–1214 s): the lob that
+  started on the side-wall line in v2 (x = −5.1 m; 8 inliers, rms 4 px) now stays inside (|x| ≤ 2.9 m). The flight that
+  rose to 5 m after a bounce at the far glass is flagged (`energy_gain` 4.8 m/s, quality × 0.3).
+  The near-vertical image fill at 1209.6–1212.1 s has no detection at all (0 inliers, conf 0): it is
+  a physics fill between two hitters, now drawn at conf 0.
+
+### v2 vs v1
 
 v1 (the previous tracker: free segments linked at junctions, no rally context) and v2 were run on
 the same rallies: r018, r019, r027, r028 and r031, which cover the three v1 test windows 913–943,
@@ -380,13 +517,16 @@ is ~15 min at 6 processes; the actual 24.6 min reflects the shared machine.
 ## Failure modes
 
 - **Flight ends inside the player**: the last frames before a hit are next to the player's head,
-  racket or feet. Association there takes clutter sometimes (most of the wrong precision samples).
-- **Terminal flights**: after the last hit the ball is caught, rolls, or leaves the frame.
-  Contacts there (often net or wall guesses) are wrong more often. Fusion only uses the first
-  contact after the last hit.
+  racket or feet. v3's verifier rejects most of these, but shoes and pale blobs near the feet
+  still score high sometimes.
+- **Fragile flights**: a flight with no trusted segment depends on the hitter priors; when Astra's
+  hitter position is off, the fit can settle on a path with few inliers (v3 restarts it once from
+  the hitter; some still end with 0–5 inliers and conf 0).
+- **Terminal flights**: after the last hit the ball is caught, rolls, or leaves the frame. v3
+  drops the contacts after the deciding one, but a "second bounce" can still be a ball in a hand.
 - **Wall contacts** are rarely observed: the near back glass is below the frame, the far glass is
-  small and busy. They are mostly inferred from the change of direction. Trust them only at
-  conf ≥ 0.5 and with a good `margin`.
+  small and busy. They are mostly inferred from the change of direction; `ext.evidence` says how
+  much the data needs each one. Trust them only at conf ≥ 0.5.
 - **Astra hit errors**: a missed hit merges two flights into one, so the fit needs an extra contact
   or misses one half. An extra hit splits a flight. Hit times further off than ±0.5 s cannot be
   refined.
@@ -398,8 +538,8 @@ is ~15 min at 6 processes; the actual 24.6 min reflects the shared machine.
 
 ## Next steps
 
-1. A learned verifier on the candidates near flight ends (32×32 crops, labelled by confident v2
-   flights), to stop associating heads and rackets.
+1. Retrain the verifier on v3's own output (a second round of weak labels, with positives near
+   the players) and add hard negatives from shoes; check by eye again.
 2. Use the rally's ending (endings.json, fusion) to constrain the terminal flight's outcome.
 3. Per-match calibration of the restitution and drag from the confident flights.
 4. Audio onsets to sharpen hit and bounce times (v1 had an A/V offset estimate: δ ≈ +0.05 s).

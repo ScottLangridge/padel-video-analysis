@@ -40,7 +40,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import model  # noqa: E402  (canonical geometry)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = "2.0"
+VERSION = "3.0"
 
 G = np.array([0.0, 0.0, -9.81])
 # quadratic drag constant k = 0.5 * rho * Cd * A / m  (padel ball: 57 g, 6.5 cm, Cd ~ 0.55)
@@ -72,7 +72,11 @@ P = dict(
     bounds=(HW + 0.5, HL + 0.7, -0.35, 12.0),  # |x|, |y|, z_min, z_max (m) a ball can be at
     max_speed=45.0,                           # m/s
     min_cam_dist=3.0,
-    max_in_person=0.5,                        # max fraction of a segment's inliers inside person boxes                         # m: no play within this distance of the camera
+    max_in_person=0.5,                        # max fraction of a segment's inliers inside person boxes (and not verified)
+    # verifier (ball_verify)
+    verif_seed_min=0.2,                       # seeds only from candidates scoring at least this
+    verif_any_min=0.03,                       # 3D extension ignores candidates scoring below this
+    verif_support=0.25,                       # inliers scoring below this do not support conf
     # events
     bounce_z=0.35, wall_margin=0.45, net_y=0.6,
     hit_reach=1.4, hit_max_z=3.0,
@@ -265,6 +269,7 @@ class Cands:
 
     def __init__(self, arr: np.ndarray, cam: Camera, fps: float):
         order = np.argsort(arr[:, 0], kind="stable")
+        self.order = order
         self.a = arr[order].astype(np.float64)
         self.fr = self.a[:, 0].astype(np.int64)
         self.uv = self.a[:, 1:3]
@@ -280,6 +285,39 @@ class Cands:
         self.q = np.clip((dm - 15) / 50, 0, 1) / (1 + np.maximum(crowd, 0) / 30)
         self.seedable = self.q >= P["seed_min_q"]
         self.inp = np.zeros(len(self.a), bool)      # inside a (padded) person box
+        self.vs = np.full(len(self.a), 0.5)         # verifier score (ball_verify), 0.5 = unknown
+        self.static = np.zeros(len(self.a), bool)   # a still blob (mark_static)
+        self.has_vs = False
+
+    def set_scores(self, s_raw: np.ndarray | None):
+        """Verifier scores in the raw (file) row order. Candidates the verifier rejects do not seed
+        tracklets; unscored ones (NaN: window edges) stay neutral."""
+        if s_raw is None or len(s_raw) != len(self.a):
+            return
+        s = np.asarray(s_raw, float)[self.order]
+        self.vs = np.where(np.isfinite(s), s, 0.5)
+        self.has_vs = True
+        self.seedable &= self.vs >= P["verif_seed_min"]
+
+    def mark_static(self, radius=3.0, half_frames=25, min_count=12):
+        """Flag static blobs: a candidate with at least min_count others within `radius` px over
+        +-half_frames frames (not counting its own +-2 frames). A ball in play does not sit still in
+        the image for a second; a ball lying on the floor, a flickering light or a still part of a
+        person does, and a path running along the camera ray can 'explain' it as a moving ball.
+        Static candidates count as rejected by the verifier (score x 0.2)."""
+        if len(self.a) == 0:
+            return
+        from scipy.spatial import cKDTree
+        k = radius / half_frames
+        pts = np.c_[self.uv, self.fr * k]
+        tree = cKDTree(pts)
+        # Chebyshev ball: |du|, |dv| <= radius and |df| <= half_frames
+        nb = tree.query_ball_point(pts, r=radius, p=np.inf, return_length=True)
+        own = cKDTree(np.c_[self.uv, self.fr * (radius / 2.0)]).query_ball_point(
+            np.c_[self.uv, self.fr * (radius / 2.0)], r=radius, p=np.inf, return_length=True)   # +-2 frames
+        self.static = nb - own >= min_count
+        self.vs = np.where(self.static, self.vs * 0.2, self.vs)
+        self.seedable &= ~self.static
 
     def mark_people(self, boxes: np.ndarray, pad_rel=0.12, pad_px=10, max_dt=0.11):
         """boxes: (M, 5) rows [t, x1, y1, x2, y2] (person detections, any rate). Candidates inside
@@ -579,7 +617,7 @@ def _extend(C: Cands, cam: Camera, tr: Traj, used: np.ndarray, prm=P) -> Traj:
             if abs(X[0]) > bx or abs(X[1]) > by or X[2] < zmin or X[2] > zmax:
                 break
             cand = C.at(f)
-            cand = cand[~used[cand]]
+            cand = cand[~used[cand] & (C.vs[cand] >= prm["verif_any_min"])]
             took = False
             if len(cand):
                 pn = cam.project_norm(X[None])[0]
@@ -620,7 +658,7 @@ def build_segments(C: Cands, cam: Camera, tracklets: list, prm=P) -> list:
             continue
         tr = _extend(C, cam, tr, used, prm)
         if (len(tr.idx) < prm["seg_min_inliers"] or tr.rms > prm["seg_max_rms"]
-                or not plausible(tr, prm) or C.inp[tr.idx].mean() > prm["max_in_person"]):
+                or not plausible(tr, prm) or (C.inp[tr.idx] & (C.vs[tr.idx] < 0.5)).mean() > prm["max_in_person"]):
             continue
         used[tr.idx] = True
         segs.append(tr)
@@ -841,8 +879,13 @@ def load_window_cands(match: str, t0: float, t1: float, cam: Camera, fps=50.0):
         return None
     arr = np.load(p)["cands"]
     f0, f1 = t0 * fps, t1 * fps
-    arr = arr[(arr[:, 0] >= f0) & (arr[:, 0] < f1)]
-    return Cands(arr, cam, fps)
+    m = (arr[:, 0] >= f0) & (arr[:, 0] < f1)
+    C = Cands(arr[m], cam, fps)
+    sp = os.path.join(d, "verif", os.path.basename(p).replace("cands_", "verif_").replace(".npz", ".npy"))
+    if os.path.exists(sp):
+        C.set_scores(np.load(sp)[m])
+    C.mark_static()
+    return C
 
 
 def proposals(C: Cands, cam: Camera, prm=P) -> list:
@@ -894,7 +937,9 @@ def track_rally(rally: dict, cam: Camera, players: Players, match: str, pad=1.0,
         return None
     C.mark_people(load_person_boxes(match, t0, t1))
     segs = proposals(C, cam)
-    W = bf.WindowCands(C.fr, C.uv, C.n, C.q, C.inp.astype(float), C.fps)
+    if not C.has_vs:
+        print(f"[ball] {rally['id']}: no verifier scores (python pipeline/ball_verify.py score)", file=sys.stderr)
+    W = bf.WindowCands(C.fr, C.uv, C.n, C.q, C.inp.astype(float), C.fps, C.vs)
     # (Cands is already sorted by frame, stable, so W's indices are C's indices)
     fitter = bf.Fitter(cam, W)
     hits = sorted(rally["hits"], key=lambda h: h["t"])
@@ -981,15 +1026,32 @@ def track_rally(rally: dict, cam: Camera, players: Players, match: str, pad=1.0,
                                        flight_hypotheses(terminal, opp), sp["seed"], b0, b1,
                                        t_start_anchor=ta, t_end_anchor=None if terminal else te,
                                        contact_cands=cc, penalty_fn=penalty, seed_xyz=seed_points(sp["segs"]))
+        if prev is not None and (best is None or best.n_inl < max(5, 0.15 * best.n_frames)):
+            # the start shared with the previous flight's end (hit time, maybe position) led nowhere:
+            # that end was wrong. Start again from the hitter, with the hit time free
+            print(f"[ball] {rally['id']} flight {sp['i']}: {0 if best is None else best.n_inl} inliers from the "
+                  f"previous end; refit from the hitter", file=sys.stderr)
+            sp_mean, sp_sig, side = hit_prior(players, h, ta, None)
+            lo = max(ta - dtm, specs[k - 1]["last"] + 0.02) if k > 0 else ta - dtm
+            b0 = (min(lo, T0), max(T0, min(ta + dtm, sp["first"] - 0.02)))
+            T0 = float(np.clip(T0, *b0))
+            alt, allr2 = fitter.fit_flight(T0, T1, terminal, (sp_mean, sp_sig), end_prior,
+                                           flight_hypotheses(terminal, opp), sp["seed"], b0, b1,
+                                           t_start_anchor=ta, t_end_anchor=None if terminal else te,
+                                           contact_cands=cc, penalty_fn=penalty, seed_xyz=seed_points(sp["segs"]))
+            if alt is not None and (best is None or alt.n_inl > best.n_inl):
+                best, allr = alt, allr2
         if best is None:
             prev = None
             continue
         # final fit in true reprojection error (quadratic drag, robust loss), re-associated once
         ep = end_prior
         chain, _ = bf.refine(cam, W, best, (sp_mean, sp_sig), ep)
-        inl, _, _, _ = fitter.associate_fn(chain.pos, T0, best.T[-1])
+        inl, _, _, _ = fitter.associate_fn(chain.pos, T0, best.T[-1], strict=True)
         chain, _ = bf.refine(cam, W, best, (sp_mean, sp_sig), ep, idx=inl, init=chain)
-        flights.append(_flight_record(fitter, best, allr, chain, h, side, terminal, players, sp["i"]))
+        # how much each contact is needed by the data (walls are often inferred, not seen)
+        evidence = bf.contact_evidence(cam, W, chain, inl, (sp_mean, sp_sig), ep)
+        flights.append(_flight_record(fitter, best, allr, chain, h, side, terminal, players, sp["i"], evidence))
         if terminal:
             prev = None
         else:
@@ -998,7 +1060,8 @@ def track_rally(rally: dict, cam: Camera, players: Players, match: str, pad=1.0,
             inl_t = np.array(fl["inliers"], float) / W.fps
             good = int(np.sum((inl_t > Te - 0.3) & (inl_t <= Te + 1e-6))) >= 5 and (fl["rms_px"] or 9) < 3.0
             prev = {"res": best, "end_pos": chain.P[-1], "good_end": good}
-    rec = {"id": rally["id"], "t0": t0, "t1": t1, "fps": C.fps, "n_cands": int(len(C.a)),
+    rec = {"id": rally["id"], "t0": t0, "t1": t1, "end_s": rally["end_s"], "fps": C.fps, "n_cands": int(len(C.a)),
+           "verifier": bool(C.has_vs),
            "n_segments": len(segs), "n_fits": fitter.n_fits, "flights": flights,
            "timing_s": round(time.time() - t_start, 1)}
     rec["quality"] = rally_quality(rec)
@@ -1008,14 +1071,14 @@ def track_rally(rally: dict, cam: Camera, players: Players, match: str, pad=1.0,
     return rec
 
 
-def _flight_record(fitter, best, allr, chain, hit, side, terminal, players, i) -> dict:
+def _flight_record(fitter, best, allr, chain, hit, side, terminal, players, i, evidence=None) -> dict:
     is_serve = hit.get("shot_type") == "serve"
     sx = None
     if is_serve:
         p = players.at(hit.get("player"), hit["t"])
         sx = p["x"] if p else float(chain.p0[0])
     contacts, outcome, first_in = flight_outcome(chain, side, is_serve, sx, terminal)
-    inl, res, _, nfr = fitter.associate_fn(chain.pos, chain.T[0], chain.T[-1])
+    inl, res, _, nfr = fitter.associate_fn(chain.pos, chain.T[0], chain.T[-1], strict=True)
     W = fitter.C
     n_in = len(inl)
     second = allr[1].cost - best.cost if len(allr) > 1 else 99.0
@@ -1025,7 +1088,7 @@ def _flight_record(fitter, best, allr, chain, hit, side, terminal, players, i) -
         "kinds": list(chain.kinds), "chain": chain.to_dict(),
         "n_inliers": int(n_in), "n_frames": int(nfr),
         "rms_px": None if not n_in else round(float(np.sqrt(np.mean(res ** 2))), 2),
-        "cost": round(best.cost, 1), "margin": round(float(second), 1),
+        "cost": round(best.cost, 1), "margin": round(float(second), 1), "n_inliers_linear": int(best.n_inl),
         "contacts": [{"type": c["type"], "kind": c["kind"], "t": round(c["t"], 3),
                       "pos": [round(float(v), 3) for v in c["pos"]],
                       "v_in": [round(float(v), 2) for v in c["v_in"]], "v_out": [round(float(v), 2) for v in c["v_out"]],
@@ -1033,6 +1096,10 @@ def _flight_record(fitter, best, allr, chain, hit, side, terminal, players, i) -
                      for c in contacts],
         "outcome": outcome, "first_bounce_in": first_in, "obs_share": round(n_in / max(1, nfr), 3),
         "inliers": [int(W.fr[j]) for j in inl],
+        "inlier_vs": [round(float(W.vs[j]), 2) for j in inl],
+        "ray_s": round(bf.ray_aligned_s(fitter.cam, chain), 2),
+        "energy_gain": round(bf.energy_gain(chain), 2),
+        "evidence": None if evidence is None else [None if not np.isfinite(e) else round(e, 1) for e in evidence],
     }
 
 
@@ -1064,7 +1131,12 @@ def flight_quality(f: dict) -> float:
     """0..1 trust in a flight's fitted path: residual and amount of supporting detections."""
     if not f["n_inliers"]:
         return 0.0
-    return float(np.clip(1.5 - f["rms_px"] / 4.0, 0, 1) * min(1.0, f["n_inliers"] / 12.0))
+    q = float(np.clip(1.5 - f["rms_px"] / 4.0, 0, 1) * min(1.0, f["n_inliers"] / 12.0))
+    if f.get("ray_s", 0.0) > P["ray_max_s"]:
+        q *= 0.3            # degenerate: long motion along the camera ray (bf.ray_aligned_s)
+    if f.get("energy_gain", 0.0) > P["max_energy_gain"]:
+        q *= 0.3            # unphysical: a bounce or rebound that speeds the ball up
+    return q
 
 
 def supported_inliers(frames, win=3, need=3) -> np.ndarray:
@@ -1078,6 +1150,76 @@ def supported_inliers(frames, win=3, need=3) -> np.ndarray:
     return fr[(hi - lo) >= need]
 
 
+def support_frames(f: dict) -> np.ndarray:
+    """Supported inlier frames of a flight, without the inliers the verifier rejects (v3 records)."""
+    fr = np.asarray(f["inliers"], float)
+    vs = f.get("inlier_vs")
+    if vs is not None and len(vs) == len(fr):
+        fr = fr[np.asarray(vs, float) >= P["verif_support"]]
+    return supported_inliers(fr)
+
+
+P["max_energy_gain"] = 1.5  # m/s a contact may add before the flight is flagged unphysical
+P["ray_max_s"] = 0.3       # s of motion along the camera ray tolerated in a flight
+P["dead_pad"] = 0.3        # s: contacts later than Astra's rally end + this are dead-ball
+P["dead_tail"] = 0.1       # s: the track of a terminal flight stops this long after the deciding contact
+P["wall_ev0"] = 8.0        # contact evidence (refine cost units) at which a wall/net keeps its full conf
+
+
+def rally_end(rec: dict) -> float:
+    return rec.get("end_s", rec["t1"] - 1.0)
+
+
+def live_contacts(contacts: list, terminal: bool, t_end: float | None):
+    """The contacts of a flight that belong to the point, and the time the ball goes dead (None for
+    a flight that ends at the next hit). After the last hit the point is decided by the first
+    contact past the net: an out bounce, a glass/fence contact or the net ends it at once; after a
+    bounce in, the ball stays alive (back/side glass rebounds) until the next floor bounce. Later
+    contacts (the ball bouncing around after the point, being caught) and anything after Astra's
+    rally end are dropped."""
+    if not terminal:
+        return contacts, None
+    keep, bounced_in = [], False
+    lim = None if t_end is None else t_end + P["dead_pad"]
+    for c in contacts:
+        if lim is not None and c["t"] > lim:
+            return keep, lim
+        keep.append(c)
+        if c.get("before_hit"):
+            continue
+        if c["type"] == "net":
+            return keep, c["t"]
+        if c["type"] == "bounce":
+            if bounced_in or ("in" in c and not c["in"]):
+                return keep, c["t"]
+            if c.get("in"):
+                bounced_in = True
+        elif c["type"] == "wall" and c.get("after_net") and not bounced_in:
+            return keep, c["t"]
+    return keep, lim
+
+
+def flight_events(f: dict, rec: dict) -> tuple:
+    """(contacts, t_dead) of a flight record: the path's contacts (bf.outcome_of) that belong to
+    the point (live_contacts), each with `conf` and `evidence`; plus the outcome and first-bounce
+    flag. t_dead: end of the live ball for a terminal flight, else None."""
+    ch = flight_chain(f)
+    is_serve = f["shot_type"] == "serve"
+    cs, outcome, first_in = flight_outcome(ch, f["side"], is_serve, float(ch.p0[0]) if is_serve else None,
+                                           f["terminal"])
+    ev = f.get("evidence")
+    for c in cs:
+        c["evidence"] = ev[c["k"] - 1] if ev is not None and c["k"] - 1 < len(ev) else None
+        c["conf"] = _event_conf(f, c["t"], rec["fps"])
+        if c["type"] in ("wall", "net") and ev is not None:
+            # an unseen rebound inferred from a change of direction: trust it only as far as the
+            # data needs it
+            e = c["evidence"] if c["evidence"] is not None else 0.0
+            c["conf"] = round(c["conf"] * float(np.clip(e / P["wall_ev0"], 0.25, 1.0)), 3)
+    cs, t_dead = live_contacts(cs, f["terminal"], rally_end(rec) if f["terminal"] else None)
+    return cs, t_dead, outcome, first_in
+
+
 def rally_samples(rec: dict, cam: Camera, rate=25.0) -> dict:
     """Per-sample track of a rally on the t = k / rate grid: u, v (source px), x, y, z (court m),
     conf, observed (a detection within one source frame), flight index. NaN / -1 where no flight."""
@@ -1088,12 +1230,17 @@ def rally_samples(rec: dict, cam: Camera, rate=25.0) -> dict:
     out["flight"] = np.full(len(t), -1)
     fps = rec["fps"]
     for j, f in enumerate(rec["flights"]):
-        m = (t >= f["t0"]) & (t < f["t1"])
+        t1 = f["t1"]
+        if f["terminal"] and "inlier_vs" in f:          # v3: no track of the dead ball
+            _, t_dead, _, _ = flight_events(f, rec)
+            if t_dead is not None:
+                t1 = min(t1, t_dead + P["dead_tail"])
+        m = (t >= f["t0"]) & (t < t1)
         if not m.any():
             continue
         X = flight_chain(f).pos(t[m])
         uv = cam.project(X)
-        fr = supported_inliers(f["inliers"])
+        fr = support_frames(f)
         dfr = (np.min(np.abs(t[m][:, None] * fps - fr[None]), axis=1) if len(fr) else np.full(m.sum(), 99.0))
         out["x"][m], out["y"][m], out["z"][m] = X[:, 0], X[:, 1], X[:, 2]
         out["u"][m], out["v"][m] = uv[:, 0], uv[:, 1]
@@ -1165,16 +1312,15 @@ def _paths(match: str) -> dict:
 
 
 def find_video(match: str) -> str:
-    """The match video: source.path of data/<match>/match.json, else the only assets/*.mp4."""
-    import glob
-    try:
-        src = json.load(open(os.path.join(ROOT, "data", match, "match.json")))["video"]["source"]["path"]
-        p = src if os.path.isabs(src) else os.path.join(ROOT, src)
-        if os.path.exists(p):
-            return p
-    except (OSError, KeyError, ValueError):
-        pass
-    return sorted(glob.glob(os.path.join(ROOT, "assets", "*.mp4")))[0]
+    """The match video: `video.source.path` of data/<match>/match_config.json (pipeline/config.py).
+    Fails when it is not configured or missing: guessing between several videos is not safe."""
+    import config
+    p = config.video(match)
+    if p is None:
+        raise SystemExit(f"[ball] {config.config_path(match)}: no video.source.path (python pipeline/run.py new --video ...)")
+    if not p.exists():
+        raise SystemExit(f"[ball] video of {match} not found: {p}")
+    return str(p)
 
 
 def load_rallies(match: str, ids=None) -> list:
@@ -1231,7 +1377,7 @@ def track_all(match: str, workers=6, ids=None, pad=1.0) -> None:
 def _event_conf(f: dict, t: float, fps: float) -> float:
     """Trust in a contact of flight f at time t: the flight's quality, lowered when no supported
     detection lies within 0.1 s on each side (the contact is then an extrapolation)."""
-    fr = supported_inliers(f["inliers"]) / fps
+    fr = support_frames(f) / fps
     q = flight_quality(f)
     before = np.any((fr >= t - 0.1) & (fr < t))
     after = np.any((fr > t) & (fr <= t + 0.1))
@@ -1273,13 +1419,21 @@ def export(match: str, rate_hz: float = 25.0) -> str:
         for j, f in enumerate(r["flights"]):
             ch = flight_chain(f)
             fid = f"{r['id']}.{j}"
-            is_serve = f["shot_type"] == "serve"
-            cs, f["outcome"], f["first_bounce_in"] = flight_outcome(ch, f["side"], is_serve,
-                                                                   float(ch.p0[0]) if is_serve else None, f["terminal"])
+            v3 = "inlier_vs" in f
+            if v3:
+                cs, t_dead, f["outcome"], f["first_bounce_in"] = flight_events(f, r)
+            else:
+                is_serve = f["shot_type"] == "serve"
+                cs, f["outcome"], f["first_bounce_in"] = flight_outcome(ch, f["side"], is_serve,
+                                                                       float(ch.p0[0]) if is_serve else None, f["terminal"])
+                t_dead = None
+                for c in cs:
+                    c["conf"], c["evidence"] = _event_conf(f, c["t"], fps), None
             f["contacts"] = [{"type": c["type"], "kind": c["kind"], "t": round(c["t"], 3),
                               "pos": [round(float(v), 3) for v in c["pos"]],
                               "v_in": [round(float(v), 2) for v in c["v_in"]],
                               "v_out": [round(float(v), 2) for v in c["v_out"]],
+                              "conf": c["conf"], "evidence": c["evidence"],
                               **{k: c[k] for k in ("wall", "in", "before_hit") if k in c}} for c in cs]
             p0 = ch.p0
             events.append({"type": "hit", "t": round(f["t0"], 3), "court": [round(float(p0[0]), 2), round(float(p0[1]), 2)],
@@ -1291,8 +1445,10 @@ def export(match: str, rate_hz: float = 25.0) -> str:
                 X = np.array(c["pos"])
                 e = {"type": c["type"], "t": c["t"], "court": [round(float(X[0]), 2), round(float(X[1]), 2)],
                      "z": round(float(X[2]), 2), "px": [round(float(v), 1) for v in cam.project(X[None])[0]],
-                     "conf": _event_conf(f, c["t"], fps), "v_in": c["v_in"], "v_out": c["v_out"],
+                     "conf": c["conf"], "v_in": c["v_in"], "v_out": c["v_out"],
                      "rms_px": f["rms_px"], "ext": {"rally_id": r["id"], "flight": fid, "kind": c["kind"]}}
+                if c["evidence"] is not None:
+                    e["ext"]["evidence"] = c["evidence"]
                 if c["type"] == "wall":
                     e["wall"] = c["wall"]
                 if "in" in c:
@@ -1303,7 +1459,9 @@ def export(match: str, rate_hz: float = 25.0) -> str:
             flights.append({"id": fid, "rally_id": r["id"], "index": f["index"], "hitter": f["hitter"],
                             "shot_type": f["shot_type"], "side": f["side"], "t0": round(f["t0"], 3),
                             "t1": round(f["t1"], 3), "t_astra": f["t_anchor"], "terminal": f["terminal"],
-                            "contacts": [k for k in f["kinds"][1:-1]], "outcome": f["outcome"],
+                            "contacts": [c["kind"] for c in f["contacts"]], "outcome": f["outcome"],
+                            "t_dead": None if t_dead is None else round(float(t_dead), 3),
+                            "ray_s": f.get("ray_s"), "energy_gain": f.get("energy_gain"),
                             "first_bounce_in": f["first_bounce_in"], "quality": round(flight_quality(f), 3),
                             "n_inliers": f["n_inliers"], "n_frames": f["n_frames"], "rms_px": f["rms_px"],
                             "margin": f["margin"], "chain": f["chain"]})
@@ -1321,28 +1479,51 @@ def export(match: str, rate_hz: float = 25.0) -> str:
     return pth["out"]
 
 
-def check_rally(match: str, rid: str, out_dir: str, n=12, seed=0) -> str:
-    """Eye check of one tracked rally: crops at n random 25 Hz samples with conf >= 0.5 (red ring:
-    the track) plus one crop at every bounce/wall contact (labelled with its kind)."""
+def rally_contacts(rec: dict, cam: Camera) -> list:
+    """Every reported contact of a rally record (v3: live contacts with conf/evidence; v2: all)."""
+    out = []
+    for j, f in enumerate(rec["flights"]):
+        if "inlier_vs" in f:
+            cs = flight_events(f, rec)[0]
+        else:
+            cs = [dict(c, conf=_event_conf(f, c["t"], rec["fps"]), evidence=None) for c in f["contacts"]]
+        for c in cs:
+            out.append(dict(c, flight=j))
+    return out
+
+
+def check_rally(match: str, rid: str, out_dir: str, n=12, seed=0, rec_dir=None) -> list:
+    """Eye check of one tracked rally (docs/BALL.md, Accuracy): check_<rid>_s.jpg, crops at n random
+    25 Hz samples with conf >= 0.5 (red ring: the track); check_<rid>_e.jpg, a 3-frame strip
+    (t - 0.06, t, t + 0.06 s) at every reported contact, labelled kind, conf and evidence. A JSON
+    key lists the items in order."""
     pth = _paths(match)
     cam = Camera(json.load(open(pth["cal"])))
-    rec = json.load(open(os.path.join(pth["rallies"], f"{rid}.json")))
+    rec = json.load(open(os.path.join(rec_dir or pth["rallies"], f"{rid}.json")))
     sm = rally_samples(rec, cam)
     ok = np.nonzero((sm["conf"] >= 0.5) & (sm["u"] > 0) & (sm["u"] < 1920) & (sm["v"] > 0) & (sm["v"] < 1080))[0]
     rng = np.random.default_rng(seed)
     pick = sorted(rng.choice(ok, min(n, len(ok)), replace=False)) if len(ok) else []
     win = (rec["t0"], rec["t1"])
     items = [dict(t=float(sm["t"][i]), win=win, c=(sm["u"][i], sm["v"][i]), marks=[(sm["u"][i], sm["v"][i], (0, 0, 255))],
-                  label=f"{sm['t'][i]:.2f} z{sm['z'][i]:.1f} c{sm['conf'][i]:.2f}") for i in pick]
-    for f in rec["flights"]:
-        for c in f["contacts"]:
-            t = round(c["t"] * 50) / 50
-            uv = cam.project(np.array(c["pos"])[None])[0]
-            if 0 < uv[0] < 1920 and 0 < uv[1] < 1080 and win[0] <= t < win[1] - 0.02:
-                items.append(dict(t=t, win=win, c=uv, marks=[(uv[0], uv[1], (0, 255, 255))],
-                                  label=f"{c['t']:.2f} {c['kind']}{' in' if c.get('in') else ''}"))
+                  label=f"S{k} {sm['t'][i]:.2f} c{sm['conf'][i]:.2f}") for k, i in enumerate(pick)]
+    ev = []
+    for k, c in enumerate(rally_contacts(rec, cam)):
+        t = round(c["t"] * 50) / 50
+        uv = cam.project(np.array(c["pos"])[None])[0]
+        if not (win[0] + 0.1 <= t < win[1] - 0.1):
+            continue
+        lab = f"E{k} {c['t']:.2f} {c['kind']}{' in' if c.get('in') else ''} c{c['conf']:.2f}"
+        if c.get("evidence") is not None:
+            lab += f" e{c['evidence']:.0f}"
+        for d in (-0.06, 0.0, 0.06):
+            ev.append(dict(t=t + d, win=win, c=uv, marks=[(uv[0], uv[1], (0, 255, 255))],
+                           label=lab if d == 0 else f"{d:+.2f}"))
     os.makedirs(out_dir, exist_ok=True)
-    return crop_sheet(find_video(match), items, os.path.join(out_dir, f"check_{rid}.jpg"), half=60, zoom=2, cols=6)
+    video = find_video(match)
+    outs = [crop_sheet(video, items, os.path.join(out_dir, f"check_{rid}_s.jpg"), half=60, zoom=2, cols=6),
+            crop_sheet(video, ev, os.path.join(out_dir, f"check_{rid}_e.jpg"), half=50, zoom=2, cols=6)]
+    return [o for o in outs if o]
 
 
 def main(argv=None):
@@ -1351,7 +1532,8 @@ def main(argv=None):
     ap.add_argument("--match", default="court7_2026-12-16")
     ap.add_argument("--rallies", nargs="*", help="Astra rally ids (default: all)")
     ap.add_argument("--workers", type=int, default=6)
-    ap.add_argument("--out", default=os.path.join(ROOT, "work", "ball_check", "v2"))
+    ap.add_argument("--out", default=os.path.join(ROOT, "work", "ball_check", "v3"))
+    ap.add_argument("--rec-dir", help="rally records to check (default work/<match>/ball/rallies)")
     a = ap.parse_args(argv)
     if a.cmd == "track":
         track_all(a.match, a.workers, a.rallies)
@@ -1359,7 +1541,7 @@ def main(argv=None):
         print(export(a.match))
     else:
         for rid in a.rallies or []:
-            print(check_rally(a.match, rid, a.out))
+            print(*check_rally(a.match, rid, a.out, rec_dir=a.rec_dir), sep="\n")
 
 
 if __name__ == "__main__":

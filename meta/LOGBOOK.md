@@ -251,3 +251,23 @@
   `nextShot` / `typeConfidence`; `partners` reads `formations`. Docs: ANALYSES.md, WEB.md.
 - Deferred: L7 (hide rows with < 5 events in Shot explorer / Serves), rule confidences are
   still constants (L5).
+
+## 2026-12-17 Ball tracker v3: candidate verifier, dead ball, honest walls (Claude subagent)
+
+- `pipeline/ball_verify.py`: a 44 k-parameter CNN (32×32 crop + frame differences + 64×64 context,
+  8 blob features) scores every cached candidate. Weak labels come from v2 inliers of good flights
+  (positives) and other candidates in the same frames (negatives). 185 rallies; the 10 evaluation
+  rallies are never used. Held-out rallies: P 0.96 / R 0.98. A by-eye check of 40 decisions: ~75 %
+  of the high scores are on the ball (shoes fool it), and 19/20 low scores are right. Weights:
+  `pipeline/models/ball_verifier.pt` (180 KB).
+- Tracker: verifier-gated seeds, a verifier term in the association cost, a strict final refit,
+  static-blob marking, and a restart from the hitter for lost flights. Two constraints: a net
+  contact stays below the tape, and a non-terminal flight stays inside the court. Two sanity flags
+  (`ray_s`, `energy_gain`). Wall and net contacts get evidence (the cost of the path without the
+  contact). Dead ball: nothing after the deciding contact or after rally end + 0.3 s.
+- Same protocol, same 10 rallies, by eye. Wrong confident samples: v2 28/120, v3 15/120 (on the
+  ball 68 → 82). Contacts at conf ≥ 0.5: v2 62/77 (81 %), v3 58/61 (95 %). Walls: 2 right in both,
+  but only 1 wall (right) at conf ≥ 0.5 in v3, against 7 (2 right) in v2. Coverage at conf ≥ 0.5:
+  54 % → 47 %. v3 kept. The R029 QA items: the out-of-court lob is fixed, the post-bounce climb is
+  flagged, and the vertical fill has 0 inliers (conf 0).
+- `find_video` reads match_config.json (config.py) and fails when the video is missing.
