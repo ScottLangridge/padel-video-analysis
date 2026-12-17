@@ -11,9 +11,10 @@ import time
 import numpy as np
 
 import jsonio
+from schema import COURT
 
 from .appearance import REG_DIM
-from .common import COURT_MARGIN, DET_CONF, MODEL, RATE, ROOT, Ctx, Geometry, M, fresh
+from .common import COURT_MARGIN, DET_CONF, MODEL, RATE, ROOT, Ctx, Geometry, fresh
 from .identify import ASSIGN_MAX, MERGE_MAX, SEED_S
 from .naming import colour_name, lab_hex, name_players, near_or_far
 from .tracklets import CLOSE_M, GATE_M
@@ -92,7 +93,7 @@ def refine_hidden_feet(det: np.ndarray, geo: Geometry, use: np.ndarray):
         z = top_height_for(geo, boxes[ref], xy[ref])
         est = geo.plane(np.c_[cx[hidden], boxes[hidden, 1]], z)
         if k == 1:      # the feet are behind the frame edge (y below the edge's ground y), inside the glass
-            est[:, 1] = np.clip(est[:, 1], -M.COURT["half_length"] - 0.2, edge[hidden, 1])
+            est[:, 1] = np.clip(est[:, 1], -COURT["half_length"] - 0.2, edge[hidden, 1])
         else:           # the feet are between the net and the tape's ground line
             est[:, 1] = np.clip(est[:, 1], NET_MIN_Y, tape_y[hidden])
         before = det[hidden, 7]          # the tracklets stage's estimate (box bottom; box top at PLAYER_HEIGHT)

@@ -44,13 +44,14 @@ import model as M  # noqa: E402  (the canonical projection code: lens, homograph
 import match_cli  # noqa: E402
 import media  # noqa: E402  ffmpeg / ffprobe
 import jsonio  # noqa: E402  atomic JSON writes
+from schema import COURT  # noqa: E402
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION = "1.0"
 
-# Court geometry (metres, docs/SCHEMA.md §2; model.COURT is the owner)
-HW, HL, SL = M.COURT["half_width"], M.COURT["half_length"], M.COURT["service_line"]
-NET_H_CENTRE, NET_H_POST = M.COURT["net_height_centre"], M.COURT["net_height_post"]
+# Court geometry (metres, docs/SCHEMA.md §2; schema.COURT is the one source)
+HW, HL, SL = COURT["half_width"], COURT["half_length"], COURT["service_line"]
+NET_H_CENTRE, NET_H_POST = COURT["net_height_centre"], COURT["net_height_post"]
 # Lens / pose alternation (fit_camera): at most this many rounds, stop when K moves less than this
 LENS_POSE_ROUNDS = 4
 K_CONVERGED_PX = 0.5

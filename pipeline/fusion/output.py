@@ -10,6 +10,7 @@ import artefacts
 import lineup_rules
 import model
 import score_model as SM
+from schema import COURT
 
 from .common import BALL_MIN_CONF, FLIGHT_NEAR_TOL, HIT_TRACK_TOL, VERSION, mtime_iso, r3
 from .hitters import SIDE_MARGIN
@@ -59,7 +60,7 @@ def bounce_in(r, shot, hit, court):
     opp_half = y > 0 if side == "near" else y < 0
     if shot["type"] != "serve":
         return bool(opp_half)
-    if not opp_half or abs(y) > model.COURT["service_line"]:
+    if not opp_half or abs(y) > COURT["service_line"]:
         return False
     if hit.get("court"):
         return bool((x < 0) != (hit["court"][0] < 0)) or abs(x) < 0.05
