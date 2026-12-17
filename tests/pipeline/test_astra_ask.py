@@ -2,9 +2,10 @@
 pay-safety rules, on a temporary match directory.
 
 Pinned on synthetic input: the cache-key recipe (a changed key re-pays every cached answer; the
-flag string and exec script it hashes are frozen), the codex command line, the files a paid call writes and their format, cache hits (incl. the legacy
-key and a result rebuilt from answer.json), malformed and incomplete answers being cached, quota
-attempts not counting, and the MAX_ATTEMPTS refusal.
+flag string and exec script it hashes are frozen), the codex command line, the files a paid call
+writes and their format, cache hits (incl. the legacy key, a result rebuilt from answer.json with
+its delivery check, and the tag file re-pointed on a hit), malformed and incomplete answers being
+cached, quota attempts not counting, and the MAX_ATTEMPTS refusal.
 
 Run: python3 tests/pipeline/test_astra_ask.py
 """
@@ -138,6 +139,21 @@ def run(t: Path, clip: Path, fake: FakeCodex, ledger: Path) -> None:
     # 2. cached: no call, the same answer
     r2 = ask(clip, tag="t1", purpose="p1")
     assert len(fake.calls) == 1 and r2["cached"] is True and r2["answer"] == {"n": 3} and r2["key"] == key
+    # 2b. a cache hit re-points the tag file at the answer when it is missing or holds another key
+    #     (a re-plan's call with the same tag overwrote it, A-4); never in a dry run
+    tagf = base / "t1.json"
+    tagf.unlink()
+    ask(clip, tag="t1", dry_run=True)
+    assert not tagf.exists()
+    ask(clip, tag="t1")
+    assert tagf.read_text() == txt and len(fake.calls) == 1
+    tagf.write_text(json.dumps({"key": "0123456789abcdef", "answer": {"n": 99}}))
+    ask(clip, tag="t1")
+    assert tagf.read_text() == txt
+    tagf.write_text(json.dumps({"key": key, "note": "same key: left alone"}))
+    ask(clip, tag="t1")
+    assert json.loads(tagf.read_text()) == {"key": key, "note": "same key: left alone"}
+    tagf.write_text(txt)
     # 3. dry run of a new question: the key, no call
     d = ask(clip, task="other", dry_run=True)
     assert d == {"key": expected_keys(clip, "other")[0], "dry_run": True} and len(fake.calls) == 1

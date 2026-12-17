@@ -5,10 +5,12 @@ The wrapper:
   1. cuts the clip locally with ffmpeg (trim, scale, keep or drop audio) into
      work/<match>/astra/clips/<source tag>_s<start>_d<dur>_h<height>_<a|na>.mp4; the source is
      match_config.json `astra.source` unless given,
-  2. hashes (clip bytes, prompt, schema, view params, model, effort, source path) -> key,
+  2. hashes (clip bytes, prompt, schema, view params, model, effort, the frozen KEY_FLAGS string,
+     source path) -> key,
   3. if work/<match>/astra/cache/<key>/result.json exists, returns it: no call. Every paid answer
      is cached, including malformed ones and ones whose frames did not all arrive
-     (result["status"] says which), so nothing is ever paid for twice by accident,
+     (result["status"] says which), so nothing is ever paid for twice by accident. With a `tag`,
+     the tag file work/<match>/astra/<tag>.json is (re)pointed at the cached answer,
   4. otherwise takes the per-match lock, runs `codex exec` from an empty temp dir containing only
      the clip and the schema, with a hard timeout, verifies from the JSONL event log that every
      frame was delivered (independently of the model's own `frames_complete`), caches
@@ -350,6 +352,24 @@ def _cached(cdir: Path, view: dict, aspect: float = DEFAULT_ASPECT) -> dict | No
     return None
 
 
+def _index_tag(base: Path, tag: str | None, cdir: Path) -> None:
+    """Point the tag file <tag>.json at a cached answer, as a paid call does: write the cache dir's
+    result.json there unless the tag file already holds this key. A cache hit thus restores a
+    tag file that a later call with the same tag overwrote (e.g. after a re-plan gave a chunk id
+    a new window, A-4), so the answer is found again instead of looking missing forever."""
+    res = cdir / "result.json"
+    if not tag or not res.exists():
+        return
+    p = base / f"{tag}.json"
+    if p.exists():
+        try:
+            if json.loads(p.read_text()).get("key") == cdir.name:
+                return
+        except (json.JSONDecodeError, AttributeError):
+            pass
+    jsonio.write_text(p, res.read_text())
+
+
 def _ledger(purpose: str, clip_desc: str, u: dict, verdict: str) -> None:
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     toks = (f"in {u['input_tokens']:,} (cached {u['cached_input_tokens']:,}) / "
@@ -403,6 +423,8 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
     for k in (key, legacy_key):      # the clip bytes are in both keys, so a legacy hit is the same clip
         hit = _cached(base / "cache" / k, view, aspect)
         if hit is not None:
+            if not dry_run:
+                _index_tag(base, tag, base / "cache" / k)
             return hit
 
     prompt = _prompt("<CLIP>", task, view)
@@ -425,6 +447,7 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
     try:
         hit = _cached(cdir, view, aspect)   # a concurrent run may have just answered it
         if hit is not None:
+            _index_tag(base, tag, cdir)
             return hit
         return _call(_Call(key=key, cdir=cdir, base=base, cmd=cmd, clip=clip, source=source, task=task,
                            schema_b=schema_b, view=view, aspect=aspect, start=start, dur=dur,
