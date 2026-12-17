@@ -21,6 +21,7 @@ import numpy as np
 
 import ball_flight as bf
 import config
+import jsonio
 from ball_cache import BallCache, find_video, load_calibration, load_person_boxes, load_rallies, players_path, window_tag
 from ball_camera import Camera
 from ball_detect import detect_all, load_window_cands
@@ -399,10 +400,7 @@ def _track_job(args):
         print(f"[ball] {rally['id']} FAILED: {rec['error']}", file=sys.stderr, flush=True)
     if rec is None:
         rec = {"id": rally["id"], "error": "no candidates"}
-    tmp = out + ".tmp"
-    with open(tmp, "w") as fh:
-        json.dump(rec, fh)
-    os.replace(tmp, out)            # atomic checkpoint
+    jsonio.write_json(out, rec, indent=None)            # atomic checkpoint
     return rally["id"], rec.get("timing_s")
 
 
@@ -453,9 +451,7 @@ def _hits_job(args):
     hs = hit_support(rec, fitter, W)
     for f, x in zip(rec["flights"], hs):
         f["hit_support"] = x
-    with open(p + ".tmp", "w") as fh:
-        json.dump(rec, fh)
-    os.replace(p + ".tmp", p)
+    jsonio.write_json(p, rec, indent=None)
     return rid, sum(x is not None for x in hs)
 
 

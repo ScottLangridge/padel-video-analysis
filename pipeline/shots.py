@@ -33,6 +33,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 import media  # noqa: E402
 import model  # noqa: E402
 from ball_flight import Chain  # noqa: E402
@@ -428,7 +429,7 @@ def build(match):
 def cmd_run(a):
     doc = build(a.match)
     out = C.work_dir(a.match) / "shots.json"
-    out.write_text(json.dumps(doc, separators=(",", ":")) + "\n")
+    jsonio.write_json(out, doc, indent=None, separators=(",", ":"), newline=True)
     n = len(doc["shots"])
     acc = sum(1 for s in doc["shots"] if s["confidence"] >= CFG["accept_conf"] and s["type"] != "serve")
     print(f"shots: {n} hits -> {out.relative_to(ROOT)}; types {doc['counts']}; "
@@ -594,7 +595,6 @@ def _pose_rally(args):
     """Pose of both players of the hitting team in a few source frames around each hit of one rally.
     -> work/<m>/shots/pose/<rally>.json: {flight id: {player: [[dt, box, kpts(17x3 source px + conf)] ...]}}"""
     match, rid, items = args
-    import os
     import cv2  # noqa: F401
     from ultralytics import YOLO
     out_p = pose_dir(match) / f"{rid}.json"
@@ -651,9 +651,7 @@ def _pose_rally(args):
         rec["_t"] = round(t, 3)                 # the hit time the frames are centred on
         res[fid] = rec
     out_p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out_p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(res, separators=(",", ":")))
-    os.replace(tmp, out_p)
+    jsonio.write_json(out_p, res, indent=None, separators=(",", ":"))
     return rid, f"{len(res)} hits"
 
 

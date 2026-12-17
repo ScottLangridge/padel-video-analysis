@@ -43,6 +43,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import model as M  # noqa: E402  (the canonical projection code: lens, homography, 3D camera)
 import config as C  # noqa: E402  per-match config
 import media  # noqa: E402  ffmpeg / ffprobe
+import jsonio  # noqa: E402  atomic JSON writes
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION = "1.0"
@@ -758,8 +759,7 @@ def write_outputs(match: str, cal: dict) -> None:
     for out in (os.path.join(ROOT, "data", match, "calibration.json"),
                 os.path.join(ROOT, "work", match, "calibration.json")):
         os.makedirs(os.path.dirname(out), exist_ok=True)
-        with open(out, "w") as fh:
-            json.dump(cal, fh, indent=1)
+        jsonio.write_json(out, cal)
         print("wrote", os.path.relpath(out, ROOT))
 
 

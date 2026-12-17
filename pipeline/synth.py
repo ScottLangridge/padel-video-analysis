@@ -27,7 +27,6 @@ That is expected: this data is for building the UI only.
 from __future__ import annotations
 
 import argparse
-import math
 import os
 import random
 import sys

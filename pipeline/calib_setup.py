@@ -38,6 +38,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import calibrate as CAL  # noqa: E402
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 
 BG_FRAMES = 15
 N_STILLS = 4
@@ -119,7 +120,7 @@ def make_stills(match: str) -> dict:
     doc = {"image_size": [int(bg.shape[1]), int(bg.shape[0])], "background": rel(out / "background.jpg"),
            "background_frames": len(frames), "stills": stills, "video": rel(video),
            "made": dt.datetime.now().isoformat(timespec="seconds")}
-    (out / "stills.json").write_text(json.dumps(doc, indent=1) + "\n")
+    jsonio.write_json(out / "stills.json", doc, newline=True)
     print(f"stills: {doc['background']} + {len(stills)} stills ({doc['image_size'][0]}x{doc['image_size'][1]})")
     return doc
 
@@ -196,7 +197,7 @@ def reuse(match: str, only: str | None = None) -> dict:
     report = {"match": match, "ok": any(r["ok"] for r in tried), "tried": tried,
               "made": dt.datetime.now().isoformat(timespec="seconds")}
     calib_dir(match).mkdir(parents=True, exist_ok=True)
-    (calib_dir(match) / "reuse.json").write_text(json.dumps(report, indent=1) + "\n")
+    jsonio.write_json(calib_dir(match) / "reuse.json", report, newline=True)
     if not tried:
         print("reuse: no earlier match with a calibration")
     return report
@@ -205,7 +206,7 @@ def reuse(match: str, only: str | None = None) -> dict:
 def write_guides(match: str, g: dict) -> Path:
     p = C.data_dir(match) / "calibration_guides.json"
     p.parent.mkdir(parents=True, exist_ok=True)
-    p.write_text(json.dumps(g, indent=2) + "\n")
+    jsonio.write_json(p, g, indent=2, newline=True)
     print(f"wrote {rel(p)} ({len(g['lines'])} lines, {len(g['landmarks'])} landmarks)")
     return p
 

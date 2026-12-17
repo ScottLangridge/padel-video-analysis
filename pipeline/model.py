@@ -33,6 +33,7 @@ from typing import Optional
 
 if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import jsonio  # noqa: E402  (atomic writes; standard library only)
 import score  # noqa: E402  (the score tally that follows corrected winners; standard library only)
 from geometry import (UNDISTORT_ITERS, mat3_inv, apply_h, homography_from_points, lens_fold_radius,
                       distort_normalised, undistort_normalised, distort_px, undistort_px,
@@ -419,11 +420,9 @@ def save_match(match: Match | dict, path: str, tracks_sidecar: bool = True, inde
 
 
 def _write_json(path, obj, indent):
-    tmp = path + ".tmp"
-    with open(tmp, "w", encoding="utf-8") as fh:
-        json.dump(obj, fh, indent=indent, separators=(",", ":") if indent is None else None,
-                  ensure_ascii=False, allow_nan=False)
-    os.replace(tmp, path)   # atomic: readers never see a half-written file
+    """Atomic (readers never see a half-written file): compact without an indent, UTF-8, no NaN."""
+    jsonio.write_json(path, obj, indent=indent, separators=(",", ":") if indent is None else None,
+                      ensure_ascii=False, allow_nan=False, encoding="utf-8")
 
 # ---------------------------------------------------------------------------
 # CLI

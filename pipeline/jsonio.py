@@ -11,18 +11,23 @@ import os
 from pathlib import Path
 
 
-def write_text(path: str | os.PathLike, text: str) -> None:
-    """Write `text` to `path` atomically (same encoding as Path.write_text)."""
+def write_text(path: str | os.PathLike, text: str, *, encoding: str | None = None) -> None:
+    """Write `text` to `path` atomically (as Path.write_text(text, encoding=encoding))."""
     path = Path(path)
     tmp = path.with_name(f".{path.name}.{os.getpid()}.tmp")
     try:
-        tmp.write_text(text)
+        tmp.write_text(text, encoding=encoding)
         os.replace(tmp, path)
     except BaseException:
         tmp.unlink(missing_ok=True)
         raise
 
 
-def write_json(path: str | os.PathLike, obj, *, indent: int | None = 1, newline: bool = False) -> None:
-    """json.dumps(obj, indent=indent) (+ a final newline if `newline`), written atomically."""
-    write_text(path, json.dumps(obj, indent=indent) + ("\n" if newline else ""))
+def write_json(path: str | os.PathLike, obj, *, indent: int | None = 1, newline: bool = False,
+               separators: tuple[str, str] | None = None, ensure_ascii: bool = True, allow_nan: bool = True,
+               encoding: str | None = None) -> None:
+    """json.dumps(obj, indent=indent, separators=separators, ensure_ascii=..., allow_nan=...)
+    (+ a final newline if `newline`), written atomically. Each caller passes the formatting its
+    file always had, so the bytes do not change."""
+    text = json.dumps(obj, indent=indent, separators=separators, ensure_ascii=ensure_ascii, allow_nan=allow_nan)
+    write_text(path, text + ("\n" if newline else ""), encoding=encoding)

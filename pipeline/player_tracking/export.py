@@ -10,6 +10,8 @@ import time
 
 import numpy as np
 
+import jsonio
+
 from .appearance import REG_DIM
 from .common import COURT_MARGIN, DET_CONF, MODEL, RATE, ROOT, Ctx, Geometry, M, fresh
 from .identify import ASSIGN_MAX, MERGE_MAX, SEED_S
@@ -213,7 +215,7 @@ def stage_export(ctx: Ctx, force=False):
                        "calibration_sha256": hashlib.sha256(ctx.cal_path.read_bytes()).hexdigest()[:16],
                        "code": code_version()},
     }
-    ctx.out.write_text(json.dumps(out, separators=(",", ":")))
+    jsonio.write_json(ctx.out, out, indent=None, separators=(",", ":"))
     print(f"export: {ctx.out} ({ctx.out.stat().st_size / 1e6:.1f} MB)")
     print(json.dumps(metrics, indent=1))
 

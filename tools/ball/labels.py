@@ -31,6 +31,7 @@ from tools.ball import ROOT
 from tools.ball.markers import viewer_markers
 
 import config
+import jsonio
 from ball_camera import apply_masks
 
 SEED = 20261217
@@ -86,7 +87,7 @@ def sample(match, n_tune=350, n_test=550, tune_share=0.4, rate=25):
                        for s in ("tune", "test")}}
     d = lab_dir(match)
     d.mkdir(parents=True, exist_ok=True)
-    (d / "samples.json").write_text(json.dumps(out, indent=1))
+    jsonio.write_json(d / "samples.json", out)
     print(len(samples), "samples;", out["seconds"], "s of play;",
           sum(v == "tune" for v in split.values()), "tune rallies of", len(split))
 
@@ -355,7 +356,7 @@ def sheets(match, split, rate=25, ids=None):
     pf = d / "proposals.json"
     allp = json.loads(pf.read_text()) if pf.exists() else {}
     allp.update(props)
-    pf.write_text(json.dumps(allp))
+    jsonio.write_json(pf, allp, indent=None)
     print(len(props), "sheets in", out)
 
 
@@ -1112,9 +1113,9 @@ def merge(match):
     queue = out["adjudication"].pop("queue")
     out["adjudication"]["files"] = [name for name, _, _ in adj]
     dest = ROOT / "data" / match / "labels" / "ball_random.json"
-    dest.write_text(json.dumps(out, indent=1) + "\n")
+    jsonio.write_json(dest, out, newline=True)
     qf = d / "human_queue.json"
-    qf.write_text(json.dumps(queue, indent=1) + "\n")
+    jsonio.write_json(qf, queue, newline=True)
     print(summary(out))
     print("wrote", dest)
     print(f"wrote {qf} ({len(queue)} samples for a human)")

@@ -2,10 +2,11 @@
 occupancy + motion), line-ups, changeovers -> identities.json."""
 from __future__ import annotations
 
-import json
 import math
 
 import numpy as np
+
+import jsonio
 
 from .appearance import DESC_DIM, hellinger
 from .common import RATE, Ctx, fresh
@@ -463,7 +464,7 @@ def stage_identify(ctx: Ctx, force=False):
         "labs": [median_lab(lab, clean, det, owner == i) for i in range(4)],
         "consistency": identity_consistency(det, desc, clean, owner, LocalPrototypes(players, n)),
     }
-    out.write_text(json.dumps(res))
+    jsonio.write_json(out, res, indent=None)
     print(f"identify: {len(trs)} tracklets, unassigned {rejected}, line-ups "
           f"{[(round(l['k0'] / RATE), l['near'], l['far'], l['pairing_score']) for l in lineups]}, "
           f"changeovers {changes}")

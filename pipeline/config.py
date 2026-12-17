@@ -32,6 +32,7 @@ import sys
 from functools import lru_cache
 from pathlib import Path
 
+import jsonio
 from schema import PHASE_KINDS  # match_config phases use the schema's kinds (pipeline/schema.py)
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -67,7 +68,7 @@ def save(match: str, cfg: dict) -> Path:
     process reads what was written. Every writer of the config goes through here. The folder must
     exist (run.py new creates it; sync-changeovers never did)."""
     p = config_path(match)
-    p.write_text(json.dumps(cfg, indent=1) + "\n")
+    jsonio.write_json(p, cfg, newline=True)
     load.cache_clear()
     return p
 
