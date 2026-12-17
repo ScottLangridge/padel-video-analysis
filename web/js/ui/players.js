@@ -12,9 +12,19 @@ import { h } from "./dom.js";
 import { saveLocalOverride, readLocalOverrides, clearLocalOverrides } from "../model.js";
 import { DATA_BASE as DATA_BASE_URL } from "../config.js";
 import { toast } from "./toast.js";
+import { lineups, pairName, setsLabel } from "../analyses/lineups.js";
 
 export function renderPlayers(el, match, state) {
+  const rotating = lineups(match).length > 1;
   const draw = () => {
+    // Partners that rotate have no fixed team: list the line-ups instead of two teams.
+    if (rotating) {
+      el.replaceChildren(
+        h("div.team-roster", match.players.map((p) => playerRow(p))),
+        h("p.hint.roster-lineups", lineups(match).map((lu, i) =>
+          h("span", `${setsLabel(lu.sets) || `Line-up ${i + 1}`}: ${pairName(match, lu.teams.A)} vs ${pairName(match, lu.teams.B)}`))));
+      return;
+    }
     el.replaceChildren(...["A", "B"].map((team) =>
       h("div.team-roster",
         h("div.team-name", { style: { "--c": `var(--team-${team.toLowerCase()})` } }, match.teams[team]?.name ?? `Team ${team}`),

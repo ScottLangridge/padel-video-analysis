@@ -15,6 +15,7 @@ import * as model from "../model.js";
 import { eventsBetween, sampleTrack, trackSamples, pxFromCourt } from "../model.js";
 import { COURT } from "../config.js";
 import { alpha } from "../ui/dom.js";
+import { shortName } from "../ui/names.js";
 
 const BALL = "#e4f25c";         // optic yellow: the ball and nothing else
 let FONT = "sans-serif";      // set from the CSS --font-ui variable by Overlay
@@ -69,7 +70,7 @@ export const LAYERS = [
         g.fillStyle = p.colour;
         g.beginPath(); g.ellipse(foot[0], foot[1], r * 1.4, r * 0.6, 0, 0, Math.PI * 2); g.fill();
         const top = Number.isFinite(s.by) ? s.by : foot[1] - 120;
-        label(g, p.name, foot[0], top - 8 / f.scale, p.colour, f.scale);
+        label(g, shortName(f.match, p.id, 18), foot[0], top - 8 / f.scale, p.colour, f.scale);
       }
     },
   },
@@ -135,7 +136,7 @@ export const LAYERS = [
         const r = (8 + 22 * age) / f.scale;
         g.beginPath(); g.arc(px[0], px[1], r, 0, Math.PI * 2); g.stroke();
         const shot = e.shot_id ? f.match.index.shots.get(e.shot_id) : null;
-        const text = [p?.name ?? e.player ?? "?", shot?.type && shot.type !== "unknown" ? shot.type : null]
+        const text = [p ? shortName(f.match, p.id, 18) : e.player ?? "?", shot?.type && shot.type !== "unknown" ? shot.type : null]
           .filter(Boolean).join("  ");
         // Below the contact point: the player's name label already sits above their head.
         if (age < 0.85) label(g, text, px[0], px[1] + r + 24 / f.scale, c, f.scale, 1 - age * 0.6);

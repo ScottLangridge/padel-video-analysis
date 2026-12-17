@@ -10,7 +10,7 @@ import { PLAYBACK } from "../config.js";
 const STORAGE_KEY = "padel.ui.v1";
 const PERSIST = ["condensed", "rate", "layers", "padBefore", "padAfter", "muted"];
 
-export const DEFAULT_FILTERS = Object.freeze({ winner: "all", server: "all", endReason: "all", minShots: 0 });
+export const DEFAULT_FILTERS = Object.freeze({ winner: "all", server: "all", endReason: "all", minShots: 0, confidence: "all" });
 
 const DEFAULTS = {
   condensed: true,            // skip non-play time

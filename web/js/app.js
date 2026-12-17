@@ -5,6 +5,7 @@
 //   ?match=<id>      which data/<id>/match.json to load (default: first from /api/matches)
 //   ?view=<id>       open a tab
 //   ?video=<url>     play another video file (dev aid; e.g. a proxy with another name)
+//   ?video_offset=<s> match time of that file's first frame (dev aid: a short excerpt for QA)
 
 import { loadMatch } from "./model.js";
 import * as config from "./config.js";
@@ -42,17 +43,32 @@ function fatal(title, detail) {
   root.replaceChildren(h("div.fatal", h("h1", title), h("p", detail)));
 }
 
+const LAST_MATCH = "padel.lastMatch";
+
 async function main() {
-  const matches = await listMatches();
+  // Start everything that does not depend on anything else at once: the match list, the
+  // views (their modules), and the match we will most likely open (?match, else the one
+  // opened last time). The list only decides when there is no such guess.
+  const viewsP = loadViews();
+  const matchesP = listMatches();
+  let guess = params.get("match");
+  try { guess ??= localStorage.getItem(LAST_MATCH); } catch { /* private mode */ }
+  const guessP = guess ? loadMatch(guess).then((m) => ({ m }), (err) => ({ err })) : null;
+
+  const matches = await matchesP;
   if (!matches.length) return fatal("No matches yet", "Put a match in data/<id>/match.json (see docs/SCHEMA.md), then reload.");
-  const id = params.get("match") ?? matches[0].id;
+  const explicit = params.get("match");
+  const id = explicit ?? (guess && matches.some((m) => m.id === guess) ? guess : matches[0].id);
 
   let match;
   try {
-    match = await loadMatch(id);
+    const got = id === guess ? await guessP : null;
+    if (got?.err) throw got.err;
+    match = got?.m ?? await loadMatch(id);
   } catch (err) {
     return fatal(`Couldn't load match "${id}"`, String(err.message ?? err));
   }
+  try { localStorage.setItem(LAST_MATCH, id); } catch { /* private mode */ }
   document.title = `${match.title} | Padel Video Coach`;
   // Load problems the model survived (bad override layers, override keys that match
   // nothing, incomplete records skipped): never fatal, but say so.
@@ -67,7 +83,7 @@ async function main() {
   const video = h("video", { playsinline: true, preload: "auto", disablePictureInPicture: true });
   video.muted = state.get("muted");
   state.on("muted", (m) => { video.muted = m; });
-  const player = new Player(video, match, state);
+  const player = new Player(video, match, state, { videoOffset: Number(params.get("video_offset")) || 0 });
 
   // --- shell ------------------------------------------------------------------------
   const tabsEl = h("nav.tabs", { role: "tablist" });
@@ -92,7 +108,7 @@ async function main() {
   // --- views ------------------------------------------------------------------------
   const app = { showView };
   const ctx = { match, player: player.facade(app), config, state };
-  const views = [{ id: "viewer", title: "Viewer", builtin: true }, ...(await loadViews())];
+  const views = [{ id: "viewer", title: "Viewer", builtin: true }, ...(await viewsP)];
   const panes = new Map([["viewer", viewerPane]]);
   let active = null;
 

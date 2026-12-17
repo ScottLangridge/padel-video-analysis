@@ -23,6 +23,7 @@ export function renderFilters(el, match, state) {
       seg: segBtns,
       server: select("server", [["all", "Anyone"], ...match.players.map((p) => [p.id, p.name])]),
       reason: select("endReason", [["all", "Any way"], ...reasons.map((r) => [r, END_REASON_LABELS[r] ?? r])]),
+      conf: select("confidence", [["all", "Any"], ["unsure", "Unsure only"], ["checked", "Checked by you"]]),
       range: h("input", { type: "range", min: 0, max: maxShots, step: 1, "aria-label": "Minimum shots",
                           on: { input: (e) => set("minShots", Number(e.target.value)) } }),
       out: h("output"),
@@ -34,7 +35,9 @@ export function renderFilters(el, match, state) {
       h("label.fsel", h("span", "Served by"), refs.server),
       h("label.fsel", h("span", "Ended by"), refs.reason),
       h("label.fsel.range", h("span", "Min shots"), refs.range, refs.out),
-      h("div.fcount", refs.count, ` of ${match.rallies.length} rallies`, refs.reset),
+      h("label.fsel.conf", { title: "Unsure: the detected winner has low confidence. Play only those to check them quickly (A / B set the winner)." },
+        h("span", "Result"), refs.conf),
+      h("div.fcount", refs.count, ` of ${match.rallies.length}`, refs.reset),
     );
     sync();
   };
@@ -47,6 +50,7 @@ export function renderFilters(el, match, state) {
     }
     refs.server.value = f.server;
     refs.reason.value = f.endReason;
+    refs.conf.value = f.confidence ?? "all";
     if (document.activeElement !== refs.range) refs.range.value = f.minShots;
     refs.out.textContent = f.minShots || "Any";
     refs.count.textContent = match.rallies.filter((r) => rallyPasses(r, f)).length;
@@ -54,6 +58,7 @@ export function renderFilters(el, match, state) {
   };
 
   state.on("filters", sync);
+  state.on("results", sync);
   state.on("players", build);
   build();
 }

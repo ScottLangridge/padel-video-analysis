@@ -4,12 +4,18 @@
 // the ribbon reads as "the match without the dead time". Raw layout: blocks sit at their
 // real position on the full video timeline, with warmup and changeovers shaded.
 // Colour = winning team; filtered-out rallies are dimmed and skipped by the player.
-// Game boundaries get a tick with the game score above the ribbon.
+// A rally whose winner is uncertain (confidence.js isTentative) is hatched and paler; a
+// result corrected by hand gets a white cap. Game boundaries get a tick above the ribbon,
+// labelled with the game score where there is room (set starts always win the space).
 
 import { TEAM_COLOURS, END_REASON_LABELS } from "../config.js";
 import { h, fmtTime, fmtDuration, clamp } from "../ui/dom.js";
 import { rallyPasses, rallyLength } from "./playlist.js";
 import { tooltip } from "../ui/tooltip.js";
+import { isTentative, isCorrected, winnerConfidence, winnerCandidates, candidatesDisagree, confText, scoreSure } from "../confidence.js";
+import { rallyTeamLabel } from "../analyses/lineups.js";
+import { scoreLine } from "../ui/scoreboard.js";
+import { hasBallTrack } from "./balltrack.js";
 
 export class Timeline {
   constructor(el, match, player, state) {
@@ -26,9 +32,12 @@ export class Timeline {
 
     this.layout = [];
     this._bindPointer();
-    for (const k of ["condensed", "filters", "players"]) state.on(k, () => this.render());
+    for (const k of ["condensed", "filters", "players", "results"]) state.on(k, () => this.render());
     player.on("rally", (r) => this._markCurrent(r));
     player.on("playlist", () => this.render());
+    // Game labels depend on the pixel width (they are thinned out to avoid overlaps).
+    let w = 0;
+    new ResizeObserver(() => { const nw = this.track.clientWidth; if (Math.abs(nw - w) > 4) { w = nw; this._games(); } }).observe(this.track);
     this.render();
   }
 
@@ -69,17 +78,17 @@ export class Timeline {
     }
 
     const frag = document.createDocumentFragment();
-    let prevGames = null;
     for (const L of this.layout) {
       const r = L.r;
       const on = custom ? custom.has(r.id) : rallyPasses(r, f);
-      const colour = resultColour(r);
       const b = h("div.rb-block", {
         dataset: { id: r.id },
-        style: { left: pct(L.x0), width: pct(L.x1 - L.x0), "--c": colour },
+        style: { left: pct(L.x0), width: pct(L.x1 - L.x0), "--c": resultColour(r) },
       });
       if (!on) b.classList.add("off");
       if (!r.winner_team) b.classList.add(r.end_reason === "let" ? "let" : "unknown");
+      else if (isTentative(r)) b.classList.add("tentative");
+      if (isCorrected(r)) b.classList.add("manual");
       // Shot ticks (condensed layout only: in raw mode blocks are too thin).
       if (this.condensed && r.duration > 0) {
         for (const s of r.shots) {
@@ -88,18 +97,40 @@ export class Timeline {
         }
       }
       frag.append(b);
-
-      const g = r.score_before?.games;
-      const key = g ? `${r.score_before.sets?.length ?? 0}:${g.join("-")}` : null;
-      if (key && key !== prevGames) {
-        const newSet = prevGames && prevGames.split(":")[0] !== key.split(":")[0];
-        this.games.append(h(`span.rb-game${newSet ? ".set" : ""}`, { style: { left: pct(L.x0) } }, g.join("–")));
-      }
-      prevGames = key ?? prevGames;
     }
     this.track.append(frag);
+    this._games();
     this._axis();
     this._markCurrent(this.player.rallyNow());
+  }
+
+  /** Game ticks above the ribbon: every game start gets a tick; labels only where they fit. */
+  _games() {
+    this.games.replaceChildren();
+    const width = this.track.clientWidth || 1000;
+    const MIN_GAP = 34;                       // px between label starts
+    let prevKey = null, lastLabelX = -Infinity;
+    const ticks = [];
+    for (const L of this.layout) {
+      const sb = L.r.score_before, g = sb?.games;
+      if (!g) continue;
+      const set = (sb.sets?.length ?? 0) + 1;
+      const key = `${set}:${g.join("-")}`;
+      if (key === prevKey) continue;
+      ticks.push({ x: L.x0, set, newSet: !prevKey || Number(prevKey.split(":")[0]) !== set, text: g.join("–") });
+      prevKey = key;
+    }
+    for (const tk of ticks) {
+      const px = tk.x * width;
+      // A set start always gets its label; a game label must not crowd the previous label
+      // or run into the next set's label.
+      const nextSet = ticks.find((o) => o.newSet && o.x > tk.x);
+      const room = (nextSet ? nextSet.x * width : Infinity) - px;
+      const show = tk.newSet || (px - lastLabelX >= MIN_GAP && room >= MIN_GAP);
+      if (show) lastLabelX = px;
+      this.games.append(h(`span.rb-game${tk.newSet ? ".set" : ""}${show ? "" : ".bare"}`, { style: { left: pct(tk.x) } },
+        show ? (tk.newSet ? `Set ${tk.set}` : tk.text) : null));
+    }
   }
 
   _axis() {
@@ -182,22 +213,32 @@ export class Timeline {
   }
 
   _tip(r, t) {
-    const players = this.match.index.players;
-    const team = resultText(this.match, r);
-    const server = players.get(r.server)?.name ?? "?";
+    const m = this.match, players = m.index.players;
+    const name = (id) => players.get(id)?.name ?? "?";
     const last = players.get(r.last_hitter)?.name;
     const reason = END_REASON_LABELS[r.end_reason] ?? r.end_reason ?? "?";
-    const score = r.score_before ? `${r.score_before.games.join("–")}  ${r.score_before.points.join("–")}` : null;
+    const sure = !isTentative(r);
+    const conf = winnerConfidence(r);
+    const cands = winnerCandidates(r);
+    const disagree = candidatesDisagree(r);
+    const winnerLine = isCorrected(r) ? "Corrected by hand"
+      : r.winner_team ? `${confText(conf)} sure${disagree ? ", methods disagree" : ""}` : null;
+    const score = r.score_before ? scoreLine(r.score_before) : null;
     return h("div.tip-rally",
       h("div.tip-head", { style: { "--c": resultColour(r) } },
-        h("b", `Rally ${r.index}`), h("span", team)),
+        h("b", `Rally ${r.index}`), h("span", resultText(m, r, " won"))),
+      winnerLine ? h(`div.tip-conf${sure ? "" : ".unsure"}`, winnerLine) : null,
+      !isCorrected(r) && cands.length && (disagree || !sure) ? h("ul.tip-cands", cands.map((c) =>
+        h("li", { style: { "--c": TEAM_COLOURS[c.team] } }, h("span", c.label), h("b", rallyTeamLabel(m, r, c.team))))) : null,
       h("dl",
         h("dt", "Duration"), h("dd", fmtDuration(r.duration)),
         h("dt", "Shots"), h("dd", rallyLength(r)),
-        h("dt", "Served by"), h("dd", server),
+        h("dt", "Served by"), h("dd", name(r.server)),
         h("dt", "Ended"), h("dd", last && r.end_reason !== "let" ? `${reason}, ${last}` : reason),
-        score && [h("dt", "Score before"), h("dd", score)],
-        h("dt", "At"), h("dd", fmtTime(t))));
+        score && [h("dt", "Score before"), h("dd", score, scoreSure(r) ? null : h("span.tip-q", { title: "Reconstructed from uncertain results" }, " ?"))],
+        hasBallTrack(m, r) ? null : [h("dt", "Ball"), h("dd.tip-faint", "no ball track")],
+        h("dt", "At"), h("dd", fmtTime(t))),
+      h("div.tip-hint", "Click to play · edit the result in the side panel"));
   }
 }
 
@@ -210,8 +251,8 @@ export function resultColour(r) {
   return r.end_reason === "let" ? "var(--let)" : "var(--unknown)";
 }
 
-/** "Team A won" style text for a rally's result. */
+/** "Team A won" style text for a rally's result (the pair's names when partners rotate). */
 export function resultText(match, r, suffix = "") {
-  if (r.winner_team) return `${match.teams[r.winner_team]?.name ?? r.winner_team}${suffix}`;
+  if (r.winner_team) return `${rallyTeamLabel(match, r, r.winner_team)}${suffix}`;
   return r.end_reason === "let" ? "No point (let)" : "Result unknown";
 }

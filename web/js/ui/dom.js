@@ -7,7 +7,8 @@ export function h(spec, attrs = {}, ...children) {
   for (const part of rest.match(/[.#][^.#]+/g) ?? []) {
     if (part[0] === ".") el.classList.add(part.slice(1)); else el.id = part.slice(1);
   }
-  if (attrs && (typeof attrs !== "object" || attrs instanceof Node || Array.isArray(attrs))) {
+  // A non-object second argument is the first child (including 0 and "", which are falsy).
+  if (attrs === false || (attrs != null && (typeof attrs !== "object" || attrs instanceof Node || Array.isArray(attrs)))) {
     children.unshift(attrs); attrs = {};
   }
   for (const [k, v] of Object.entries(attrs ?? {})) {

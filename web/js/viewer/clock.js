@@ -11,9 +11,11 @@ import { Emitter } from "../ui/emitter.js";
 import { clamp } from "../ui/dom.js";
 
 export class MediaClock extends Emitter {
-  constructor(video, { duration, fps = 25 }) {
+  constructor(video, { duration, fps = 25, offset = 0 }) {
     super();
     this.video = video;
+    // Match time of the file's first frame (dev aid: an excerpt played with ?video=...&video_offset=).
+    this.offset = offset;
     this.duration = duration;
     this.fps = fps;
     this.hasVideo = false;
@@ -29,13 +31,13 @@ export class MediaClock extends Emitter {
       this.hasVideo = true;
       this.error = null;
       video.playbackRate = this._rate;
-      video.currentTime = keepT;
+      video.currentTime = Math.max(0, keepT - this.offset);
       if (wasPlaying) video.play().catch(() => {});
       this._simPlaying = false;
       this.emit("source", { hasVideo: true });
     });
     video.addEventListener("error", () => {
-      const keepT = this.hasVideo ? video.currentTime : this._simT;
+      const keepT = this.hasVideo ? video.currentTime + this.offset : this._simT;
       this.hasVideo = false;
       this.error = video.error?.message || `could not load ${video.currentSrc || video.src}`;
       this._simT = keepT;
@@ -70,7 +72,7 @@ export class MediaClock extends Emitter {
   }
 
   get t() {
-    if (this.hasVideo) return this.video.currentTime;
+    if (this.hasVideo) return this.video.currentTime + this.offset;
     if (!this._simPlaying) return this._simT;
     const t = this._simT + ((performance.now() - this._simSince) / 1000) * this._rate;
     if (t >= this.duration) { this._simT = this.duration; this._simPlaying = false; this.emit("pause"); this.emit("ended"); }
@@ -86,7 +88,7 @@ export class MediaClock extends Emitter {
     t = clamp(t, 0, this.duration);
     if (this.hasVideo) {
       // fastSeek snaps to keyframes; precise seeks matter more here.
-      this.video.currentTime = t;
+      this.video.currentTime = Math.max(0, t - this.offset);
     } else {
       this._simT = t;
       this._simSince = performance.now();

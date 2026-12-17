@@ -3,6 +3,7 @@ import { isTyping } from "../ui/dom.js";
 import { toggleHelp, helpOpen } from "../ui/help.js";
 import { SPEEDS, toggleFullscreen } from "./controls.js";
 import { LAYERS } from "./overlay.js";
+import { setResult } from "../ui/results.js";
 
 export function bindKeys({ player, state, viewer, isViewerActive }) {
   window.addEventListener("keydown", (e) => {
@@ -27,6 +28,9 @@ export function bindKeys({ player, state, viewer, isViewerActive }) {
       c: () => state.set("condensed", !state.get("condensed")),
       m: () => state.set("muted", !state.get("muted")),
       f: () => toggleFullscreen(viewer.playerCol),
+      // Correct (or confirm) the winner of the rally on screen.
+      a: () => { const r = player.rallyNow(); if (r) setResult(viewer.match, state, r, { winner: "A" }); },
+      b: () => { const r = player.rallyNow(); if (r) setResult(viewer.match, state, r, { winner: "B" }); },
     };
     const layer = LAYERS.find((l) => l.key === e.key);
     const fn = actions[k] ?? (layer ? () => viewer.overlay.toggle(layer.id) : null);

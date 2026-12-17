@@ -80,5 +80,113 @@ const match = buildModel(raw);
   check(p._skipTarget === null, "target cleared once inside the clip");
 }
 
+// ---------------------------------------------------------------------------
+// Confidence, result corrections, the "Result" filter, ball-track detection.
+const mem = new Map();
+globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
+const conf = await import("../../web/js/confidence.js");
+const corr = await import("../../web/js/corrections.js");
+const { rallyPasses, filtersActive } = await import("../../web/js/viewer/playlist.js");
+const { hasBallTrack } = await import("../../web/js/viewer/balltrack.js");
+const { scoreLine, shortPair } = await import("../../web/js/ui/scoreboard.js");
+const { readLocalOverrides } = await import("../../web/js/model.js");
+{
+  const r = { id: "R1", winner_team: "A", end_reason: "net", confidence: 0.9,
+              prov: { winner_team: { source: "fused", confidence: 0.3, rule: "rule", candidates: { rule: "A", astra: "B", game_fit: null } } } };
+  check(conf.winnerConfidence(r) === 0.3, "field confidence beats the record confidence");
+  check(conf.isTentative(r) && !conf.isTentative({ ...r, prov: {} }), "tentative below the threshold only");
+  check(conf.isTentative({ winner_team: null, end_reason: "net" }) && !conf.isTentative({ winner_team: null, end_reason: "let" }), "no winner is tentative unless a let");
+  const c = conf.winnerCandidates(r);
+  check(c.length === 2 && c[0].chosen && conf.candidatesDisagree(r), "candidates: null skipped, chosen marked, disagreement");
+  check(!conf.scoreSure({ prov: { score_before: { confidence: 0.5 } } }) && conf.scoreSure({ prov: { score_before: { confidence: 0.9 } } }), "score confidence threshold");
+  check(conf.confText(0.354) === "35%" && conf.confText(null) === "?", "confText");
+
+  // resultFields keeps winner / end reason consistent.
+  const f = (rr, ch) => JSON.stringify(corr.resultFields(rr, ch));
+  check(f(r, { winner: "B" }) === '{"winner_team":"B"}', "winner only");
+  check(f(r, { winner: "let" }) === '{"winner_team":null,"end_reason":"let"}', "let clears the winner");
+  check(f({ ...r, end_reason: "let", winner_team: null }, { winner: "A" }) === '{"winner_team":"A","end_reason":"unknown"}', "a winner replaces a let end reason");
+  check(f(r, { endReason: "let" }) === '{"winner_team":null,"end_reason":"let"}', "end reason let clears the winner");
+  check(f(r, { endReason: "out_back" }) === '{"end_reason":"out_back"}', "end reason only");
+
+  // apply -> manual, no longer tentative; restore / revert give the change to save.
+  const m = { pipelineResults: new Map([["R1", { winner_team: "A", end_reason: "net", prov: { winner_team: r.prov.winner_team, end_reason: null } }]]) };
+  const rr = structuredClone(r);
+  const snap = corr.snapshotResult(rr);
+  const ch = corr.applyResult(rr, corr.resultFields(rr, { winner: "B" }));
+  check(rr.winner_team === "B" && rr.prov.winner_team.source === "manual" && !conf.isTentative(rr) && conf.isCorrected(rr), "applied in place, manual");
+  check(ch.rallyId === "R1" && ch.set.winner_team === "B" && !ch.remove.length, "apply returns a set change");
+  const back = corr.restoreResult(rr, snap);
+  check(rr.winner_team === "A" && rr.prov.winner_team.source === "fused" && back.remove.join() === "winner_team,end_reason", "restore removes override keys (never writes null)");
+  corr.applyResult(rr, { end_reason: "winner" });
+  const rv = corr.revertResult(m, rr);
+  check(rr.end_reason === "net" && !rr.prov.end_reason && rv.remove.join() === "end_reason", "revert to the pipeline value");
+
+  // applyChange on an override layer.
+  const layer = corr.applyChange({ rallies: { R1: { winner_team: "A", end_reason: "net" }, R2: { winner_team: "B" } } },
+                                 { rallyId: "R1", set: {}, remove: ["winner_team", "end_reason"] });
+  check(!("R1" in layer.rallies) && layer.rallies.R2.winner_team === "B", "removal drops an emptied record and keeps others");
+  check(corr.applyChange({}, { rallyId: "R9", set: { winner_team: null }, remove: [] }).rallies.R9.winner_team === null, "a set null (unknown winner) is kept");
+
+  // persist: PATCH when only setting, GET + PUT If-Match when removing; local layer cleared on success.
+  const calls = [];
+  let server = { schema: "padel-overrides/1", rallies: { R1: { winner_team: "B" }, R5: { end_reason: "net" } } };
+  const fake = async (url, o = {}) => {
+    calls.push(`${o.method ?? "GET"} ${o.headers?.["If-Match"] ?? ""}`.trim());
+    if ((o.method ?? "GET") === "GET") return { ok: true, status: 200, headers: { get: () => '"e1"' }, json: async () => structuredClone(server) };
+    if (o.method === "PUT") { server = JSON.parse(o.body); return { ok: true, status: 200 }; }
+    return { ok: true, status: 200 };
+  };
+  let res = await corr.persist("mx", { rallyId: "R1", set: { winner_team: "B" }, remove: [] }, { fetchImpl: fake });
+  check(res.saved === "server" && calls.join() === "PATCH" && readLocalOverrides("mx") === null, "set: one PATCH, local layer cleared");
+  calls.length = 0;
+  res = await corr.persist("mx", { rallyId: "R1", set: {}, remove: ["winner_team"] }, { fetchImpl: fake });
+  check(res.saved === "server" && calls.join() === 'GET,PUT "e1"', `remove: GET then PUT If-Match (${calls})`);
+  check(!server.rallies.R1 && server.rallies.R5.end_reason === "net", "remove: key gone on the server, other edits kept");
+  res = await corr.persist("mx", { rallyId: "R2", set: { winner_team: "A" }, remove: [] }, { fetchImpl: async () => { throw new Error("down"); } });
+  check(res.saved === "local" && readLocalOverrides("mx")?.rallies?.R2?.winner_team === "A", "server down: kept in the local layer");
+
+  // Filter bar "Result".
+  const fixed = structuredClone(r);
+  corr.applyResult(fixed, { winner_team: "A" });
+  check(rallyPasses(r, { confidence: "unsure" }) && !rallyPasses(fixed, { confidence: "unsure" }), "unsure filter");
+  check(!rallyPasses(r, { confidence: "checked" }) && rallyPasses(fixed, { confidence: "checked" }), "checked filter");
+  check(filtersActive({ ...FILTERS, confidence: "unsure" }) && !filtersActive({ ...FILTERS, confidence: "all" }), "confidence makes filters active");
+
+  // Ball track per rally: synthetic has ball samples for some rallies only if any; a rally outside every span has none.
+  const far = { id: "Rx", start_t: 1e6, end_t: 1e6 + 5 };
+  check(hasBallTrack(match, far) === false, "no ball track outside the spans");
+  const g = match.tracks.ball;
+  if (g?.spans?.length) {
+    const sp = g.spans[0];
+    check(hasBallTrack(match, { id: "Ry", start_t: sp.t0, end_t: sp.t1 }) === true, "ball track inside a span");
+  }
+
+  check(scoreLine({ sets: [[6, 4]], games: [2, 1], points: ["30", "15"] }) === "6–4 · 2–1 · 30–15", "scoreLine");
+  const sm = { players: [{ id: "P1", name: "Ann Lee" }, { id: "P2", name: "Bob Ray" }, { id: "P3", name: "Cy" }, { id: "P4", name: "Di" }] };
+  sm.index = { players: new Map(sm.players.map((p) => [p.id, p])) };
+  check(shortPair(sm, ["P1", "P2"]) === "Ann & Bob", "shortPair uses first names when unique");
+  sm.players[1].name = "Ann Ray";
+  check(shortPair(sm, ["P1", "P2"]) === "Ann Lee & Ann Ray", "shortPair falls back to full names on a clash");
+}
+
+// index.html preloads exactly the Viewer's static import graph (no waterfall, no stale entries).
+{
+  const { readFileSync: rf } = await import("node:fs");
+  const web = path.join(root, "web");
+  const seen = new Set();
+  const walk = (f) => {
+    if (seen.has(f)) return;
+    seen.add(f);
+    for (const m of rf(f, "utf8").matchAll(/^\s*import\s[^;]*?from\s+"([^"]+)"/gms)) walk(path.resolve(path.dirname(f), m[1]));
+  };
+  walk(path.join(web, "js/app.js"));
+  const graph = [...seen].map((f) => "/" + path.relative(web, f)).filter((f) => f !== "/js/app.js").sort();
+  const html = rf(path.join(web, "index.html"), "utf8");
+  const pre = [...html.matchAll(/rel="modulepreload" href="([^"]+)"/g)].map((m) => m[1]).sort();
+  const missing = graph.filter((f) => !pre.includes(f)), extra = pre.filter((f) => !graph.includes(f));
+  check(!missing.length && !extra.length, `modulepreload list matches the import graph (missing ${missing}, extra ${extra})`);
+}
+
 console.log(`${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

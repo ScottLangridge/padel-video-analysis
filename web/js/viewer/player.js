@@ -16,19 +16,19 @@ import { Emitter } from "../ui/emitter.js";
 import { rallyAt, nextRally, prevRally } from "../model.js";
 import { MediaClock } from "./clock.js";
 import {
-  rallyPasses, clipsForRallies, clipsForSegments, clipIndexAt, nextClip, prevClip,
+  rallyPasses, clipsForRallies, clipsForSegments, clipIndexAt, nextClip, prevClip, filtersActive,
 } from "./playlist.js";
 
 /** Seconds around a skip target that count as "arrived" (several frames at 25 fps). */
 const SKIP_TOLERANCE = 0.25;
 
 export class Player extends Emitter {
-  constructor(video, match, state) {
+  constructor(video, match, state, { videoOffset = 0 } = {}) {
     super();
     this.match = match;
     this.state = state;
     const proxy = match.video.proxy ?? match.video.source;
-    this.clock = new MediaClock(video, { duration: match.video.source.duration, fps: proxy?.fps ?? 25 });
+    this.clock = new MediaClock(video, { duration: match.video.source.duration, fps: proxy?.fps ?? 25, offset: videoOffset });
     for (const evt of ["play", "pause", "seek", "rate", "source"]) this.clock.on(evt, (x) => this.emit(evt, x));
     this.clock.rate = state.get("rate");
 
@@ -42,6 +42,8 @@ export class Player extends Emitter {
 
     const rebuild = () => { if (!this.custom) this.rebuild(); };
     for (const k of ["condensed", "filters", "padBefore", "padAfter"]) state.on(k, rebuild);
+    // A corrected result can move a rally in or out of the filtered set (e.g. "Unsure only").
+    state.on("results", () => { if (filtersActive(state.get("filters"))) rebuild(); });
     state.on("rate", (r) => { this.clock.rate = r; });
     this.rebuild();
 

@@ -7,8 +7,10 @@
 //   a view          -> ctx.player.playlist(rallyIds | segments) (custom, overrides both)
 
 import { PLAYBACK } from "../config.js";
+import { isTentative, isCorrected } from "../confidence.js";
 
-/** Does a rally pass the filter bar? filters: {winner, server, endReason, minShots} */
+/** Does a rally pass the filter bar? filters: {winner, server, endReason, minShots, confidence}
+ *  confidence: "all" | "unsure" (winner uncertain, confidence.js isTentative) | "checked" (corrected by hand) */
 export function rallyPasses(rally, f) {
   if (!f) return true;
   if (f.winner && f.winner !== "all") {
@@ -17,6 +19,8 @@ export function rallyPasses(rally, f) {
   if (f.server && f.server !== "all" && rally.server !== f.server) return false;
   if (f.endReason && f.endReason !== "all" && rally.end_reason !== f.endReason) return false;
   if (f.minShots && rallyLength(rally) < f.minShots) return false;
+  if (f.confidence === "unsure" && !isTentative(rally)) return false;
+  if (f.confidence === "checked" && !isCorrected(rally)) return false;
   return true;
 }
 
@@ -25,7 +29,8 @@ export function rallyPasses(rally, f) {
 export const rallyLength = (rally) => rally.rally_length ?? rally.n_shots ?? 0;
 
 export function filtersActive(f) {
-  return Boolean(f) && (f.winner !== "all" || f.server !== "all" || f.endReason !== "all" || f.minShots > 0);
+  return Boolean(f) && (f.winner !== "all" || f.server !== "all" || f.endReason !== "all" || f.minShots > 0 ||
+    (f.confidence ?? "all") !== "all");
 }
 
 /**

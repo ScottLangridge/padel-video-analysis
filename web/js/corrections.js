@@ -1,0 +1,139 @@
+// Rally result corrections: set the winner and/or end reason of a rally by hand.
+//
+// A correction is an override patch (SCHEMA.md §12) such as
+//   { rallies: { R031: { winner_team: "A", end_reason: "net" } } }
+// It is applied to the loaded match in place (so the UI updates at once, with
+// prov.<field> = manual) and saved like a rename: into the localStorage layer, then
+// PATCHed into data/<id>/overrides.json; the local layer is cleared when the server has it.
+//
+// Undoing a correction must REMOVE the override key, not write null: in an override a null
+// deletes the field from the record (SCHEMA.md §12) and the server's PATCH keeps nulls. So a
+// change is { set: {field: value}, remove: [field] } per rally; removals are done with
+// GET + PUT If-Match on overrides.json.
+import { readLocalOverrides, writeLocalOverrides, mergePatch } from "./model.js";
+import { DATA_BASE } from "./config.js";
+
+export const TEAM_RESULTS = ["A", "B"];
+/** End reasons a user can pick, in menu order. */
+export const END_REASONS = ["winner", "error", "net", "out_back", "out_left", "out_right", "double_fault", "let", "unknown"];
+
+/**
+ * The fields a result choice writes. `winner`: "A" | "B" | "let" | "unknown" | undefined (keep);
+ * `endReason`: an END_REASONS id or undefined (keep). Keeps the pair consistent: a let has no
+ * winner, a winner is never paired with the end reason "let".
+ */
+export function resultFields(r, { winner, endReason } = {}) {
+  const out = {};
+  if (winner === "let") { out.winner_team = null; out.end_reason = "let"; }
+  else if (winner === "unknown") {
+    out.winner_team = null;
+    if ((endReason ?? r.end_reason) === "let") out.end_reason = "unknown";
+  } else if (winner === "A" || winner === "B") {
+    out.winner_team = winner;
+    if ((endReason ?? r.end_reason) === "let") out.end_reason = "unknown";
+  }
+  if (endReason && !(winner === "let")) {
+    if (endReason === "let") { out.winner_team = null; out.end_reason = "let"; }
+    else out.end_reason = endReason;
+  }
+  return out;
+}
+
+/**
+ * Apply result fields to a rally in place, marking them manual. Returns the override patch.
+ * Every corrected field is written, even when equal to the old value: "confirmed by a human"
+ * is information too (prov becomes manual, confidence 1).
+ */
+export function applyResult(r, fields) {
+  r.prov = { ...(r.prov ?? {}) };
+  for (const [k, v] of Object.entries(fields)) {
+    r[k] = v;
+    r.prov[k] = { source: "manual", confidence: 1 };
+  }
+  return { rallyId: r.id, set: { ...fields }, remove: [] };
+}
+
+/**
+ * Drop the manual result of a rally: back to the pipeline values (match.pipelineResults,
+ * recorded at load before any override). Returns the change (the override keys to remove).
+ */
+export function revertResult(match, r) {
+  const keys = ["winner_team", "end_reason"].filter((k) => r.prov?.[k]?.source === "manual");
+  const orig = match?.pipelineResults?.get?.(r.id);
+  r.prov = { ...(r.prov ?? {}) };
+  for (const k of keys) {
+    if (orig) r[k] = orig[k];
+    if (orig?.prov?.[k]) r.prov[k] = orig.prov[k]; else delete r.prov[k];
+  }
+  return { rallyId: r.id, set: {}, remove: keys };
+}
+
+/** Apply a change to an override layer (a new object): set fields, remove keys, drop empty records. */
+export function applyChange(layer, { rallyId, set = {}, remove = [] }) {
+  const out = mergePatch(layer ?? {}, Object.keys(set).length ? { rallies: { [rallyId]: set } } : {}, { keepNulls: true });
+  const rec = out.rallies?.[rallyId];
+  if (rec && remove.length) {
+    const next = { ...rec };
+    for (const k of remove) delete next[k];
+    out.rallies = { ...out.rallies };
+    if (Object.keys(next).length) out.rallies[rallyId] = next; else delete out.rallies[rallyId];
+  }
+  return out;
+}
+
+/**
+ * Save a change: into the localStorage layer first (never lost), then to the server. Plain
+ * sets PATCH the whole local layer (earlier failed edits ride along); removals read
+ * overrides.json, apply the local layer and the change, and PUT it back with If-Match
+ * (retried once on a conflict). Resolves to { saved: "server" | "local", why? }.
+ */
+export async function persist(matchId, change, { fetchImpl = globalThis.fetch } = {}) {
+  const local = applyChange(readLocalOverrides(matchId) ?? { schema: "padel-overrides/1", match_id: matchId }, change);
+  writeLocalOverrides(matchId, local);
+  const url = `${DATA_BASE}/${matchId}/overrides.json`;
+  const why = (res) => res.status === 403 ? "the server only accepts edits from localhost"
+    : res.status === 409 ? "overrides.json has a syntax error; fix it by hand" : `server said ${res.status}`;
+  try {
+    let res;
+    if (!change.remove?.length) {
+      res = await fetchImpl(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(local) });
+    } else {
+      for (let attempt = 0; attempt < 2; attempt++) {
+        const cur = await fetchImpl(url, { cache: "no-store" });
+        if (!cur.ok && cur.status !== 404) return { saved: "local", why: why(cur) };
+        const etag = cur.ok ? cur.headers.get("ETag") : null;
+        const base = cur.ok ? await cur.json() : { schema: "padel-overrides/1", match_id: matchId };
+        // The local layer holds this change and any edits that never reached the server.
+        const next = applyChange(mergePatch(base, local, { keepNulls: true }), { ...change, set: {} });
+        res = await fetchImpl(url, { method: "PUT", body: JSON.stringify(next),
+          headers: { "Content-Type": "application/json", ...(etag ? { "If-Match": etag } : {}) } });
+        if (res.status !== 412) break;
+      }
+    }
+    if (res.ok) { writeLocalOverrides(matchId, null); return { saved: "server" }; }
+    return { saved: "local", why: why(res) };
+  } catch {
+    return { saved: "local", why: "server not reachable" };
+  }
+}
+
+/** The result fields and their provenance, to undo a correction later. */
+export function snapshotResult(r) {
+  return { winner_team: r.winner_team ?? null, end_reason: r.end_reason ?? null,
+           prov: { winner_team: r.prov?.winner_team ?? null, end_reason: r.prov?.end_reason ?? null } };
+}
+
+/**
+ * Put a rally back to a snapshot in place. Returns the change that does the same on disk:
+ * a field that was manual gets its old value back, a field that was not loses its override key.
+ */
+export function restoreResult(r, snap) {
+  const change = { rallyId: r.id, set: {}, remove: [] };
+  r.prov = { ...(r.prov ?? {}) };
+  for (const k of ["winner_team", "end_reason"]) {
+    r[k] = snap[k];
+    if (snap.prov[k]) r.prov[k] = snap.prov[k]; else delete r.prov[k];
+    if (snap.prov[k]?.source === "manual") change.set[k] = snap[k]; else change.remove.push(k);
+  }
+  return change;
+}

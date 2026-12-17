@@ -7,6 +7,7 @@
 // recent bounces.
 
 import { COURT, ZONES } from "../config.js";
+import { shortName } from "../ui/names.js";
 import { sampleTrack, rallyAt } from "../model.js";
 import { svg, alpha } from "../ui/dom.js";
 
@@ -86,7 +87,7 @@ export class Minimap {
         svg("circle", { r: 0.42, fill: p.colour, stroke: "#0b1418", "stroke-width": 0.08 }),
         svg("text", { class: "mm-plabel", y: 0.2, "text-anchor": "middle" }, p.id.replace("P", "")),
       );
-      const name = svg("text", { class: "mm-pname", y: -0.62, "text-anchor": "middle" }, p.name);
+      const name = svg("text", { class: "mm-pname", y: -0.62, "text-anchor": "middle" }, shortName(this.match, p.id, 12));
       g.append(name);
       this.playersG.append(g);
       return { p, g };

@@ -8,6 +8,36 @@
   <link rel="icon" href="data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 16 16'%3E%3Crect x='3' y='1' width='10' height='14' rx='1' fill='%231e4c63' stroke='%23e3ecea'/%3E%3Cpath d='M3 8h10' stroke='%23e3ecea'/%3E%3Ccircle cx='10.5' cy='4.5' r='1.6' fill='%23e4f25c'/%3E%3C/svg%3E">
   <link rel="stylesheet" href="/css/app.css">
   <script type="module" src="/js/app.js"></script>
+  <!-- The Viewer's static import graph, fetched in parallel instead of as a waterfall.
+       tests/viewer/run.mjs checks this list against the imports. -->
+  <link rel="modulepreload" href="/js/model.js">
+  <link rel="modulepreload" href="/js/config.js">
+  <link rel="modulepreload" href="/js/geometry.js">
+  <link rel="modulepreload" href="/js/ui/dom.js">
+  <link rel="modulepreload" href="/js/ui/toast.js">
+  <link rel="modulepreload" href="/js/ui/store.js">
+  <link rel="modulepreload" href="/js/ui/emitter.js">
+  <link rel="modulepreload" href="/js/ui/scoreboard.js">
+  <link rel="modulepreload" href="/js/ui/names.js">
+  <link rel="modulepreload" href="/js/confidence.js">
+  <link rel="modulepreload" href="/js/analyses/lineups.js">
+  <link rel="modulepreload" href="/js/analyses/util.js">
+  <link rel="modulepreload" href="/js/viewer/player.js">
+  <link rel="modulepreload" href="/js/viewer/clock.js">
+  <link rel="modulepreload" href="/js/viewer/playlist.js">
+  <link rel="modulepreload" href="/js/viewer/viewer.js">
+  <link rel="modulepreload" href="/js/viewer/overlay.js">
+  <link rel="modulepreload" href="/js/viewer/minimap.js">
+  <link rel="modulepreload" href="/js/viewer/timeline.js">
+  <link rel="modulepreload" href="/js/ui/tooltip.js">
+  <link rel="modulepreload" href="/js/viewer/balltrack.js">
+  <link rel="modulepreload" href="/js/viewer/controls.js">
+  <link rel="modulepreload" href="/js/ui/help.js">
+  <link rel="modulepreload" href="/js/ui/filters.js">
+  <link rel="modulepreload" href="/js/ui/players.js">
+  <link rel="modulepreload" href="/js/corrections.js">
+  <link rel="modulepreload" href="/js/ui/results.js">
+  <link rel="modulepreload" href="/js/viewer/keyboard.js">
 </head>
 <body>
   <div id="app"><div class="booting">Loading match…</div></div>
