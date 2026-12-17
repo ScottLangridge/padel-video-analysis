@@ -11,13 +11,16 @@
 // Pure functions, no DOM.
 import { buildIndex } from "../model.js";
 import { allRallies, isNum, TEAMS, playerNameOrUndefined } from "./util.js";
+import { matchCache } from "./common/cache.js";
 
-// Never invalidated (common/cache.js explains why): a correction changes neither rally.teams nor
-// the set of rallies, so the line-ups and the slice objects stay right and their keys stable.
-const cache = new WeakMap();   // match -> { lineups, slices: Map(key -> slice) }
+// Forgotten with the other per-match caches (analyses/index.js invalidate): the line-ups read
+// score_before (their sets), which a corrected result re-tallies, and the slices copy the players.
+// Slice keys (line-up keys) stay the same as long as the line-ups do.
+const cache = matchCache();   // match -> Map("lineups" -> { lineups, slices: Map(key -> slice) })
 const memo = (match) => {
-  let c = cache.get(match);
-  if (!c) cache.set(match, (c = { lineups: null, slices: new Map() }));
+  const m = cache.of(match);
+  let c = m.get("lineups");
+  if (!c) m.set("lineups", (c = { lineups: null, slices: new Map() }));
   return c;
 };
 

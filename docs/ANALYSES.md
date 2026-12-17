@@ -43,8 +43,8 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
   `ctx.deps`, and `ctx.depsOf(slice)` gives them on a line-up slice (the comparison uses both).
   Called directly (tests), a plugin gets no `ctx` and computes what it needs itself.
   A per-match cache goes through `common/cache.js matchCache()`: `index.invalidate(match)` clears every
-  such cache for the match and its slices (`forgetMatch`). The line-ups and slices (`lineups.js`)
-  are deliberately not cleared: a correction never changes `rally.teams` or the set of rallies.
+  such cache for the match and its slices (`forgetMatch`), the line-ups and slices of `lineups.js` too
+  (their sets come from the re-tallied `score_before`; new slices get the same line-up keys).
 * **Rotating partners** (`rally.teams`, SCHEMA.md §5; the real match has P1+P4 vs P2+P3 in set 3).
   `analyses/lineups.js` finds the line-ups (`lineups(match)`) and cuts the match into one slice
   per line-up (`sliceMatch`: its rallies, shots, events and play segments, players re-teamed to
