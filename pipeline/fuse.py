@@ -82,6 +82,7 @@ SERVER_PARTNER = 0.12   # prior P(observed server = the real server's partner)
 OBS_PRIOR_N = 20.0      # pseudo-counts for the server / side accuracies
 P_FORMAT_SWITCH = 0.1   # prior that the scoring format (advantage / golden point) changes between sets
 BALL_MIN_CONF = 0.5     # ball events below this confidence are not used (docs/BALL.md accuracy)
+SHOTS_MIN_CONF = 0.3    # default: shots.py types at/above this confidence replace Astra's (shots.json config.accept_conf wins)
 
 
 def other(t):
@@ -290,6 +291,7 @@ class Fuser:
             "chunks": self.data / "astra" / "chunks.json",
             "adjudication": self.data / "astra" / "adjudication.json",
             "rallies_local": self.work / "rallies_local.json",
+            "shots": self.work / "shots.json",
         }
         self.cfg = cfg
         self.ann = read_json(self.paths["annotations"])
@@ -298,6 +300,11 @@ class Fuser:
         self.tr = Tracks(read_json(self.paths["players"]))
         self.ball = read_json(self.paths["ball"])
         self.bt = Ball(self.ball)
+        # shot types from the ball + player tracks (pipeline/shots.py), keyed by (Astra rally, Astra hit time)
+        sdoc = read_json(self.paths["shots"]) or {}
+        self.shot_cv = {(x["rally_id"], round(float(x["t_astra"]), 2)): x for x in sdoc.get("shots", [])}
+        self.shots_min_conf = (sdoc.get("config") or {}).get("accept_conf", SHOTS_MIN_CONF)
+        self.shot_type_stats = Counter()
         self.endings = load_endings(self.paths["endings"]) if use_endings else []
         self.endings_by_id = {e["id"]: e for e in self.endings}
         self.trim_stats = Counter()
@@ -514,11 +521,22 @@ class Fuser:
                     if is_serve and outcome in model.ERROR_OUTCOMES:
                         outcome = "fault"
                 stype = SHOT_TYPES.get(h["shot_type"], "unknown")
+                prov_type = {"source": "astra", "confidence": 0.5,
+                             "note": "Astra shot types are weak (fps 1, res 240)"}
+                cv = None if is_serve else self.shot_cv.get((ar["id"], round(float(h["t"]), 2)))
+                if cv and cv["type"] not in ("unknown", "serve") and cv["confidence"] >= self.shots_min_conf:
+                    self.shot_type_stats["cv" if cv["type"] != stype else "cv_agrees"] += 1
+                    prov_type = {"source": "cv", "confidence": cv["confidence"],
+                                 "note": f"shots.py ({cv['reason']}); Astra said {h['shot_type']}"}
+                    stype = cv["type"]
+                elif not is_serve:
+                    self.shot_type_stats["astra" if cv else "astra_no_cv"] += 1
+                    if cv:
+                        prov_type["candidates"] = {"cv": {"type": cv["type"], "confidence": cv["confidence"]}}
                 shot = {"id": sid, "rally_id": rid, "index": k, "type": stype, "outcome": outcome,
                         "attempt": None, "fault_reason": "unknown" if outcome == "fault" else None,
                         "confidence": r3(h["confidence"]), "source": "astra",
-                        "prov": {"type": {"source": "astra", "confidence": 0.5,
-                                          "note": "Astra shot types are weak (fps 1, res 240)"}},
+                        "prov": {"type": prov_type},
                         "ext": {"astra_type": h["shot_type"]} if stype != h["shot_type"] else {}}
                 if h.get("_fixed"):
                     shot["ext"]["serve_result_astra"] = "in"
@@ -1779,6 +1797,10 @@ class Fuser:
                   f"mid-rally flights disputed by endings {tsx.get('ball_net_out_mid_rally_disputed_by_endings', 0)}, "
                   f"without endings {tsx.get('ball_net_out_mid_rally_no_endings', 0)}; endings team mismatch "
                   f"{tsx.get('endings_cut_team_mismatch', 0)}"]
+        sts = self.shot_type_stats
+        lines += [f"- shot types (non-serve): shots.py {sts.get('cv', 0) + sts.get('cv_agrees', 0)} "
+                  f"(conf >= {self.shots_min_conf}; {sts.get('cv', 0)} changed from Astra), Astra {sts.get('astra', 0)} "
+                  f"(shots.py less sure), Astra without a shots.py record {sts.get('astra_no_cv', 0)}"]
         lines += [f"- ball: {ball_stats.get('windows', 0)} windows ({ball_stats.get('seconds', 0)} s); "
                   f"bounces {ball_stats.get('bounce', 0)}, walls {ball_stats.get('wall', 0)}, net {ball_stats.get('net', 0)}; "
                   f"first-bounce in/out: in {ball_stats.get('bounce_in_True', 0)}, out {ball_stats.get('bounce_in_False', 0)}, "

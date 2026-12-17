@@ -277,3 +277,31 @@
   their shot is not in the data. Verified rallies have confidence 1 (confidence.js). Player card:
   when no personal finding survives (P1, P3 on court7), a labelled descriptive list of the rates
   furthest from the match average (n >= 15). Tests in tests/analyses/points.mjs.
+
+## 2026-12-17 08:40 Local shot-type classifier: shots.py (Claude subagent)
+
+- `pipeline/shots.py` writes `work/<m>/shots.json`: per-hit features from ball.json, players.json
+  and yolo11n-pose (OpenVINO, cached per rally, redone only for hits the ball stage moved). The
+  features are contact height and gap, bounce or wall before the hit, early bounce, return,
+  outgoing speed/vz/apex, hitter depth, ball side and wrist side, and wrist above the head.
+  Log-odds rules with thresholds in `CFG`. New `shots` stage before fuse.
+- fuse takes shots.py's type at confidence >= 0.3, else Astra's, with `prov.type`
+  (source cv/astra) and `ext.astra_type`.
+- 78 hand labels in `data/court7_2026-12-16/labels/shot_types.json` (39 tuning, 16 random
+  validation, 23 unclear). On the labels: tuning 33/39 vs Astra 23/39; validation 13/16 vs 5/16;
+  all 46/55 vs 28/55 (coarse 50 vs 31).
+- Findings:
+  - About a third of randomly sampled Astra hits show no hit in the window.
+  - Incoming and outgoing contact points agree within 0.5 m on only 21 % of hits.
+  - Hitter depth is the strongest single cue.
+  - Far-half pose (players 50-90 px tall) hurt the labelled results, so it is not used.
+- Adversarial review (subagent) fixes:
+  - Early-bounce flights were measured at the floor bounce.
+  - Pose cache entries without `_t` counted as fresh.
+  - The hitter was re-assigned from a meaningless contact point.
+  - Crashes without line-ups or boxes.
+  - Hard-coded 1080p/50 fps in the frame reader.
+- Left:
+  - Non-hits are not detected.
+  - The far half has no pose.
+  - The validation set is small (16).

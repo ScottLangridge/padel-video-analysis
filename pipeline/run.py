@@ -110,6 +110,11 @@ def stages(m: str) -> list[dict]:
         {"name": "ball", "kind": "needs_astra", "inputs": [src, f"{d}/calibration.json", ann],
          "outputs": [f"{w}/ball.json"],
          "cmds": [[PY, "pipeline/ball.py", "track", "--match", m], [PY, "pipeline/ball.py", "export", "--match", m]]},
+        # pose (yolo11n-pose, per-rally cache, redone only for hits the ball stage moved), then the rules
+        {"name": "shots", "kind": "needs_astra",
+         "inputs": [f"{w}/ball.json", f"{w}/players.json", f"{d}/calibration.json", "pipeline/shots.py"],
+         "outputs": [f"{w}/shots.json"],
+         "cmds": [[PY, "pipeline/shots.py", "pose", "--match", m], [PY, "pipeline/shots.py", "run", "--match", m]]},
         {"name": "astra_endings", "kind": "astra", "inputs": [ann], "outputs": [f"{d}/astra/endings.json"],
          "prep": [[PY, "pipeline/astra_endings.py", c, "--match", m] for c in ("plan", "build")],
          "todo": [PY, "pipeline/astra_endings.py", "todo", "--match", m],
@@ -118,7 +123,7 @@ def stages(m: str) -> list[dict]:
         {"name": "fuse", "kind": "local",
          "inputs": (astra_inputs if have_ann else [f"{w}/rallies_local.json"]) + [
              f"{d}/calibration.json", f"{d}/match_config.json", f"{w}/players.json", f"{w}/ball.json",
-             "pipeline/fuse.py", "pipeline/score_model.py", "pipeline/model.py"],
+             f"{w}/shots.json", "pipeline/fuse.py", "pipeline/score_model.py", "pipeline/model.py"],
          "outputs": [f"{d}/match.json", f"{d}/tracks.json", f"{w}/fuse_report.md"],
          "cmds": [[SYS, "pipeline/fuse.py", "--match", m]]},
     ]

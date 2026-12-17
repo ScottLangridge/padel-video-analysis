@@ -74,8 +74,9 @@ states, output files, coverage, Astra usage (summed over the cached answers), ca
 | 6 | astra_annotate | `pipeline/astra_annotate.py plan` / `run` | activity, overview, players.json, prompts | `data/<m>/astra/chunks.json`, raw answers `work/<m>/astra/chunk_*.json` (cached forever) | Astra credits |
 | 7 | astra_merge | `pipeline/astra_merge.py all` | cached overview + chunk answers | `data/<m>/astra/overview.json`, `annotations.json` | seconds |
 | 8 | ball | `pipeline/ball.py track`, then `export` | source video, calibration, annotations (rally windows + hits), person boxes | `work/<m>/ball/rallies/*.json`, `work/<m>/ball.json` | ~2-4 h full match |
+| 8b | shots | `pipeline/shots.py pose`, then `run` | ball.json, players.json, calibration, source frames (pose) | `work/<m>/shots.json` (per-hit features, type, confidence), pose cache `work/<m>/shots/pose/*.json` | pose ~1-2 h on a loaded 8-thread CPU (cached per rally); rules seconds |
 | 9 | astra_endings | `pipeline/astra_endings.py plan` / `build` / `run` / `merge` | annotations, source video, calibration | `data/<m>/astra/endings.json` (per-rally ending: last hitter, end type, winner, confidence) | Astra credits |
-| 10 | fuse | `pipeline/fuse.py` (+ `score_model.py`) | annotations, overview, chunks, endings, adjudication (or `rallies_local.json` without Astra), calibration, match_config, players.json, ball.json | `data/<m>/match.json`, `tracks.json`, `work/<m>/fuse_report.md` | ~5-10 s |
+| 10 | fuse | `pipeline/fuse.py` (+ `score_model.py`) | annotations, overview, chunks, endings, adjudication (or `rallies_local.json` without Astra), calibration, match_config, players.json, ball.json, shots.json | `data/<m>/match.json`, `tracks.json`, `work/<m>/fuse_report.md` | ~5-10 s |
 
 Details per stage: docs/CALIBRATION.md, docs/PLAYERS.md, docs/BALL.md, meta/ASTRA.md. Proxy encode
 settings and timings: meta/ENVIRONMENT.md.
@@ -86,6 +87,90 @@ are made there (`config.media`: match_config `video.proxy_360.path`, `video.prox
 `work/<m>/proxy/match_720p25.mp4 -> ../../proxy/...` (the server allows symlinks that stay inside
 the repo). `match.json` and `tracks.json` are small
 (about 1.1 + 3 MB), so they are committed.
+
+## shots
+
+`pipeline/shots.py` types each hit from the ball and player data, locally and for free. It writes
+`work/<m>/shots.json` (schema `padel-shots/1`). Each row has `id` (the ball flight id), `rally_id`,
+`t_astra`, `t` (refined hit time), `astra_type`, `features`, `type`, `confidence`, `reason` and the
+`log_odds` of each decision. The doc also holds the `config` it used, the inferred `handedness` and
+the type `counts`. Commands:
+
+- `run` (default): builds shots.json and prints the evaluation.
+- `eval`: accuracy on the hand labels (tuning, validation, all).
+- `pose [--rallies ...] [--workers 4]`: the pose cache. yolo11n-pose (OpenVINO export in
+  `work/models/`, imgsz 320) runs on crops of both players of the hitting team, on 7 source frames
+  from -0.2 to +0.12 s around each hit. The cache is per rally in `work/<m>/shots/pose/<rally>.json`.
+  A rally is redone only when the ball stage moved one of its hits by more than 0.06 s, so a new
+  ball.json costs little.
+- `sheet --ids a,b`: labelling strips (one row per teammate, 7 frames) in `work/<m>/shots_check/`.
+
+Features per hit (ball.json flights and players.json at 5 Hz):
+
+- **Contact.** The quality-weighted mean of the incoming flight's end and the outgoing flight's
+  start; `contact_gap_m` is their distance. They agree within 0.5 m on only about 1 hit in 5, so
+  a large gap halves the height evidence. The features also hold the height `contact_z` and the
+  floor bounce or wall contact on the hitter's half before the hit.
+- **Early bounce** (`ext.before_hit` bounce: the ball bounced after Astra's hit time). The fitted
+  path then never reaches the racket. The hit counts as bounced, and height, outgoing and ball-side
+  evidence are ignored.
+- **The return** (the hit after a serve) has always bounced.
+- **Outgoing flight:** speed, vz, elevation, apex of the first piece, and first bounce depth.
+- **Hitter.** The player of Astra's team nearest the contact. The contact point re-assigns the
+  hitter only for a well-fitted flight with a gap of 1.5 m or less; otherwise Astra's hitter stays.
+  The hitter's depth from the net is the strongest single cue: volleys and smashes happen inside
+  about 4.5 m, groundstrokes behind 6 m.
+- **Side.** `side_offset_m` is the lateral ball offset from the player, signed so that + is the
+  player's right when facing the net. `pose_lat` is the extended wrist's offset from the shoulder
+  centre in torso lengths, with the same sign.
+- **Overhead.** `pose_up_max` is the wrist height above the shoulders in torso lengths
+  (about 1 means above the head).
+- **Pose is used only for hitters at least 150 px tall** (the near half). Far players are 50-90 px
+  tall, and their keypoints made the labelled results worse.
+- **Handedness.** For each player, the share of right-side contacts on bounced, non-overhead hits;
+  a player is left-handed when n >= 12 and the share is below 0.38. All four court7 players come
+  out right-handed.
+
+The rules live in `classify` and the thresholds in `CFG`, each documented in the file. Every
+decision is a sum of clipped log-odds terms. The confidence is the product of the decision
+probabilities times a flight-quality factor. The order of the decisions:
+
+1. Serve (Astra's serves are reliable).
+2. Overhead: contact height, bounced or not, a fast downward outgoing ball, wrist above the head.
+   An overhead is a smash if the outgoing ball is fast and down; otherwise a bandeja (víbora is
+   folded into bandeja).
+3. Lob: outgoing apex or vz.
+4. Groundstroke or volley: bounced or not, hitter depth, return.
+5. Forehand or backhand: ball side plus pose side, flipped for left-handers.
+
+A flight below quality 0.3 keeps only the depth and pose evidence, or is `unknown` without pose.
+
+**fuse hook.** fuse takes shots.py's type when it is not unknown or serve and its confidence is at
+least `config.accept_conf` (0.3). Otherwise it keeps Astra's type. The record is
+`shot.prov.type` = {source: "cv", confidence, note with Astra's type}; Astra's type also stays in
+`ext.astra_type`. Below the threshold, prov stays `astra` and holds the cv candidate.
+`fuse_report.md` counts both.
+
+**Labels** are in `data/<m>/labels/shot_types.json`, schema `padel-shot-labels/1`, with
+`{id, type, also_ok, sure, note, split}`. Each was labelled by eye on source frames around the hit.
+The `tuning` split has 39 typed labels picked to cover the types; the rules were tuned on these.
+The `validation` split comes from a uniform random sample (seed 2026), with 16 typed labels. There
+are 23 `unclear` labels (no hit visible in the window). So about a third of sampled Astra hits are
+not visible hits at the given time (hit or timing errors, or a hidden hitter). shots.py does not
+detect these; it types them like real hits.
+
+Accuracy on the labels (court7, ball v3 tracker in progress):
+
+| split | shots.py | Astra | coarse shots.py / Astra |
+|---|---|---|---|
+| tuning (39) | 33 | 23 | 36 / 24 |
+| validation (16) | 13 | 5 | 14 / 7 |
+| all (55) | 46 | 28 | 50 / 31 |
+
+"Coarse" groups forehand/backhand as groundstroke and smash/bandeja as overhead. The validation set
+is small (95 % interval roughly 55-95 %). The remaining misses: rebound-only flights, smashes from
+the far half (no pose, a weak contact height), and side calls when the ball offset and pose
+disagree.
 
 ## fuse
 
