@@ -137,7 +137,7 @@ export default function reviewView() {
     if (!r) return;
     undoRallyFields(match(), ctx.state, r, u.before)
       .then((res) => { if (res?.saved !== "server") setStatus(`Undo saved in this browser only (${res?.why ?? "?"})`, "warn"); })
-      .catch(() => {});
+      .catch((e) => setStatus(`Undo of rally ${r.index} not saved (${e.message})`, "warn"));
     setStatus(`Rally ${r.index}: undone, ${describe(r)}`);
     go(q.ids.indexOf(u.id) >= 0 ? q.ids.indexOf(u.id) : u.pos, { force: true });
   }

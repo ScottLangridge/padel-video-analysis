@@ -152,6 +152,18 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
   check(res.saved === "server" && calls.join() === 'GET,PUT "e1"' && !server.rallies.R5 && server.rallies.R2.winner_team === "A" && server.rallies.R7.winner_team === "B",
         `pending removal replayed with the next save, earlier local edit too (${calls}, ${JSON.stringify(server)})`);
   check(readLocalOverrides("mx") === null && !("_pending_remove" in server), "local layer cleared, no annotation on the server");
+  // Only a fetch that fails is "server not reachable"; any other error is reported as itself.
+  {
+    const badJson = async (url, o = {}) => ((o.method ?? "GET") === "GET"
+      ? { ok: true, status: 200, headers: { get: () => '"e1"' }, json: async () => { throw new SyntaxError("Unexpected token <"); } }
+      : { ok: true, status: 200 });
+    const err = console.error; console.error = () => {};
+    const r1 = await corr.persist("mz", { rallyId: "R1", set: {}, remove: ["winner_team"] }, { fetchImpl: badJson });
+    console.error = err;
+    check(r1.saved === "local" && /Unexpected token/.test(r1.why) && !/not reachable/.test(r1.why), `a bad answer is not called a network problem (${r1.why})`);
+    const r2 = await corr.persist("mz", { rallyId: "R2", set: { winner_team: "A" } }, { fetchImpl: async () => { throw new TypeError("Failed to fetch"); } });
+    check(r2.saved === "local" && r2.why === "server not reachable", "a failed fetch is server not reachable");
+  }
   // Saves of one match are serialised: two quick saves never clear each other's edits.
   const order = [];
   const slow = async (url, o = {}) => { order.push(JSON.parse(o.body ?? "{}").rallies ? Object.keys(JSON.parse(o.body).rallies).join("+") : "?"); await new Promise((r) => setTimeout(r, 20)); return { ok: true, status: 200 }; };

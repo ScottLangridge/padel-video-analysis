@@ -121,7 +121,13 @@ function safeWrite(matchId, layer) {
   try { writeLocalOverrides(matchId, layer); return true; } catch { return false; }
 }
 
+/** A fetch that did not reach the server (network down, server stopped). */
+class Unreachable extends Error {}
+
 async function persistNow(matchId, change, { fetchImpl = globalThis.fetch } = {}) {
+  const send = async (...args) => {
+    try { return await fetchImpl(...args); } catch (e) { throw new Unreachable(e?.message ?? String(e)); }
+  };
   const local = applyChange(readLocalOverrides(matchId) ?? { schema: "padel-overrides/1", match_id: matchId }, change, { track: true });
   const stored = safeWrite(matchId, local);
   const url = `${DATA_BASE}/${matchId}/overrides.json`;
@@ -132,25 +138,28 @@ async function persistNow(matchId, change, { fetchImpl = globalThis.fetch } = {}
     let res;
     if (!local[PENDING]) {
       const { [PENDING]: _, ...body } = local;
-      res = await fetchImpl(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
+      res = await send(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(body) });
     } else {
       for (let attempt = 0; attempt < 2; attempt++) {
-        const cur = await fetchImpl(url, { cache: "no-store" });
+        const cur = await send(url, { cache: "no-store" });
         if (!cur.ok && cur.status !== 404) return failed(why(cur));
         const etag = cur.ok ? cur.headers.get("ETag") : null;
         const base = cur.ok ? await cur.json() : { schema: "padel-overrides/1", match_id: matchId };
         // The local layer holds this change and any edits that never reached the server.
         const { [PENDING]: _, ...data } = local;
         const next = stripPending(mergePatch(base, data, { keepNulls: true }), local);
-        res = await fetchImpl(url, { method: "PUT", body: JSON.stringify(next),
+        res = await send(url, { method: "PUT", body: JSON.stringify(next),
           headers: { "Content-Type": "application/json", "If-Match": etag ?? '"none"' } });
         if (res.status !== 412) break;
       }
     }
     if (res.ok) { safeWrite(matchId, null); return { saved: "server" }; }
     return failed(why(res));
-  } catch {
-    return failed("server not reachable");
+  } catch (e) {
+    if (e instanceof Unreachable) return failed("server not reachable");
+    // Anything else is a bug or a bad server answer, not a network problem: say what it was.
+    console.error("saving overrides failed", e);
+    return failed(`save failed: ${e?.message ?? e}`);
   }
 }
 

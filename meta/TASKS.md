@@ -62,7 +62,7 @@ Details: meta/reviews/2026-12-17-tidy/PLAN.md "Deferred" and STATUS.md "Behaviou
 - [ ] A-2/A-4/A-5/A-11 latent Astra merge-safety bugs (no current output affected).
 - [ ] B-2 shared default-argument RNG in contact_grid (track not reproducible); B-12 silent skip of the proxy sync.
 - [ ] Stale codex flag `local-video` (see Astra tooling; needs the frozen cache-key constant first, A-1).
-- [ ] Silent excepts that change error reporting (corrections.js "server not reachable", review.js undo).
+- [x] Silent excepts that change error reporting (corrections.js "server not reachable", review.js undo). Done round 2 (only a failed fetch reads "server not reachable", other errors are logged and shown with their message in the toast / review status; a failed review undo now says so in the status line).
 - [ ] hits_audit.py `default_match()` evaluated at parse time (latent crash with 2 matches); fps 50 default in the ball code.
 - [ ] Ball scripts' `--match` now defaults to `config.default_match()` instead of the hard-coded court7 id (identical today: court7 is the only match with a match_config).
 - [ ] Repo: commit or gitignore data/court7_2026-12-16/overrides.json (real names; the tests and UI baseline read it); empty .aws/.codex/.agents dirs; prototype zip in git; optional package.json / ruff / Playwright smoke test.
