@@ -7,6 +7,7 @@ import { run } from "../analyses/index.js";
 import { report as insightReport, CATEGORIES } from "../insights/engine.js";
 import { matchSummary } from "../insights/summary.js";
 import { pairName } from "../analyses/lineups.js";
+import { ensureStylesheet } from "../ui/dom.js";
 import { hAttr, clear } from "./kit/dom.js";
 import { fmtTime, fracText, fmtStat } from "./kit/format.js";
 import { playerName, playerColour, teamColour } from "./kit/labels.js";
@@ -19,13 +20,7 @@ const NEEDS = ["insights", "partnerships"];
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 // The view's own stylesheet, loaded once in the browser.
-if (typeof document !== "undefined" && !document.querySelector("link[data-pv-insights]")) {
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = new URL("../../css/insights.css", import.meta.url).href;
-  link.dataset.pvInsights = "";
-  document.head.append(link);
-}
+ensureStylesheet("../../css/insights.css", import.meta.url, "pv-insights");
 
 /** "tested: p = 0.003" / "descriptive, not tested" */
 function testText(f) {

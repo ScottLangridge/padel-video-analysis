@@ -7,6 +7,7 @@
 // the answer is saved to overrides.json at once (ui/results.js writeRallyFields) and the next
 // clip starts from the preloaded second video (review-deck.js). Z undoes, ← / → move.
 // Logic: review-data.js (pure). The queue and its position live in localStorage.
+import { ensureStylesheet } from "../ui/dom.js";
 import { hAttr, clear } from "./kit/dom.js";
 import { fmtTime } from "./kit/format.js";
 import { playerName, playerColour, teamColour } from "./kit/labels.js";
@@ -24,13 +25,7 @@ import { helpOpen } from "../ui/help.js";
 import { isPoint } from "../model.js";
 import { ClipDeck } from "./review-deck.js";
 
-if (typeof document !== "undefined" && !document.querySelector("link[data-pv-review]")) {
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = new URL("../../css/review.css", import.meta.url).href;
-  link.dataset.pvReview = "";
-  document.head.append(link);
-}
+ensureStylesheet("../../css/review.css", import.meta.url, "pv-review");
 
 const FIELD_LABELS = { winner_team: "winner", end_reason: "end reason", last_hitter: "last hitter", not_a_point: "not a point" };
 

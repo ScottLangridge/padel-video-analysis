@@ -1,8 +1,9 @@
 // Analysis views shown by the shell as tabs.
 //   export const views = [{ id, title, mount(el, ctx), unmount?() }]
-// ctx = { match, player: { seek, play, currentTime, on, playlist }, config, state }
+// ctx = { match, player (the Player facade: seek, play, currentTime, on, playlist, ...), config, state, analyses }
 // Each view module exports a factory so a view keeps its own filter state between mounts.
-// Styles: web/css/views.css (the shell links it).
+// Styles: web/css/views.css, loaded below (the shell links only app.css).
+import { ensureStylesheet } from "../ui/dom.js";
 import insightsView from "./insights.js";
 import reviewView from "./review.js";
 import statsView from "./stats.js";
@@ -27,11 +28,5 @@ export const tabGroupStarts = ["insights", "replay", "rallies", "pipeline"];
 /** Retired tab ids -> the tab that replaced them, for old ?view= deep links. */
 export const viewAliases = { shots: "explorer" };
 
-// The shell links only app.css; load the views' stylesheet once, in the browser.
-if (typeof document !== "undefined" && !document.querySelector("link[data-pv-views]")) {
-  const link = document.createElement("link");
-  link.rel = "stylesheet";
-  link.href = new URL("../../css/views.css", import.meta.url).href;
-  link.dataset.pvViews = "";
-  document.head.append(link);
-}
+// Load the views' stylesheet once, in the browser.
+ensureStylesheet("../../css/views.css", import.meta.url, "pv-views");
