@@ -7,7 +7,6 @@
 //   "<analysis id>@<line-up key>"    run(sliceMatch(match, lineup), id) (lineups.js)
 //   "insights"                       report(match), the Insights report (insights/engine.js)
 import { analyses, byId, run, seed, isMemoised } from "./index.js";
-import { DEPENDS } from "./comparison.js";
 import { teamColumns, lineups, sliceMatch } from "./lineups.js";
 import { rules } from "../insights/rules/index.js";
 import { report, seedReport, hasReport } from "../insights/engine.js";
@@ -27,8 +26,9 @@ export function planKeys(match) {
   const out = new Set();
   for (const id of rules.flatMap((r) => r.needs ?? [])) out.add(id);
   out.add(REPORT);
-  for (const c of teamColumns(match)) for (const d of DEPENDS) out.add(sliceKey(match, d.id, c.slice));
-  for (const d of DEPENDS) out.add(d.id);
+  const sliced = byId.comparison.needs;   // the comparison reads them on every line-up slice too
+  for (const c of teamColumns(match)) for (const id of sliced) out.add(sliceKey(match, id, c.slice));
+  for (const id of sliced) out.add(id);
   out.add("comparison");
   for (const a of analyses) out.add(a.id);
   return [...out];

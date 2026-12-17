@@ -5,16 +5,11 @@
 import { settings } from "./settings.js";
 import { zoneOf } from "../config.js";
 import { upperBound } from "../model.js";
-import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, hasTracks, decided } from "./util.js";
+import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, hasTracks, decided, nextShot, typeConfidence } from "./util.js";
 import { pairId } from "./lineups.js";
-import { nextShot, typeConfidence } from "./moments.js";
 import { positionAt, formationAt } from "./common/formation.js";
 import { rallyPair } from "./common/teams.js";
 
-// window: seconds after the lob; advance: metres the lobber must move toward the net to count
-// as following the lob in (the lobbers' median start is ~8 m from the net, so "reaching the net
-// zone" in 2.5 s almost never happens and would not separate players).
-const DEF = { window: 2.5, step: 0.2, advance: 2.0, lobHeight: 4.0, flightMax: 1.6, excludeTypes: ["serve", "smash"] };
 
 /** Highest ball z between t0 and t1 from the ball track, or null when it has no height there. */
 function maxBallZ(match, t0, t1) {
@@ -38,7 +33,7 @@ export default {
   description: "After each lob whose rally lasts the whole window: did the lobber follow it in (moved 2 m or more toward the net within 2.5 s), did the lobbing pair get both players into the net zone, how long it took, and who won the point.",
   compute(match, opts) {
     const s = settings(opts);
-    const ng = { ...DEF, ...(s.netGain ?? {}) };
+    const ng = { ...s.netGain };   // tunables: settings.js DEFAULTS.netGain
     const zones = s.zones;
     const tracked = hasTracks(match, s.tracks.group);
     const lobs = [];

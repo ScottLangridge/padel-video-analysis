@@ -9,7 +9,7 @@ export function rallyLength(r) {
   if (isNum(r?.rally_length)) return r.rally_length;
   const list = r?.shots ?? [];
   if (!list.length) return isNum(r?.n_shots) ? r.n_shots : null;
-  return list.filter((x) => !isServeFault(null, x) && !isServeLet(x)).length;
+  return list.filter((x) => !isServeFault(x) && !isServeLet(x)).length;
 }
 
 const binLabel = ([lo, hi], unit) => (hi === Infinity ? `${lo}+${unit}` : unit === "" ? (lo === hi ? `${lo}` : `${lo}-${hi}`) : `${lo}-${hi}${unit}`);

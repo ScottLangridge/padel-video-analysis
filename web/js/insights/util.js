@@ -1,24 +1,11 @@
-// Helpers for insight rules: sample-size statistics (Wilson intervals), plain-English
-// number formatting, player / pair names and data confidence. Pure, no DOM.
+// Helpers for insight rules: each player against the others pooled, plain-English number
+// formatting, player / pair names and data confidence. Pure, no DOM. The statistics
+// (wilson, kn, pooled, rate, tests) are in analyses/common/stats.js.
 import { winnerConfidence, isManual } from "../confidence.js";
+import { isNum, playerName, NAMED_SHOT_TYPES } from "../analyses/util.js";
+import { pooled, kn } from "../analyses/common/stats.js";
 
-export const isNum = (x) => typeof x === "number" && Number.isFinite(x);
-
-/** z of a 95% two-sided interval. */
-export const Z = 1.96;
-
-/** Wilson score interval of k successes in n: { p, lo, hi } (p null when n = 0). */
-export function wilson(k, n, z = Z) {
-  if (!(n > 0)) return { p: null, lo: 0, hi: 1 };
-  const p = k / n, z2 = z * z;
-  const den = 1 + z2 / n;
-  const centre = (p + z2 / (2 * n)) / den;
-  const half = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / den;
-  return { p, lo: Math.max(0, centre - half), hi: Math.min(1, centre + half) };
-}
-
-/** Sum of {k, n} counts. */
-export const pooled = (list) => list.reduce((acc, x) => ({ k: acc.k + (x?.k ?? 0), n: acc.n + (x?.n ?? 0) }), { k: 0, n: 0 });
+export { isNum };
 
 /** Each id's {k, n} (from pct stat cells) against the other ids' pooled {k, n}. */
 export function vsOthers(stats) {
@@ -26,20 +13,12 @@ export function vsOthers(stats) {
   return ids.map((id) => ({ id, pid: id, a: kn(stats[id]), b: pooled(ids.filter((q) => q !== id).map((q) => kn(stats[q]))), st: stats[id] }));
 }
 
-/** Rate of {k, n}, or 0 for n = 0. */
-export const rate = (x) => (x?.n > 0 ? x.k / x.n : 0);
-
-/** {k, n} from a pct stat cell. */
-export const kn = (st) => ({ k: st?.num ?? 0, n: st?.den ?? 0 });
-
 export const pct = (p) => (isNum(p) ? `${Math.round(p * 100)}%` : "n/a");
 /** "9/12 (75%)" */
 export const frac = (k, n) => `${k}/${n} (${pct(n ? k / n : null)})`;
-export const fracOf = (st) => frac(st?.num ?? 0, st?.den ?? 0);
-export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const num1 = (x) => (isNum(x) ? x.toFixed(1) : "n/a");
 
-export const name = (match, id) => match?.index?.players?.get?.(id)?.name ?? (match?.players ?? []).find((p) => p.id === id)?.name ?? id ?? "?";
+export const name = (match, id) => playerName(match, id) ?? id ?? "?";
 export const pairName = (match, ids) => (ids ?? []).map((id) => name(match, id)).join(" & ");
 
 const TYPE_NAMES = { forehand: "forehand", backhand: "backhand", volley: "volley", smash: "smash", bandeja: "bandeja",
@@ -49,7 +28,7 @@ export const typeName = (t, n = 1) => {
   return n === 1 ? s : s.endsWith("sh") ? `${s}es` : s.endsWith("y") && !s.endsWith("ey") ? `${s.slice(0, -1)}ies` : `${s}s`;
 };
 /** Shot types the rules talk about (unknown / other are too vague to coach on). */
-export const COACHABLE_TYPES = ["forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob"];
+export const COACHABLE_TYPES = NAMED_SHOT_TYPES;
 
 /** Mean winner confidence of the rallies a clip list covers (manual = 1, unknown = 0.5). */
 export function clipsConfidence(match, clips) {
@@ -82,3 +61,25 @@ export const clamp01 = (x) => Math.max(0, Math.min(1, x));
 /** Note text for findings that rest on the video model's shot types. */
 export const TYPE_NOTE = "Shot types come from a low-resolution video model and are often wrong; treat the shot names as a hint.";
 export const WINNER_NOTE = "Many rally winners were detected with low confidence; check the clips.";
+
+// When a finding carries a data note. These cut-offs are not engine.lowConfidence (0.6, the ⚠
+// on any finding whose overall confidence is low): they look at one input (the winners of the
+// clips, or the shot types) and add a sentence explaining it.
+/** Mean winner confidence of the clips (clipsConfidence) below this: WINNER_NOTE. */
+export const WINNER_NOTE_BELOW = 0.5;
+/** Shot-type confidence below this: TYPE_NOTE. */
+export const TYPE_NOTE_BELOW = 0.7;
+export const winnerNote = (c) => (c < WINNER_NOTE_BELOW ? WINNER_NOTE : undefined);
+export const typeNote = (c) => (c < TYPE_NOTE_BELOW ? TYPE_NOTE : undefined);
+
+/**
+ * Confidence of a finding from the winner confidence of its clips c: weight * c + floor (a
+ * floor because the counts behind it do not depend on the winners alone).
+ */
+export const CLIP_BLEND = { zone: [0.85, 0.1], errors: [0.75, 0.2] };
+export const blendConfidence = ([weight, floor], c) => weight * c + floor;
+
+/** Both sides of a comparison have at least minN. */
+export const bothBig = (a, b, minN) => a.n >= minN && b.n >= minN;
+/** n (the smaller side) and evidence of a counts-against-counts candidate (Fisher in the engine). */
+export const versus = (a, b) => ({ n: Math.min(a.n, b.n), evidence: { a, b } });

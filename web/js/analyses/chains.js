@@ -2,10 +2,9 @@
 // win the point, did this shot end it (winner / error), and what did the opponents' reply
 // do (an error that ended the point, a winner against us, or the ball kept in play)?
 import { settings } from "./settings.js";
-import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, ERROR_END_REASONS, decided, endingShot } from "./util.js";
-import { nextShot, typeConfidence } from "./moments.js";
+import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, ERROR_END_REASONS, decided, endingShot, nextShot, typeConfidence, SHOT_TYPES } from "./util.js";
 
-export const CHAIN_TYPES = ["serve", "forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob", "other", "unknown"];
+export const CHAIN_TYPES = SHOT_TYPES;
 
 /** How the point went after one shot: { ended: "winner"|"error"|null, reply: "error"|"winner"|"in"|null } */
 export function chainOf(match, x) {

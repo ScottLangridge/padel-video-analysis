@@ -13,4 +13,3 @@ import coordination from "./coordination.js";
 import reaction from "./reaction.js";
 
 export const rules = [...partnerships, ...serve, ...formations, ...net, ...shots, ...errors, ...pressure, ...stamina, ...returns, ...coordination, ...reaction];
-export const rulesById = Object.fromEntries(rules.map((r) => [r.id, r]));

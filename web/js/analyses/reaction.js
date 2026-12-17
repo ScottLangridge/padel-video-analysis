@@ -18,26 +18,17 @@
 //     (x = ±2.5 m; their side is the one away from the partner). Recovery time = the first
 //     time after the shot they were there, for shots hit from a poor spot only.
 // Points only (util.js rallies / shots). Pure, no DOM.
-import { settings } from "./settings.js";
+import { settings, DEFAULTS } from "./settings.js";
 import { zoneOf } from "../config.js";
-import { rallies, perPlayer, isNum, pctStat, median, hasTracks, playerIds } from "./util.js";
+import { rallies, perPlayer, isNum, pctStat, median, hasTracks, playerIds, isPt } from "./util.js";
 import { rallyLineup } from "./lineups.js";
 import { perTeam } from "./common/teams.js";
 import { positionAt } from "./common/formation.js";
 import { cleanRuns } from "./movement.js";
 import { trackSamples } from "../model.js";
 
-export const REACTION = {
-  speed: 1.2,          // m/s: "moving"
-  window: 1.5,         // s after the hit at most (or until the next hit)
-  minWindow: 0.6,      // s: shorter windows (a volley exchange) cannot be judged
-  firstStep: 0.4,      // s of movement judged for direction
-  minStep: 0.2,        // m: smaller first steps have no direction
-  minTarget: 1.0,      // m: a target closer than this gives no direction
-  sideX: 2.5,          // m: centre of a side (court half-width / 2)
-  lateralTol: 1.5,     // m from the side centre
-  clipPre: 1.5, clipPost: 2.0,
-};
+/** Tunables: settings.js DEFAULTS.reaction (override with ANALYSIS.reaction or opts.reaction). */
+export const REACTION = DEFAULTS.reaction;
 
 /** Cleaned position runs of one player in [t0, t1] (movement.js cleanRuns: median-of-3, gaps and jumps split). */
 function runsNear(match, pid, t0, t1, s) {
@@ -106,7 +97,6 @@ export function goodSpot(p, side, cfg, zones) {
   return zoneOf(p.y, zones) !== "mid" && Math.abs(p.x - side * cfg.sideX) <= cfg.lateralTol;
 }
 
-const ok = (pt) => Array.isArray(pt) && isNum(pt[0]) && isNum(pt[1]);
 
 export default {
   id: "reaction",
@@ -114,7 +104,7 @@ export default {
   description: "After each opponent hit: time until each receiving player reaches 1.2 m/s (5 Hz tracks, interpolated; about ±0.1 s), or already moving; whether the first 0.4 s of movement went towards where the ball went next (bounce, else next contact). After each own shot the opponents returned: in a good position (not in no-man's land, near the centre of their side) when they hit it back, and how fast. Points only.",
   compute(match, opts) {
     const s = settings(opts);
-    const cfg = { ...REACTION, ...(s.reaction ?? {}) };
+    const cfg = { ...s.reaction };
     const available = hasTracks(match, s.tracks.group);
     const ids = playerIds(match);
     const acc = Object.fromEntries(ids.map((p) => [p, { react: [], recover: [] }]));
@@ -147,8 +137,8 @@ export default {
                 const p0 = posOn(run, p0t), p1 = posOn(run, Math.min(p0t + cfg.firstStep, run[run.length - 1].t));
                 const side = Math.sign(p0?.y ?? 0);
                 const b = sh.bounce;
-                const bounceFirst = ok(b?.court) && (!next || !isNum(b.t) || b.t <= next.t) && Math.sign(b.court[1]) === side;
-                const target = bounceFirst ? b.court : ok(next?.contact_court) ? next.contact_court : null;
+                const bounceFirst = isPt(b?.court) && (!next || !isNum(b.t) || b.t <= next.t) && Math.sign(b.court[1]) === side;
+                const target = bounceFirst ? b.court : isPt(next?.contact_court) ? next.contact_court : null;
                 ev.correct = towards(p0, p1, target, cfg);
               }
               acc[p].react.push(ev);

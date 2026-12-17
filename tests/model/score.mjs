@@ -8,11 +8,13 @@ import path from "node:path";
 import { applyOverrides, normalise, buildModel, upgrade, isPoint } from "../../web/js/model.js";
 import { applyResult, revertResult } from "../../web/js/corrections.js";
 import * as S from "../../web/js/score.js";
-import { REAL_MATCH, check, done, readMatch, root } from "../lib/harness.mjs";
+import { REAL_MATCH, check, done, hasMatch, readMatch, root, skipPart } from "../lib/harness.mjs";
 
 const load = (id) => upgrade(readMatch(id));
 const REAL = REAL_MATCH;
-const real = load(REAL), syn = load("synthetic");
+// The real match is optional (data/ may hold only the synthetic one): its checks are skipped then.
+const real = hasMatch(REAL) ? load(REAL) : null, syn = load("synthetic");
+if (!real) skipPart(`real match (${REAL}) not present: its checks are skipped`);
 
 const eq = (a, b) => JSON.stringify(a) === JSON.stringify(b);
 
@@ -98,7 +100,7 @@ console.log("phantom points");
 
 // --- fuse's score is reproduced exactly without corrections
 console.log("reproduces fuse");
-for (const [id, m] of [[REAL, real], ["synthetic", syn]]) {
+for (const [id, m] of [[REAL, real], ["synthetic", syn]].filter(([, x]) => x)) {
   const snap = S.pipelineSnapshot(m);
   const t = S.tally(S.buildPlan(snap.rallies, { format: m.format, setFinals: snap.setFinals }), snap.rallies);
   const bad = m.rallies.filter((r) => !eq(t.rallies.get(r.id)?.score_before ?? null, r.score_before ?? null));
@@ -107,7 +109,7 @@ for (const [id, m] of [[REAL, real], ["synthetic", syn]]) {
   const bm = buildModel({ ...m, tracks: null });
   check(bm.rallies.every((r, i) => eq(r.score_before ?? null, m.rallies[i].score_before ?? null) && eq(r.prov?.score_before ?? null, m.rallies[i].prov?.score_before ?? null)), `${id}: buildModel keeps the pipeline's score`);
 }
-{
+if (real) {
   const fs = real.ext.fuse.score.sets.map((s) => s.games);
   const snap = S.pipelineSnapshot(real);
   const t = S.tally(S.buildPlan(snap.rallies, { format: real.format, setFinals: snap.setFinals }), snap.rallies);
@@ -175,7 +177,7 @@ const gold = refit(syn, { golden_point: true }, { R019: null });
 
 // --- corrections on the real match: invariants only (fuse re-runs change its values)
 console.log("corrections: real match invariants");
-{
+if (real) {
   const orig = new Map(real.rallies.map((r) => [r.id, r]));
   const setOf = (r) => r.score_before?.sets?.length ?? null;
   const gameOf = (r) => (r.score_before ? `${setOf(r)}:${r.score_before.games.join("-")}` : null);
@@ -224,7 +226,7 @@ console.log("corrections: real match invariants");
 
 // --- Practice and warm-up rallies (SCHEMA.md §3.3) are never tallied
 console.log("phases");
-{
+if (real) {
   const unscored = real.rallies.filter((r) => !S.isScored(r));
   check(unscored.every((r) => r.score_before == null && r.winner_team == null), "unscored rallies have no score and no winner");
   check(real.rallies.filter((r) => !S.isScored(r)).every((r) => !isPoint(r)), "isPoint excludes unscored rallies");
@@ -233,13 +235,15 @@ console.log("phases");
 // --- Python / JS parity
 console.log("parity: python vs js");
 {
+  const cases = [];
   // real-match rallies picked from the data (fuse re-runs change which rally is what)
+  if (real) {
   const ids = real.rallies.map((r) => r.id);
   const firstSkip = real.rallies.find((r) => S.pipelineAct(r) === "skip")?.id ?? ids[0];
   const goldenPt = real.rallies.find((r) => isTeam(r.winner_team) && eq(r.score_before?.points, ["40", "40"])
     && S.goldenForSet(real.format, (r.score_before?.sets?.length ?? 0) + 1))?.id ?? ids[7];
   const firstPractice = real.rallies.find((r) => !S.isScored(r))?.id ?? null;
-  const cases = [
+  cases.push(
     { name: "real, no overrides", match: REAL, layers: [] },
     { name: "real, golden point flip", match: REAL, layers: [{ rallies: { [goldenPt]: { winner_team: "B" } } }] },
     { name: "real, game point flip", match: REAL, layers: [{ rallies: { [ids[11]]: { winner_team: "B" } } }] },
@@ -248,14 +252,17 @@ console.log("parity: python vs js");
     { name: "real, delete and add", match: REAL, layers: [{ rallies: { [ids[1]]: null, R900: { start_t: real.rallies[2].start_t - 1, end_t: real.rallies[2].start_t - 0.5, winner_team: "A" } } }] },
     ...(firstPractice ? [
       { name: "real, practice rally given a winner", match: REAL, layers: [{ rallies: { [firstPractice]: { winner_team: "A" } } }] },
-      { name: "real, match rally moved to practice", match: REAL, layers: [{ rallies: { [ids[11]]: { phase: "practice" } } }] }] : []),
+      { name: "real, match rally moved to practice", match: REAL, layers: [{ rallies: { [ids[11]]: { phase: "practice" } } }] }] : []));
+  }
+  const synCases = [
     { name: "synthetic, deuce flip", match: "synthetic", layers: [{ rallies: { R014: { winner_team: "B" } } }] },
     { name: "synthetic, revert to null", match: "synthetic", layers: [{ rallies: { R001: { winner_team: "A" } } }, { rallies: { R001: { winner_team: null } } }] },
   ];
   // seeded random flips over the whole real match
   let seed = 7;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-  for (let c = 0; c < 6; c++) {
+  cases.push(...synCases);
+  for (let c = 0; real && c < 6; c++) {
     const rallies = {};
     for (const r of real.rallies) if (rnd() < 0.12) rallies[r.id] = { winner_team: rnd() < 0.15 ? null : rnd() < 0.5 ? "A" : "B" };
     cases.push({ name: `real, random flips ${c}`, match: REAL, layers: [{ rallies }] });
@@ -274,6 +281,65 @@ console.log("parity: python vs js");
     check(js.rescored === py[i].rescored && eq(js.sets, py[i].sets) && bad.length === 0 && js.rallies.length === py[i].rallies.length,
       `${c.name}: ${bad.length} rallies differ${bad[0] ? ` (${bad[0].id}: ${JSON.stringify(bad[0])} vs ${JSON.stringify(py[i].rallies.find((r) => r.id === bad[0].id))})` : ""}`);
   }
+}
+
+// --- padel-rule predicates for the analyses (JS-only): the same answers as the copies they
+// replaced in insights/summary.js (winsGame, setDone, validSet), analyses/pressure.js (game point)
+// and analyses/highlights.js (game won), plus pressure's deuce test, over every label pair, tie-break score and game count.
+console.log("rule predicates");
+{
+  const PV = { 0: 0, 15: 1, 30: 2, 40: 3, AD: 4 };
+  const oldWins = (points, w, golden) => {
+    if (!Array.isArray(points) || points.length !== 2 || !["A", "B"].includes(w)) return false;
+    const i = w === "A" ? 0 : 1, me = points[i], them = points[1 - i];
+    if (typeof me === "number" && typeof them === "number") return me + 1 >= 7 && me + 1 - them >= 2;
+    const a = PV[String(me)], b = PV[String(them)];
+    if (a === undefined || b === undefined) return false;
+    return a === 4 || (a === 3 && b < 3) || (!!golden && a === 3 && b === 3);
+  };
+  const oldGp = (pts, t, format) => {   // pressure.js, non-tie-break branch (labels valid)
+    const golden = !!format?.golden_point;
+    const v = pts.map((p) => PV[String(p)]), idx = { A: 0, B: 1 };
+    const me = v[idx[t]], them = v[idx[t === "A" ? "B" : "A"]];
+    return me === 4 || (me === 3 && them < 3) || (golden && me === 3 && them === 3);
+  };
+  const oldDone = (w, l, tiebreak, golden) => (tiebreak ? w >= 7 && w - l >= 2 : (w >= 4 && w - l >= 2) || (golden && w === 4 && l === 3));
+  const oldSetDone = ([a, b]) => (a >= 6 || b >= 6) && (Math.abs(a - b) >= 2 || a === 7 || b === 7);
+  const oldValid = ([a, b]) => { const [hi, lo] = a >= b ? [a, b] : [b, a]; return (hi === 6 && lo <= 4) || (hi === 7 && (lo === 5 || lo === 6)); };
+  const labels = ["0", "15", "30", "40", "AD", 0, 15, 30, 40, "??", null, undefined, "constructor"];
+  const nums = [...Array(14).keys()];
+  let n = 0, bad = [];
+  for (const golden of [false, true, undefined]) for (const w of ["A", "B", null, "C"]) {
+    for (const a of labels) for (const b of labels) {
+      n++; if (S.winsGameOn([a, b], w, golden) !== oldWins([a, b], w, golden)) bad.push(["wins", a, b, w, golden]);
+      if (["A", "B"].includes(w) && S.isPointLabel(a) && S.isPointLabel(b) && !(typeof a === "number" && typeof b === "number")) {
+        n++; if (S.winsGameOn([a, b], w, golden) !== oldGp([a, b], w, { golden_point: golden })) bad.push(["gp", a, b, w, golden]);
+        const deuceOld = PV[String(a)] === 3 && PV[String(b)] === 3, deuceNew = [a, b].every((p) => String(p) === "40");
+        n++; if (deuceOld !== deuceNew) bad.push(["deuce", a, b]);
+      }
+    }
+    for (const a of nums) for (const b of nums) { n++; if (S.winsGameOn([a, b], w, golden) !== oldWins([a, b], w, golden)) bad.push(["wins-tb", a, b, w, golden]); }
+  }
+  for (const v of [[], ["40"], ["40", "40", "40"], "40-40", null]) { n++; if (S.winsGameOn(v, "A", true) !== oldWins(v, "A", true)) bad.push(["shape", v]); }
+  for (const tiebreak of [false, true]) for (const golden of [false, true]) for (const w of nums) for (const l of nums) {
+    n++; if (S.gameWonAt(w, l, { tiebreak, golden }) !== oldDone(w, l, tiebreak, golden)) bad.push(["game", w, l, tiebreak, golden]);
+  }
+  const odd = [null, undefined, "6", "7", -1, 6.5, NaN];
+  for (const a of [...nums, ...odd]) for (const b of [...nums, ...odd]) {
+    n += 2;
+    if (S.setFinished([a, b]) !== oldSetDone([a, b])) bad.push(["set", a, b]);
+    if (S.validSetScore([a, b]) !== oldValid([a, b])) bad.push(["valid", a, b]);
+  }
+  check(bad.length === 0, `predicates equal the replaced copies on ${n} cases${bad.length ? `: ${JSON.stringify(bad.slice(0, 5))}` : ""}`);
+  // On whole-number games the analyses' setFinished agrees with the tally's set end (point -> DONE).
+  let agree = true;
+  for (let a = 0; a <= 7; a++) for (let b = 0; b <= 7; b++) {
+    const s0 = [a, b, 3, 0];   // A at 40-0: the next point wins A the game (or the set)
+    if ((a === 6 && b === 6) || S.setFinished([a, b])) continue;   // a tie-break, or a set already over
+    const tallyOver = S.point(s0, "A", false) === S.DONE;
+    if (tallyOver !== S.setFinished([a + 1, b])) agree = false;
+  }
+  check(agree, "setFinished agrees with the tally's set end on whole-number games");
 }
 
 done();

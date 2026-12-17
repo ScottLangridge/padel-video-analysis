@@ -29,11 +29,10 @@
 import { run as runAnalysis, onInvalidate } from "../analyses/index.js";
 import { rules as defaultRules } from "./rules/index.js";
 import { insightSettings } from "./settings.js";
-import { fisher, binomialTest, benjaminiHochberg } from "./stats.js";
 import { isNum, clamp01, uniqClips } from "./util.js";
+import { fisher, binomialTest, benjaminiHochberg } from "../analyses/common/stats.js";
 
 export const CATEGORIES = ["Partnership", "Serve & return", "Formation", "Net play", "Shots", "Errors", "Pressure", "Movement & stamina"];
-export const LOW_CONFIDENCE = insightSettings().engine.lowConfidence;
 
 /** Minimum sample for a rule. */
 export const minNOf = (rule, S = insightSettings()) => Math.max(S.rules[rule?.id]?.minN ?? rule?.minN ?? S.engine.minN, S.engine.floorN);

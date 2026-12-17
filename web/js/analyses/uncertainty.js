@@ -12,7 +12,7 @@
 import { shots as pointShots, rallies, playerPlaySamples, isNum } from "./util.js";
 import { rallyLineup } from "./lineups.js";
 import { isTentative } from "../confidence.js";
-import { wilson } from "../insights/util.js";
+import { wilson } from "./common/stats.js";
 import { settings } from "./settings.js";
 
 /** z of a 90% two-sided interval. */
@@ -39,14 +39,6 @@ function bounceConf(s) {
   const e = id ? (s.events ?? []).find((x) => x.id === id) : null;
   return isNum(e?.confidence) ? e.confidence : isNum(s?.bounce?.confidence) ? s.bounce.confidence : null;
 }
-
-export const BASIS_LABELS = {
-  shots: "of their shots have an unsure hit (confidence < 0.6 or a likely phantom)",
-  serves: "of their serves have an unsure hit (confidence < 0.6 or a likely phantom)",
-  points: "of the points they played have an unsure winner",
-  bounces: "of their landed shots have an unsure bounce (confidence < 0.6)",
-  tracks: "of their play time has no tracked position",
-};
 
 /**
  * Share of the data behind a rate that is low-confidence, for a set of players on a match (or a

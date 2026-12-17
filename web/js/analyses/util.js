@@ -6,11 +6,12 @@
 // v === null means "n/a" (not computable from the data we have).
 // A Clip is a playable time window: { t0, t1, rally_id, label? } (source-video seconds).
 
-import { sideOf, isServeFault as shotIsFault, isPoint } from "../model.js";
+import { sideOf, isServeFault, isPoint } from "../model.js";
+import { isNum } from "./common/num.js";
 
 export { isPoint };
 
-export const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+export { isNum };
 export const num = (x) => (isNum(x) ? x : null);
 export const ratio = (a, b) => (isNum(a) && isNum(b) && b > 0 ? a / b : null);
 export const sum = (arr) => arr.reduce((a, b) => a + (isNum(b) ? b : 0), 0);
@@ -39,9 +40,15 @@ export function playerIds(match) {
   const ids = (match?.players ?? []).map((p) => p?.id).filter(Boolean);
   return ids.length ? ids : ["P1", "P2", "P3", "P4"];
 }
+/** The player record of an id (match.index, else players[]), or undefined. */
+export const playerById = (match, id) => match?.index?.players?.get?.(id) ?? (match?.players ?? []).find((p) => p.id === id);
+/**
+ * A player's display name (match.index, else players[]), or undefined: each caller picks its
+ * own fallback (the id, or "?").
+ */
+export const playerName = (match, id) => match?.index?.players?.get?.(id)?.name ?? (match?.players ?? []).find((p) => p.id === id)?.name;
 export function teamOf(match, pid) {
-  const p = match?.index?.players?.get?.(pid) ?? (match?.players ?? []).find((q) => q.id === pid);
-  return p?.team ?? null;
+  return playerById(match, pid)?.team ?? null;
 }
 export function teamPlayers(match) {
   const out = { A: [], B: [] };
@@ -152,21 +159,51 @@ export function hasTracks(match, group = "players") {
   return !!(g && Array.isArray(g.spans) && g.spans.length && isNum(g.rate_hz) && g.rate_hz > 0);
 }
 
+// Per-match caches of the analyses, with one way to forget them.
+//
+//   const cache = matchCache();   // module level
+//   cache.of(match)                // Map for this match object, created on first use
+//   forgetMatch(match)             // drop the entries of every matchCache for this match
+//
+// analyses/index.js invalidate(match) calls forgetMatch on the match and each of its line-up
+// slices after the match changed in place (a corrected result). Exempt on purpose: lineups.js
+// (the line-ups and slices of a match; a correction never changes rally.teams or the set of
+// rallies, and keeping the slice objects keeps every slice key stable) and its per-rally line-up
+// memo (checked against the rally's teams and the players on every read).
+const registry = [];
+
+/** A cache with one Map per match object (WeakMap: dropped with the match), cleared by forgetMatch. */
+export function matchCache() {
+  const byMatch = new WeakMap();
+  const c = {
+    of(match) {
+      let m = byMatch.get(match);
+      if (!m) byMatch.set(match, (m = new Map()));
+      return m;
+    },
+    peek: (match) => byMatch.get(match),
+    forget(match) { if (match && typeof match === "object") byMatch.delete(match); },
+  };
+  registry.push(c);
+  return c;
+}
+
+/** Drop the entries of every matchCache for this match object. */
+export function forgetMatch(match) {
+  for (const c of registry) c.forget(match);
+}
+
 /**
  * Valid court samples of one player during play, per window. Cached per match object, so
  * callers must not mutate the result.
  * Returns { rate, windows: [{ rally_id, samples: [{t, x, y}] }] } or null without tracks.
  */
-const sampleCache = new WeakMap();   // match -> Map(key -> result); zones, movement, partners, heatmap share it
-
-/** Forget cached samples after the match changed in place (a corrected result can make a rally a point). */
-export function invalidateSamples(match) { if (match && typeof match === "object") sampleCache.delete(match); }
+const sampleCache = matchCache();   // match -> Map(key -> result); zones, movement, partners, heatmap share it
 
 export function playerPlaySamples(match, pid, s) {
   if (!match || typeof match !== "object") return null;
   const key = `${pid}|${s?.tracks?.group ?? "players"}|${s?.tracks?.minConf ?? 0}`;
-  let cache = sampleCache.get(match);
-  if (!cache) sampleCache.set(match, (cache = new Map()));
+  const cache = sampleCache.of(match);
   if (!cache.has(key)) {
     // A line-up slice (lineups.js sliceMatch) reuses its parent's samples: the same windows,
     // only those of its rallies. Saves re-reading the tracks per slice.
@@ -215,6 +252,17 @@ export function sideIn(match, rally, pid) {
   try { return sideOf(match, rally, pid); } catch { return null; }
 }
 
+/** Is pt a court point [x, y] with both coordinates finite? */
+export const isPt = (pt) => Array.isArray(pt) && isNum(pt[0]) && isNum(pt[1]);
+
+/**
+ * Shot types with a name worth coaching on, in display order (the video model's "other" and
+ * "unknown" are too vague): the highlights' variety score and the insight rules use them.
+ */
+export const NAMED_SHOT_TYPES = ["forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob"];
+/** Every shot type in display order (hits per type, shot chains). */
+export const SHOT_TYPES = ["serve", ...NAMED_SHOT_TYPES, "other", "unknown"];
+
 /** Rotate a court point so that `side` becomes the near end (far points are mirrored through the centre). */
 export function toNear(pt, side) {
   if (!Array.isArray(pt) || !isNum(pt[0]) || !isNum(pt[1])) return null;
@@ -228,26 +276,27 @@ export function prevShot(match, shot) {
   return list.length ? list[list.length - 1] : null;
 }
 
+/** The next shot in the same rally (by index), or null. */
+export function nextShot(match, shot) {
+  const r = rallyById(match, shot?.rally_id);
+  return (r?.shots ?? []).find((x) => isNum(x?.index) && x.index > shot.index) ?? null;
+}
+
+/** Confidence of a shot's type (prov.type, else the shot's own), or null. */
+export function typeConfidence(shot) {
+  const c = shot?.prov?.type?.confidence;
+  if (shot?.prov?.type?.source === "manual") return 1;
+  return isNum(c) ? c : isNum(shot?.confidence) ? shot.confidence : null;
+}
+
 export const OUT_OUTCOMES = ["out_left", "out_right", "out_back"];
 export const ERROR_END_REASONS = ["error", "out_left", "out_right", "out_back", "net"];
 
-/** Is this serve a fault? (outcome "fault", or a legacy net/out outcome on a serve). A let is not. */
-export function isServeFault(match, shot) {
-  return shotIsFault(shot);
-}
+/** Is this serve a fault? (model.js: outcome "fault", or a legacy net/out outcome on a serve). A let is not. */
+export { isServeFault };
 
 /** Is this serve a service let (replayed with the same attempt number)? */
 export const isServeLet = (shot) => shot?.type === "serve" && shot.outcome === "let";
-
-/** Add stats of the same shape (counts) together, for team aggregates. */
-export function addCounts(a, b) {
-  const out = {};
-  for (const k of new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])) {
-    const x = a?.[k], y = b?.[k];
-    if (isNum(x) || isNum(y)) out[k] = (num(x) ?? 0) + (num(y) ?? 0);
-  }
-  return out;
-}
 
 /** Concatenate clip lists of several stats into one count stat. */
 export function mergeCount(...stats) {

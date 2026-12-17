@@ -11,28 +11,36 @@
 //   comebacks    games won after trailing by 2 or more points: the rallies from the low point
 //                to the game-winning point (games from score_before; points from the rally
 //                winners, so it needs no score confidence beyond the game grouping)
-import { rallies, rallyClip, isNum, playerIds, decided } from "./util.js";
+import { rallies, rallyClip, isNum, playerIds, decided, playerName, NAMED_SHOT_TYPES } from "./util.js";
 import { winnerConfidence, isManual } from "../confidence.js";
 import { setOf } from "./lineups.js";
-import { goldenForSet } from "../score.js";
+import { goldenForSet, gameWonAt } from "../score.js";
 
 const TOP = 10;
-const NAMED_TYPES = ["forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob"];
 const len = (r) => r.rally_length ?? r.n_shots ?? 0;
 
 /** Banner label of a playlist: "Best points", "Ann: winners". */
 export function playlistLabel(match, pl) {
   if (!pl) return "Highlights";
   if (!pl.player) return pl.title;
-  const name = match?.index?.players?.get?.(pl.player)?.name ?? (match?.players ?? []).find((p) => p.id === pl.player)?.name ?? pl.player;
-  return `${name}: winners`;
+  return `${playerName(match, pl.player) ?? pl.player}: winners`;
+}
+
+/**
+ * A playlist to install from a deep link (?playlist=<id>): { id, rallyIds, label }, or null when
+ * the match has no such playlist or it is empty. `result` = run(match, "highlights") (memoised);
+ * without it the playlists are computed here.
+ */
+export function resolvePlaylist(match, id, result = null) {
+  const pl = (result ?? highlights.compute(match))?.byId?.[id];
+  return pl?.rallyIds?.length ? { id: pl.id, rallyIds: pl.rallyIds, label: playlistLabel(match, pl) } : null;
 }
 
 /** Score of a rally for the "best points" reel, with its parts. */
 export function bestScore(r, maxLen) {
   const shots = (r.shots ?? []).filter((x) => x.type !== "serve");
   const hitters = new Set(shots.map((x) => x.player).filter(Boolean)).size;
-  const types = new Set(shots.map((x) => x.type).filter((t) => NAMED_TYPES.includes(t))).size;
+  const types = new Set(shots.map((x) => x.type).filter((t) => NAMED_SHOT_TYPES.includes(t))).size;
   const variety = Math.max(0.25, (hitters / 4 + Math.min(1, types / 4)) / 2);
   const conf = isManual(r, "winner_team") ? 1 : decided(r) ? (winnerConfidence(r) ?? 0.5) : 0.2;
   const length = maxLen > 0 ? len(r) / maxLen : 0;
@@ -71,12 +79,12 @@ export function comebackIn(game, minDeficit = 2, { golden = false } = {}) {
   // The rally winners must add up to a won game: ahead by 2 (or by 1 at 3-3 with golden point,
   // or by 2 at 7+ in a tie-break). Otherwise the rally winners and the grouping disagree.
   const [w, l] = winner === "A" ? [a, b] : [b, a];
-  const done = tiebreak ? w >= 7 && w - l >= 2 : (w >= 4 && w - l >= 2) || (golden && w === 4 && l === 3);
+  const done = gameWonAt(w, l, { tiebreak, golden });
   if (!done || worst < minDeficit || (!tiebreak && worst > 3)) return null;
   return { team: winner, deficit: worst, rallies: pts.slice(from) };
 }
 
-export default {
+const highlights = {
   id: "highlights",
   title: "Highlights",
   description: "Automatic playlists: longest rallies, most hits, best points (length × winner confidence × variety), winners per player and comebacks (games won from 2+ points down).",
@@ -123,3 +131,5 @@ export default {
     return { playlists: lists, byId: Object.fromEntries(lists.map((l) => [l.id, l])) };
   },
 };
+
+export default highlights;

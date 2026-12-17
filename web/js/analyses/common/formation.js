@@ -3,7 +3,7 @@
 // and the joined partner samples of every play window ("pair rows"). Pure, no DOM.
 import { upperBound } from "../../model.js";
 import { zoneOf } from "../../config.js";
-import { isNum, playerIds, playerPlaySamples, rallyById, allRallies } from "../util.js";
+import { isNum, playerIds, playerPlaySamples, rallyById, allRallies, matchCache } from "../util.js";
 import { rallyLineup, pairId } from "../lineups.js";
 
 export const FORMATIONS = [
@@ -52,8 +52,7 @@ export function formationAt(match, r, team, t, zones) {
   return formationOf(zoneOf(a.y, zones), zoneOf(b.y, zones));
 }
 
-const cache = new WeakMap();   // match -> Map(key -> pair rows)
-export function invalidatePairRows(match) { if (match && typeof match === "object") cache.delete(match); }
+const cache = matchCache();   // match -> Map(key -> pair rows)
 
 /**
  * Joined partner samples of every tracked play window, with the partners of the moment
@@ -68,8 +67,7 @@ export function pairRows(match, s) {
   if (!match || typeof match !== "object") return [];
   const settle = s?.formation?.settle ?? 1.5;
   const key = `${s?.tracks?.group ?? "players"}|${s?.tracks?.minConf ?? 0}|${settle}|${(s?.zones ?? []).map((z) => z.max).join(",")}`;
-  let c = cache.get(match);
-  if (!c) cache.set(match, (c = new Map()));
+  const c = cache.of(match);
   if (c.has(key)) return c.get(key);
   let out;
   if (match.lineup && match.parent) {

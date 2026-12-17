@@ -4,9 +4,7 @@
 // Synthetic match, degraded copies (no tracks, nulls, empty), and the real match when its
 // data is present: nothing may throw, numbers must be sane, and no finding may be stated
 // from a sample below its rule's minimum.
-import { readFileSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
+import { check, done, isNum, loadMatch, hasMatch, degrade } from "./harness.mjs";
 import { buildModel, isPoint } from "../../web/js/model.js";
 import { shotBeforeEnd } from "../../web/js/analyses/formations.js";
 import { endingShot } from "../../web/js/analyses/util.js";
@@ -16,25 +14,14 @@ import { windowSpeeds, cleanRuns, sprintsOf, topSpeedOf, quantile } from "../../
 import { formationOf } from "../../web/js/analyses/common/formation.js";
 import { returnOf, returnDepth } from "../../web/js/analyses/returns.js";
 import { correlation } from "../../web/js/analyses/coordination.js";
-import { comebackIn, bestScore, gamesOf } from "../../web/js/analyses/highlights.js";
+import { comebackIn, bestScore, gamesOf, resolvePlaylist } from "../../web/js/analyses/highlights.js";
 import { generate, admissible, score, minNOf, pValue } from "../../web/js/insights/engine.js";
-import { fisher, binomialTest, benjaminiHochberg, signFlipTest, permutationTest } from "../../web/js/insights/stats.js";
+import { fisher, binomialTest, benjaminiHochberg, signFlipTest, permutationTest, wilson } from "../../web/js/analyses/common/stats.js";
 import { insightSettings } from "../../web/js/insights/settings.js";
 import { rules } from "../../web/js/insights/rules/index.js";
-import { wilson } from "../../web/js/insights/util.js";
 import { matchSummary, winsGame } from "../../web/js/insights/summary.js";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const load = (id) => {
-  const dir = path.join(root, "data", id);
-  const raw = JSON.parse(readFileSync(path.join(dir, "match.json"), "utf8"));
-  const tracks = existsSync(path.join(dir, "tracks.json")) ? JSON.parse(readFileSync(path.join(dir, "tracks.json"), "utf8")).groups : null;
-  return { raw, tracks };
-};
-
-let failures = 0, passes = 0;
-function check(cond, msg) { if (cond) passes++; else { failures++; console.error(`  FAIL ${msg}`); } }
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+const load = loadMatch;
 const NEW = ["formations", "net-gaining", "chains", "pressure", "error-map", "movement", "returns", "coordination", "highlights", "reaction"];
 
 function noBad(obj, where, seen = new Set()) {
@@ -167,6 +154,11 @@ console.log("highlights helpers");
   const b = bestScore({ winner_team: "A", rally_length: 20, shots: shots(20, 2).map((x) => ({ ...x, type: x.type === "serve" ? "serve" : "unknown" })), prov: { winner_team: { confidence: 0.4 } } }, 20);
   check(Math.abs(a.score - 1) < 1e-9 && b.score < a.score && b.variety >= 0.25, `best score: length × confidence × variety (${a.score.toFixed(2)} > ${b.score.toFixed(2)})`);
   check(gamesOf({ rallies: [{ start_t: 1, score_before: { games: [0, 0] } }, { start_t: 2, score_before: { games: [0, 0] } }, { start_t: 3, score_before: { games: [1, 0] } }, { start_t: 4 }] }).length === 2, "games grouped by score");
+  const HL = { byId: { best: { id: "best", title: "Best points", rallyIds: ["R1", "R2"] }, "winners-P1": { id: "winners-P1", player: "P1", rallyIds: ["R3"] }, comebacks: { id: "comebacks", rallyIds: [] } } };
+  const pm = { players: [{ id: "P1", name: "Ann" }] };
+  const rp = resolvePlaylist(pm, "best", HL), rw = resolvePlaylist(pm, "winners-P1", HL);
+  check(rp?.id === "best" && rp.rallyIds.join() === "R1,R2" && rp.label === "Best points" && rw?.label === "Ann: winners", "resolvePlaylist: rallies and banner label");
+  check(resolvePlaylist(pm, "comebacks", HL) === null && resolvePlaylist(pm, "nope", HL) === null, "resolvePlaylist: empty or unknown playlist -> null");
 }
 
 console.log("pressure: score classification");
@@ -301,22 +293,7 @@ console.log("synthetic with every score confident: pressure counts all points");
 // ---------------------------------------------------------------------------
 console.log("degraded: no tracks, nulls, unknown players");
 {
-  const deg = structuredClone(syn.raw);
-  deg.tracks = null; deg.sidecars = {};
-  deg.events.forEach((ev, i) => {
-    if (i % 3 === 0) ev.court = null;
-    if (ev.type === "hit" && i % 7 === 0) ev.player = null;
-    if (ev.type === "hit" && i % 11 === 0) ev.player = "P9";
-    if (i % 13 === 0) ev.t = null;
-  });
-  deg.rallies.forEach((r, i) => {
-    if (i % 2) r.sides = null;
-    if (i % 3 === 0) { r.winner_team = null; r.server = null; r.serving_team = null; r.last_hitter = null; }
-    if (i % 4 === 0) r.end_reason = "unknown";
-    if (i % 5 === 0) r.score_before = { points: ["??"] };
-    if (i % 9 === 0) r.score_before = null;
-  });
-  deg.shots.forEach((s, i) => { if (i % 4 === 0) s.outcome = null; if (i % 6 === 0) s.type = "unknown"; });
+  const deg = degrade(syn.raw, { badScores: true });
   const { R: D, rep } = exercise(buildModel(deg), "degraded");
   check(D.formations && !D.formations.available, "formations unavailable without tracks");
   check(rep?.findings.every((f) => !["formation-points", "net-presence", "no-mans-land", "lob-follow", "stamina-movement"].includes(f.rule)), "no track findings without tracks");
@@ -329,7 +306,7 @@ console.log("degraded: no tracks, nulls, unknown players");
 
 // ---------------------------------------------------------------------------
 const REAL = "court7_2026-12-16";
-if (existsSync(path.join(root, "data", REAL, "match.json"))) {
+if (hasMatch(REAL)) {
   console.log(`real match (${REAL})`);
   const real = load(REAL);
   const RM = buildModel({ ...real.raw, tracks: real.tracks });
@@ -339,7 +316,9 @@ if (existsSync(path.join(root, "data", REAL, "match.json"))) {
   console.log(`  tested ${rep?.tested}, kept ${rep?.findings.length}, rejected ${rep?.rejected}, observations ${rep?.observations.length}`);
   for (const f of rep?.findings ?? []) console.log(`    ${f.rule} ${f.polarity} p=${f.p.toExponential(1)} ${f.headline}`);
   check((rep?.findings.length ?? 0) >= 1, "real match yields findings");
-  check(rep?.notes.some((n) => n.rule === "pressure-points"), "real match: low-confidence scores reported");
+  // Invariant (not today's data quality): when pressure skips low-confidence scores, the rule says so.
+  const PR = run(RM, "pressure");
+  check(!(PR.withScore && PR.skipped) || rep?.notes.some((n) => n.rule === "pressure-points"), `real match: skipped low-confidence scores are reported (${PR.skipped} of ${PR.withScore})`);
   check(Date.now() - t0 < 5000, "real match report under 5 s");
   const MV = run(RM, "movement");
   for (const [pid, p] of Object.entries(MV.players)) check(p.topSpeed.v > 3 && p.topSpeed.v < 7, `real ${pid}: top speed in the plausible padel range (${p.topSpeed.v?.toFixed(2)} m/s)`);
@@ -348,8 +327,9 @@ if (existsSync(path.join(root, "data", REAL, "match.json"))) {
   const partnerships = new Set(RM.rallies.filter(isPoint).flatMap((r) => Object.values(r.teams ?? {}).map((ps) => [...ps].sort().join("+"))));
   check(Object.keys(CO.pairs).length === partnerships.size, `real: one pairing per partnership that played points (${Object.keys(CO.pairs).length} vs ${partnerships.size})`);
   const RT = run(RM, "returns");
-  check(Object.values(RT.players).every((p) => p.returns.v > 20 && p.depth.num > 20), "real: returns and depths per player");
+  // Invariants: every return of a point is attributed once; a depth exists only for a return.
+  check(RT.returns.length === RM.rallies.filter(isPoint).filter((r) => returnOf(r)).length, "real: one return entry per point with a return");
+  check(Object.entries(RT.players).every(([pid, p]) => p.returns.v === RT.returns.filter((e) => e.player === pid).length && p.depth.num <= p.returns.v), "real: per-player returns and depths add up");
 } else console.log("real match not present: skipped");
 
-console.log(`\n${passes} passed, ${failures} failed`);
-process.exit(failures ? 1 : 0);
+done();

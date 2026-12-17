@@ -63,13 +63,10 @@ also need a loopback client address, a loopback `Host`, an `Origin` (if sent) eq
 can be written. `/api/status` runs `python3` (or `$PYTHON`) with an argument list (no shell), the
 match id checked against the folder-name pattern, a 20 s timeout. Writes to one match are
 serialised under an in-process lock and use a unique temp file, so PATCHes never lose updates.
-Tests (all of them, plus the python suites and match validation: `scripts/test.sh`):
-`node tests/server/run.mjs` (server), `node tests/viewer/run.mjs` (playlist logic),
-`node tests/views/camera.mjs` (replay camera maths against `geometry.js`), `node tests/views/run.mjs`
-(replay rendering and Shot Explorer records on synthetic, degraded and real data),
-`node tests/views/videoinset.mjs` (inset sync policy, simulated drift and stalls; thumbnail crop),
-`node tests/viewer/share.mjs` (URL state round trip, a named playlist through the Player and back,
-CSV), `node tests/review/run.mjs` (Review queue).
+Tests: `scripts/test.sh` runs every `tests/**/*.mjs`, every `tests/**/test_*.py` and
+`model.py validate` on each match. The app's suites are under `tests/server/`, `tests/viewer/`,
+`tests/views/`, `tests/review/`, `tests/analyses/`, `tests/model/` and `tests/geometry/`; run one with
+`node tests/<area>/<file>.mjs`.
 
 ## Architecture
 
@@ -272,7 +269,7 @@ draws every matching ball flight on a top-down court. It replaced the Shots (pla
   the `placement` analysis): outcome counts and shares, depth (`ZONES`) and lane (left / middle /
   right thirds, hitter's view) of the rally shots (not serves) that bounced in the opponents' half
   and were not called out, and depth per hitter. Every count plays its shots.
-* Cost on the real match (1323 shots): building the records takes ~0.2 s once per match (cached).
+* Cost on the real match (1323 shots when measured; 1307 now): building the records takes ~0.2 s once per match (cached).
 
 ## Review queue
 
@@ -406,7 +403,7 @@ the Rally Replay tab has its own (see above).
 
 ## Performance
 
-Measured on the real match (195 rallies, 1.3 MB match.json + 3 MB tracks.json) in headless
+Measured on the real match (195 rallies; then 1.3 MB match.json + 3 MB tracks.json, now 2.0 + 5.5 MB, not re-measured) in headless
 Chromium on localhost: the ribbon is on screen about 0.45 s after navigation (0.6 s cold). That
 needs: `match.json`, `tracks.json` (the usual sidecar name, fetched speculatively) and
 `overrides.json` in parallel (`loadMatch`); the views' modules and the likely match started
@@ -442,6 +439,40 @@ and the first layout of a big view (Insights, Stats), not script.
 * To check long names without touching `overrides.json`, put a players layer in localStorage
   (`padel.overrides.<match id>`) before load.
 * `window.padel` exposes `{match, player, state, ctx, viewer}` in the console.
+
+## Browser video inspection
+
+To have the app's playback checked by eye (overlay timing, condensed jumps), Claude records the
+browser and GPT 6.3 Astra watches the recording. Claude never watches the video itself.
+
+**Claude's part (Playwright).** Start `node src/server.js` if needed. In a persistent `node -i`
+terminal from the repo root, run the following one command at a time. The optional helper loads
+Playwright from the project or `~/browser-tools` (tested with 1.66.0 and its Chromium).
+
+```js
+const { page, record, close } = await require('./scripts/browser.cjs').openBrowser()
+await page.waitForFunction(() => document.querySelector('video')?.readyState >= 3)
+const clip = () => record(async p => { await p.getByTitle('Play (space)', {exact:true}).click(); await p.waitForTimeout(10000); await p.getByTitle('Pause (space)', {exact:true}).click() })
+await clip()
+// Inspect the returned WebM before deciding what to do next.
+await page.getByTitle('Next rally (N)', {exact:true}).click()
+await clip()
+await close()
+```
+
+- `openBrowser({ url, viewport: { width, height }, dir })` defaults to localhost:3000, 1280×800
+  and `work/qa/browser/`. Use any Playwright actions inside or between recordings. Each `record`
+  returns an absolute path to a silent WebM and keeps the page open. Pause playback explicitly
+  during review. For exact playback durations use the media clock. The example waits ten seconds
+  of wall time.
+
+**Astra's part (Video Understanding, via codex).** Pass each WebM path once to Video
+Understanding's `get_metadata` (uploads the clip), then reuse its `source_ref` with `video_view`.
+Forward frames with `image(block)`, follow pagination and check coverage. Describe visible
+evidence separately from browser telemetry. Delegate this to Astra as described in
+`meta/ASTRA.md`; cache the observations under `work/<match>/astra/browser/` and log the usage in
+`meta/ASTRA_USAGE.md`. This route bypasses `pipeline/astra.py`, so its token counts are not
+logged automatically.
 
 ## UI regression snapshots
 

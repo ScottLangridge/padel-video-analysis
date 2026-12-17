@@ -30,4 +30,3 @@ export const receivingTeam = (r) => otherTeam(servingTeam(r));
 
 /** The pair (sorted ids) playing as `team` in rally r. */
 export const rallyPair = (match, r, team) => rallyLineup(match, r)[team] ?? [];
-export const rallyPairId = (match, r, team) => pairId(rallyPair(match, r, team));

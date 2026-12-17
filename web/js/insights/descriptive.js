@@ -6,7 +6,7 @@
 //   cmp = run(match, "comparison"). Only rate rows (fmt "pct") with a direction and at least
 //   minN in the player's denominator; avg = all players pooled (sum num / sum den); sorted by
 //   the size of the difference, at most `top`.
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+import { isNum } from "../analyses/util.js";
 
 export const DESCRIPTIVE = { minN: 15, top: 6 };
 

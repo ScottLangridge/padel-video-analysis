@@ -11,7 +11,7 @@ Reference implementations:
 |---|---|
 | `pipeline/model.py` | dataclasses, `load_match`, `save_match`, `validate`, `apply_overrides`, `normalise`, and the **canonical projection** (`court_from_px`, `px_from_court`, `px_from_court3d`, `court_from_px_at_height`); the facade over `schema.py` (constants), `geometry.py` (projection), `overrides.py` (overrides, `normalise`) and `validation.py` |
 | `web/js/model.js` | `loadMatch()`: fetch + sidecars + overrides + `normalise` + hydration + indexes |
-| `web/js/geometry.js` | the JS port of the projection in `model.py` (`tests/geometry` checks they agree within 0.5 px) |
+| `web/js/geometry.js` | the JS port of the projection in `geometry.py` (`tests/geometry` checks they agree within 0.5 px) |
 | `web/js/config.js` | court geometry constants, zone boundaries, colours |
 | `pipeline/synth.py` | writes a plausible synthetic match to `data/synthetic/` |
 
@@ -83,10 +83,10 @@ data/<match_id>/
   The side walls are glass for the 4 m nearest each back wall (|y| 6..10). The first 2 m (|y| 8..10)
   are 3 m high, and the next 2 m (|y| 6..8) step down to 2 m high. The rest of each side (|y| < 6)
   is metal mesh, 3 m high, with a door gap in it. Above the glass there is mesh up to 4 m.
-  All of these constants are in `web/js/config.js` (`COURT`) and `pipeline/model.py` (`COURT`).
+  All of these constants are in `web/js/config.js` (`COURT`) and `pipeline/schema.py` (`COURT`, re-exported by `model.py`).
 * **Depth zones**, used for "court-zone time", are measured from the net with `d = |y|`:
-  net zone `0 ≤ d < 3`, no-man's-land `3 ≤ d < 7`, back `d ≥ 7`. The boundaries are configurable in
-  `config.js` (`ZONES`). Zones are **derived** at load time and are not stored, so changing the config
+  net zone `0 ≤ d < 4.5`, no-man's-land `4.5 ≤ d < 7`, back `d ≥ 7`. The boundaries are configurable in
+  `config.js` (`ZONES`; `schema.py` `ZONES` matches; rationale in docs/ANALYSES.md). Zones are **derived** at load time and are not stored, so changing the config
   changes every stat.
 * Teams switch ends during a match (in competition after odd games: 1, 3, 5, ...; in court7_2026-12-16 only between sets). Court coordinates are fixed to the
   court, not to the team. Each rally records which end each team occupied (`rally.sides`).
@@ -183,7 +183,7 @@ The browser plays `proxy.path` (as the URL `/` + path). `source.duration` is the
 ```
 
 **Use the helpers, never the matrices directly.** `court_from_px`, `px_from_court`, `px_from_court3d`
-and `court_from_px_at_height` in `pipeline/model.py` (and `courtFromPx`, `pxFromCourt`,
+and `court_from_px_at_height` in `pipeline/geometry.py` (re-exported by `pipeline/model.py`; and `courtFromPx`, `pxFromCourt`,
 `pxFromCourt3d`, `courtFromPxAtHeight` in `web/js/geometry.js`) are the only projection code. They
 take an optional `image_size` for pixels in another resolution.
 
@@ -430,6 +430,12 @@ for time, position and hitter. Shots and rallies only reference them.
 * `hit.t` is the best contact time; `hit.prov.time` = {`source` (`cv`: the ball tracker's refined
   time, `astra`), `confidence`, `astra_t` (the annotator's time, the join key of the pipeline's own
   inputs), `note`}.
+* `hit.prov.player` (fuse output) says how the hitter was chosen: `source`, `confidence`, `method`
+  (`serve_depth`, `ball_contact`, `return_diagonal`, `astra` or `astra_higher_confidence`; docs/PIPELINE.md
+  fuse step 3), `astra_player` and `astra_confidence` (what the Astra call said), `note`, and two
+  optional keys: `alternatives` (`[{player, confidence, chunk}]`: the player another Astra call named
+  for the same hit, `chunk` = that call's chunk id or `"endings"`) and `team_note` (why the team was
+  chosen when the candidates are on both teams).
 * `bounce.in`: for the first bounce after a serve, true when it is inside the correct service box. For
   any other first bounce, true when it is on the floor of the opponents' half. `false` otherwise, `null`
   when unknown. Later bounces of a shot are usually `null`.
@@ -545,7 +551,13 @@ came from somewhere else, `prov` records that field's exception:
 "prov": { "winner_team": {"source": "manual", "confidence": 1.0, "note": "override"} }
 ```
 
-`apply_overrides` writes these `prov` entries automatically. Pipeline-level provenance:
+`apply_overrides` writes these `prov` entries automatically. Pipeline-written entries can hold more
+keys. On a scored rally, `prov.winner_team` from fuse has `rule: "score_model"`, `candidates` (each
+source's winner and the posterior), `confidence` (P(point won by `winner_team`)) and `p_point`
+(the score model's probability that the rally was a point at all: P(A) + P(B); null on practice
+rallies). `hit.prov.player` and `hit.prov.time` are described in §7.
+
+Pipeline-level provenance:
 
 ```jsonc
 "provenance": {
@@ -559,6 +571,11 @@ came from somewhere else, `prov` records that field's exception:
   ]
 }
 ```
+
+`stages[].params` holds the stage's tunables, free-form per stage. fuse writes `play_pad_s` (seconds
+added to each side of a rally window for its play segment), `hit_track_tol_s` (how close in time the
+nearest player sample must be to a hit), `side_margin_m` (how far past the net a hitter may stand on
+the wrong half before it is flagged) and `score_model` (the HMM's settings).
 
 ## 12. `overrides.json`: human corrections
 
@@ -635,6 +652,8 @@ warnings, and its exit code is non-zero if there are errors.
 
 * `phases` (§3.3) and `rally.phase`: practice / warm-up rallies are kept but are not points.
   `upgrade()` only re-tags a v2 file (no phases: every rally is the match).
+  `data/synthetic/match.json` is deliberately left at `padel-match/2`, so the loaders' upgrade path
+  stays exercised by the tests and the app.
 
 ### Changes from `padel-match/1`
 

@@ -35,7 +35,14 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
 * **Shared helpers** in `analyses/common/`: `formation.js` (formations, fast `positionAt`,
   `pairRows`: the partners' joined samples per play window, cached per match and shared by
   `formations`, `partners`, `coordination`), `clips.js runClips` (runs of samples as clips),
-  `teams.js`. A plugin can declare `needs: [ids]` to get their memoised results as `opts.deps`.
+  `teams.js`, `serve.js` (`servingBox`, `receivedPoints`), `stats.js` (Wilson intervals, the
+  significance tests and Benjamini–Hochberg; insights import it too). A plugin can declare
+  `needs: [ids]`: `run()` then calls `compute(match, opts, ctx)` with their memoised results as
+  `ctx.deps`, and `ctx.depsOf(slice)` gives them on a line-up slice (the comparison uses both).
+  Called directly (tests), a plugin gets no `ctx` and computes what it needs itself.
+  A per-match cache goes through `util.js matchCache()`: `index.invalidate(match)` clears every
+  such cache for the match and its slices (`forgetMatch`). The line-ups and slices (`lineups.js`)
+  are deliberately not cleared: a correction never changes `rally.teams` or the set of rallies.
 * **Rotating partners** (`rally.teams`, SCHEMA.md §5; the real match has P1+P4 vs P2+P3 in set 3).
   `analyses/lineups.js` finds the line-ups (`lineups(match)`) and cuts the match into one slice
   per line-up (`sliceMatch`: its rallies, shots, events and play segments, players re-teamed to
@@ -46,7 +53,8 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
   `hits.teamShare` uses the partner of the moment (per rally) as the denominator.
 * **Missing data never throws.** Without tracks, a null bounce, an unknown hitter or no
   rallies, the value becomes `null`, and the view shows "n/a" or an empty state.
-* **Tunables** are in `web/js/analyses/settings.js` (`DEFAULTS`). To override them, export
+* **Tunables** are in `web/js/analyses/settings.js` (`DEFAULTS`, the `movement`, `netGain`,
+  `reaction` and `coordination` knobs included). To override them, export
   `ANALYSIS = { serve: { tMax: 1.5 } }` from `web/js/config.js`, or pass `opts` to `compute`.
   The depth zones (`ZONES`) and court geometry (`COURT`) always come from `config.js`.
 * **Tracks** only count inside `play` segments. If there are no segments, the rally spans are used instead.
@@ -98,7 +106,7 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
    key from its loaded match (no re-fetch, no rebuild); answers of an older generation are dropped.
    Every correction recomputes, a `verified` verdict included (it feeds `confidence.js`, so
    tentative clips and confidences change). Views that stay open re-render once their keys are
-   back (`views/common.js rerenderOn`). Renames go to the worker too (no recompute, as before).
+   back (`views/kit/lifecycle.js rerenderOn`). Renames go to the worker too (no recompute, as before).
 
 Fallback: without module workers, or when the worker fails to start or dies, the client loads the
 match on the page (`loadMatch`) and computes there: `ready(keys)` one key per task, plus
@@ -138,15 +146,18 @@ row to `ROWS` in `comparison.js`:
 ```js
 // web/js/views/lobs.js
 import { run } from "../analyses/index.js";
-import { h, playable, playerName, fmtStat } from "./common.js";
+import { hAttr } from "./kit/dom.js";
+import { playable } from "./kit/play.js";
+import { playerName } from "./kit/labels.js";
+import { fmtStat } from "./kit/format.js";
 export default function lobsView() {
   let root;
   return { id: "lobs", title: "Lobs",
     needs: ["lobs"],
     mount(el, ctx) {
       const r = run(ctx.match, "lobs");
-      root = h("div.pv-view", Object.entries(r.players ?? {}).map(([p, x]) =>
-        playable(h("div", `${playerName(ctx.match, p)}: ${fmtStat(x.lobShare, "pct")}`), ctx, x.lobShare.clips, "Lobs")));
+      root = hAttr("div.pv-view", Object.entries(r.players ?? {}).map(([p, x]) =>
+        playable(hAttr("div", `${playerName(ctx.match, p)}: ${fmtStat(x.lobShare, "pct")}`), ctx, x.lobShare.clips, "Lobs")));
       el.append(root);
     },
     unmount() { root?.remove(); } };
@@ -155,12 +166,13 @@ export default function lobsView() {
 
 Give the view `needs: ["lobs"]` (the analysis keys it reads, see "Where the analyses run"): the
 shell waits for them before `mount`. A view that re-renders on `"results"` (a correction) or
-`"players"` subscribes with `common.js rerenderOn(ctx, needs, isMounted, render)`, which waits for
+`"players"` subscribes with `kit/lifecycle.js rerenderOn(ctx, needs, isMounted, render)`, which waits for
 the recomputed results first.
 
-Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has the shared parts:
-`h`/`s` (DOM/SVG), `court()` (top-down court in metres, near end at the bottom), `chips()` filters,
-`tip()` tooltips, `playable()`/`play()`, outcome markers, and formatting. Styles go in
+Then add `lobsView()` to `views` in `web/js/views/registry.js`. `views/kit/` has the shared parts:
+`dom.js` (`hAttr`/`s`, DOM/SVG), `court.js` (`court()`: top-down court in metres, near end at the bottom),
+`controls.js` (`chips()` filters), `tooltip.js` (`tip()`), `play.js` (`playable()`/`play()`), `outcomes.js`
+(outcome markers), `format.js`, `labels.js`, `lifecycle.js` and `uncertainty.js`. Styles go in
 `web/css/views.css` (class prefix `pv-`, variables from the shell's `app.css` with fallbacks).
 `registry.js` loads that stylesheet itself.
 
@@ -173,7 +185,7 @@ Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has 
 | `explorer` | Shot explorer: every shot's ball flight on one court, filterable by hitter, phase, contact zone, type and outcome; coloured by hitter, height or outcome (outcome = landing markers coloured and shaped by outcome, the old Shots tab; `?view=shots` opens it). Breakdown: outcome counts, depth and lane of rally shots that landed in, a per-hitter depth table. Hover for details, click to play, "Play all". See WEB.md. |
 | `replay` | Rally replay: an animated 3D replay of the rally at the video's playhead (WEB.md). |
 | `serves` | Per server and team: serves, service lets, 1st/2nd serve in %, faults (a let is not a fault), double faults, serve winners, points won on serve (overall, on 1st, on 2nd: by the `attempt` of the deciding serve), and return points won (team). Attempts come from the shot's `attempt` (SCHEMA.md §6): a let keeps the attempt it replays, so a let on the second serve is still a second serve. Every serve has a fault reason (if a fault), a contact and a bounce, both raw and normalised (server at the near end), a box: the box it had to land in, from the server's half (deuce = receiver's right / ad), with `wrongBox` when it landed in the other one, a direction (T / body / wide by the bounce's distance from the centre line) and a depth. Per server and box: % in, direction %, deep %, a 1σ ellipse and the RMS spread. |
-| `returns` | Return of serve per player and team, overall and per serve side (`sides.deuce` / `sides.ad`, the box the serve had to land in: `serves.js servingBox`): returns, % in, errors (out / net, or the return ended the point as the returner's error), points won and lost when returning, **depth** in metres from the net (the return's bounce when the ball tracker has one, else where the serving pair hit the next shot, `depthFromBounce` counts the former), depth classes by `ZONES` (net = the next shot was played inside 4.5 m of the net: mostly where the incoming server stood, not proof of a volley; mid; back = deep) and points won by depth class (`wonByDepth`). `returns[]` lists every return. |
+| `returns` | Return of serve per player and team, overall and per serve side (`sides.deuce` / `sides.ad`, the box the serve had to land in: `common/serve.js servingBox`): returns, % in, errors (out / net, or the return ended the point as the returner's error), points won and lost when returning, **depth** in metres from the net (the return's bounce when the ball tracker has one, else where the serving pair hit the next shot, `depthFromBounce` counts the former), depth classes by `ZONES` (net = the next shot was played inside 4.5 m of the net: mostly where the incoming server stood, not proof of a volley; mid; back = deep) and points won by depth class (`wonByDepth`). `returns[]` lists every return. |
 | `rallies` | One row per rally (duration, length in shots without faulted or let serves (`rally.rally_length`; a double fault is 0), server, winner, end reason, score), histograms by shots and by seconds with win % per bucket for each team, the longest rallies, and a summary. |
 | `momentum` | One segment per line-up (`segments`; the differential restarts when partners change, so "team A" always means one pair): running point differential (A − B) after each decided point, points won, the biggest lead per team, the longest run and the number of lead changes. |
 | `zones` | Seconds and share of tracked play time in each depth zone (net / no-man's land / back, from `ZONES`), per player and team. Boundaries: net < 4.5 m, no-man's land 4.5–7 m, back ≥ 7 m (behind the service line); see "Court-zone time" below. |
@@ -255,7 +267,7 @@ Every rate row of the comparison (`fmt: "pct"` with a `BASIS` entry in `comparis
   basis, not per cell: it says how trustworthy that kind of data is for that person.
 * Stats draws a 0–100 % range bar under each rate (interval band, value tick; dotted when ≥ 25 % is
   low-confidence), greys N < 10, and the hover lists N, the interval and the low share
-  (`views/common.js withUncertainty`, `uncLines`, `uncBar`). The Player card does the same on its key stats.
+  (`views/kit/uncertainty.js withUncertainty`, `uncLines`, `uncBar`). The Player card does the same on its key stats.
 
 ## Catalogue: views
 
@@ -286,7 +298,7 @@ Every comparative candidate is a **comparison with a test**, never a fixed thres
 `evidence: {a: {k, n}, b: {k, n}}` (two-sided Fisher exact test: the player against the other three
 pooled, a pair against the other pairs or the opponents), `{a, p0}` (exact binomial test, for a rate
 with a real reference such as "a third of the lanes"), or `{p, test}` (a p-value the rule computed:
-`insights/stats.js signFlipTest` for paired per-rally differences, `permutationTest` for per-rally
+`analyses/common/stats.js signFlipTest` for paired per-rally differences, `permutationTest` for per-rally
 values of two groups; rates over time are per second of play, not per point). `{descriptive: true}`
 marks a labelled observation that is not tested (shown under "Match observations" only).
 
@@ -304,25 +316,30 @@ analysis worker as the key `"insights"`) runs every rule and:
   rejected, small, q }`.
 
 Put data quality in `confidence` (e.g. `clipsConfidence(match, clips)` = mean winner confidence of
-the rallies) and say why in `dataNote`; the view marks findings below 0.6 with ⚠. Headlines carry
+the rallies) and say why in `dataNote`; the view marks findings below `engine.lowConfidence` = 0.6
+with ⚠. `insights/util.js` has the rule helpers: `vsOthers`, `versus(a, b)` (`n` and the Fisher
+`evidence`), `bothBig(a, b, minN)`, `winnerNote(c)` / `typeNote(c)` (the data notes, below
+`WINNER_NOTE_BELOW` = 0.5 and `TYPE_NOTE_BELOW` = 0.7: separate from the 0.6 warning) and
+`CLIP_BLEND` / `blendConfidence`. Padel-rule questions (would this point win the game, is the set
+over) go through `score.js` (`winsGameOn`, `gameWonAt`, `setFinished`, `validSetScore`). Headlines carry
 the numbers (`"P2 won 9/12 points (75%) when ..., vs 4/15 (27%) when ..."`). Clips are what the
 player should watch, usually the points that make the case against them.
 
 ```js
 // web/js/insights/rules/smash.js  (then add `...smash` to rules/index.js, and its minN to settings.js)
-import { name, frac, pct, vsOthers } from "../util.js";
+import { name, frac, pct, vsOthers, versus } from "../util.js";
 export default [{ id: "smash-finish", category: "Shots", needs: ["chains"],
   evaluate({ chains }, match, cfg) {
     // vsOthers: per player, a = their {k, n}, b = the other three pooled.
     const stats = Object.fromEntries(Object.entries(chains.players).map(([pid, p]) => [pid, p.types.smash?.winner]));
     return vsOthers(stats).filter(({ a }) => a.n >= cfg.minN).map(({ pid, a, b, st }) => ({
-      polarity: a.k / a.n > b.k / b.n ? "strength" : "weakness", players: [pid], n: Math.min(a.n, b.n),
-      evidence: { a, b }, magnitude: Math.abs(a.k / a.n - b.k / b.n), confidence: 0.7, clips: st.clips,
+      polarity: a.k / a.n > b.k / b.n ? "strength" : "weakness", players: [pid], ...versus(a, b),
+      magnitude: Math.abs(a.k / a.n - b.k / b.n), confidence: 0.7, clips: st.clips,
       headline: `${name(match, pid)} finished ${frac(a.k, a.n)} smashes with a winner, vs ${pct(b.k / b.n)} for the others.` }));
   } }];
 ```
 
-Tests: `node tests/analyses/insights.mjs` (the tests and BH in `stats.js`, the engine's counting and
+Tests: `node tests/analyses/insights.mjs` (the tests and BH in `analyses/common/stats.js`, the engine's counting and
 merging, synthetic, degraded and the real match: every finding respects its rule's minimum N and
 passed the false-discovery control; no rule states the same finding for every player).
 

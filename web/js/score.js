@@ -292,6 +292,42 @@ export function tally(plan, rallies) {
   return { rallies: res, sets };
 }
 
+// ---------------------------------------------------------------------------
+// Padel-rule predicates for the analyses (JS-only, not in score.py: Python never needs them).
+// They read a score as stored in score_before, so they are lenient with malformed input
+// (false, never a throw). On whole-number games setFinished agrees with the tally's setOver.
+// ---------------------------------------------------------------------------
+const POINT_RANK = { 0: 0, 15: 1, 30: 2, 40: 3, AD: 4 };
+
+/** Is p a game-point label of score_before.points ("0", "15", "30", "40", "AD", or the numbers)? */
+export const isPointLabel = (p) => POINT_RANK[String(p)] !== undefined;
+
+/**
+ * Does winning the next point win the game for w ("A" | "B")? points = score_before.points:
+ * labels ("0".."40", "AD") or tie-break integers (first to 7, by 2). golden: deciding point at 40-40.
+ */
+export function winsGameOn(points, w, golden) {
+  if (!Array.isArray(points) || points.length !== 2 || !isTeam(w)) return false;
+  const i = w === "A" ? 0 : 1, me = points[i], them = points[1 - i];
+  if (typeof me === "number" && typeof them === "number") return me + 1 >= 7 && me + 1 - them >= 2;
+  const a = POINT_RANK[String(me)], b = POINT_RANK[String(them)];
+  if (a === undefined || b === undefined) return false;
+  return a === 4 || (a === 3 && b < 3) || (!!golden && a === 3 && b === 3);
+}
+
+/** Is a game over when its winner has won `w` points and the loser `l` (tie-break: first to 7 by 2)? */
+export const gameWonAt = (w, l, { tiebreak = false, golden = false } = {}) =>
+  (tiebreak ? w >= 7 && w - l >= 2 : (w >= 4 && w - l >= 2) || (golden && w === 4 && l === 3));
+
+/** Is a set with games [a, b] finished (6 by 2, or 7)? */
+export const setFinished = ([a, b]) => (a >= 6 || b >= 6) && (Math.abs(a - b) >= 2 || a === 7 || b === 7);
+
+/** Is [a, b] a possible final set score (6-x by 2, 7-5, 7-6)? */
+export const validSetScore = ([a, b]) => {
+  const [hi, lo] = a >= b ? [a, b] : [b, a];
+  return (hi === 6 && lo <= 4) || (hi === 7 && (lo === 5 || lo === 6));
+};
+
 /** A rally of the scored match: no `phase`, or phase "match" (SCHEMA.md §3.3). Practice and
  *  warm-up rallies are never tallied and keep their score_before. Same as score.py is_scored. */
 export const isScored = (r) => r?.phase == null || r.phase === "match";

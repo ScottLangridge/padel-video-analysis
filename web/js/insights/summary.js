@@ -1,32 +1,15 @@
 // Match summary for the Insights view: the score set by set (with the pairs of each set),
 // points won per pair, duration, rally counts, the longest rally and how sure the data is.
 // Pure, no DOM.
-import { rallies, allRallies, rallyClip, isNum, TEAMS, decided as isDecided, hasShots, shots, isPoint } from "../analyses/util.js";
+import { rallies, allRallies, rallyClip, isNum, TEAMS, decided as isDecided, hasShots, shots, isPoint, typeConfidence } from "../analyses/util.js";
 import { CONFIDENCE } from "../config.js";
 import { rallyLineup, setOf } from "../analyses/lineups.js";
 import { rallyLength } from "../analyses/rallies.js";
 import { isTentative, fieldConfidence } from "../confidence.js";
-import { typeConfidence } from "../analyses/moments.js";
-import { goldenForSet } from "../score.js";
-
-const PV = { 0: 0, 15: 1, 30: 2, 40: 3, AD: 4 };
+import { goldenForSet, winsGameOn, setFinished, validSetScore } from "../score.js";
 
 /** Does winning this point win the game? (score_before points, the winner, the format) */
-export function winsGame(points, w, format = {}) {
-  if (!Array.isArray(points) || points.length !== 2 || !TEAMS.includes(w)) return false;
-  const i = w === "A" ? 0 : 1, me = points[i], them = points[1 - i];
-  if (typeof me === "number" && typeof them === "number") return me + 1 >= 7 && me + 1 - them >= 2;
-  const a = PV[String(me)], b = PV[String(them)];
-  if (a === undefined || b === undefined) return false;
-  return a === 4 || (a === 3 && b < 3) || (!!format?.golden_point && a === 3 && b === 3);
-}
-
-const setDone = ([a, b]) => (a >= 6 || b >= 6) && (Math.abs(a - b) >= 2 || a === 7 || b === 7);
-/** Is [a, b] a possible final set score (6-x by 2, 7-5, 7-6)? */
-export const validSet = ([a, b]) => {
-  const [hi, lo] = a >= b ? [a, b] : [b, a];
-  return (hi === 6 && lo <= 4) || (hi === 7 && (lo === 5 || lo === 6));
-};
+export const winsGame = (points, w, format = {}) => winsGameOn(points, w, format?.golden_point);
 
 /**
  * The score at the end: completed sets from the last point's score_before, plus that point.
@@ -44,7 +27,7 @@ export function finalScore(match) {
   const sets = (sb.sets ?? []).map((g) => [...g]);
   let games = Array.isArray(sb.games) ? [...sb.games] : [0, 0];
   if (winsGame(sb.points, last.winner_team, { golden_point: goldenForSet(match?.format, sets.length + 1) })) games[last.winner_team === "A" ? 0 : 1]++;
-  const done = setDone(games);
+  const done = setFinished(games);
   const all = [...sets, games];
   const pairsOfSet = (n) => {
     const r = rallies(match).find((x) => setOf(x) === n);
@@ -54,7 +37,7 @@ export function finalScore(match) {
   const confidence = confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : null;
   const out = all.map((g, i) => {
     const completed = i < sets.length || done;
-    return { set: i + 1, games: g, pairs: pairsOfSet(i + 1), done: completed, invalid: i < sets.length && !validSet(g) };
+    return { set: i + 1, games: g, pairs: pairsOfSet(i + 1), done: completed, invalid: i < sets.length && !validSetScore(g) };
   });
   return { sets: out, confidence, sure: isNum(confidence) && confidence >= CONFIDENCE.score, invalid: out.some((x) => x.invalid) };
 }
