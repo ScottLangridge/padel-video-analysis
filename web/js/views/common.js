@@ -278,11 +278,12 @@ export function heatLegend(max, unit) {
 export const OUTCOMES = [
   { id: "in", label: "In play", shape: "circle", cls: "pv-o-in" },
   { id: "winner", label: "Winner", shape: "diamond", cls: "pv-o-win" },
-  { id: "out", label: "Out (left/right/back)", shape: "cross", cls: "pv-o-out" },
+  { id: "out", label: "Out (left/right/back) or serve fault", shape: "cross", cls: "pv-o-out" },
   { id: "net", label: "Net", shape: "triangle", cls: "pv-o-net" },
   { id: "unknown", label: "Unknown", shape: "ring", cls: "pv-o-unk" },
 ];
-export const outcomeGroup = (o) => (o === "in" || o === "winner" || o === "net" ? o : o?.startsWith?.("out") ? "out" : "unknown");
+export const outcomeGroup = (o) => (o === "in" || o === "winner" || o === "net" ? o
+  : o === "fault" || o?.startsWith?.("out") ? "out" : "unknown");
 
 /** A marker of the given shape centred at (x, y) in svg units; r is the radius. */
 export function marker(shape, x, y, r, attrs = {}) {

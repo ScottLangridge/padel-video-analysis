@@ -21,7 +21,8 @@ export default {
       const ok = (pt) => Array.isArray(pt) && isNum(pt[0]) && isNum(pt[1]);
       let c = x.bounce?.court, landing = "bounce";
       if (!ok(c)) {
-        const alt = (x.events ?? []).find((e) => ["wall", "out", "net"].includes(e.type) && ok(e.court));
+        const alt = (x.events ?? []).find((e) => ["wall", "out", "net"].includes(e.type) && ok(e.court)
+          && !(isNum(x.t) && e.t < x.t));
         if (!alt) continue;
         c = alt.court; landing = alt.type;
       }

@@ -8,7 +8,7 @@
 import { settings } from "./settings.js";
 import {
   perPlayer, rallies, rallyClip, shotClip, countStat, pctStat, teamPlayers, TEAMS,
-  isServeFault, sideIn, toNear, isNum, mean, otherTeam,
+  isServeFault, isServeLet, sideIn, toNear, isNum, mean, otherTeam,
 } from "./util.js";
 import { courtHalf } from "../config.js";
 
@@ -48,27 +48,33 @@ export default {
       const serves = (r.shots ?? []).filter((x) => x.type === "serve");
       serves.forEach((x, i) => {
         const fault = isServeFault(match, x);
-        const isLet = r.end_reason === "let" && i === serves.length - 1 && !fault;
+        const isLet = isServeLet(x);
+        const attempt = isNum(x.attempt) ? x.attempt : Math.min(2, i + 1);
         const side = sideIn(match, r, x.player) ?? courtHalf(x.contact_court?.[1]) ?? null;
-        const contact = Array.isArray(x.contact_court) ? x.contact_court : null;
+        const contact = Array.isArray(x.contact_court) && isNum(x.contact_court[0]) ? x.contact_court : null;
         const bounce = Array.isArray(x.bounce?.court) && isNum(x.bounce.court[0]) && isNum(x.bounce.court[1]) ? x.bounce.court : null;
         const nContact = side ? toNear(contact, side) : null;
         const nBounce = side ? toNear(bounce, side) : null;
-        let box = null, direction = null, depth = null;
+        // The box is the one the serve had to land in: diagonal from the server's half
+        // (served from the right half -> receiver's right = deuce box). Only without a
+        // contact point does the landing point decide.
+        let box = nContact ? (nContact[0] >= 0 ? "deuce" : "ad") : null;
+        let direction = null, depth = null, wrongBox = false;
         if (nBounce) {
-          box = nBounce[0] < 0 ? "deuce" : "ad";
+          const landedBox = nBounce[0] < 0 ? "deuce" : "ad";
+          box ??= landedBox;
+          wrongBox = landedBox !== box;
           const ax = Math.abs(nBounce[0]);
           direction = ax < s.serve.tMax ? "T" : ax >= s.serve.wideMin ? "wide" : "body";
           depth = Math.abs(nBounce[1]) / SL > s.serve.deepFrac ? "deep" : "short";
-        } else if (nContact) {
-          box = nContact[0] >= 0 ? "deuce" : "ad";   // served from the right half -> diagonal deuce box
         }
         list.push({
           shot_id: x.id, rally_id: r.id, rally_index: r.index, t: x.t ?? null, server: x.player ?? null,
-          team: x.team ?? null, attempt: i + 1, fault, let: isLet, outcome: x.outcome ?? null,
-          in: fault ? false : (x.outcome && x.outcome !== "unknown" ? true : (x.bounce?.in ?? null)),
-          side, contact, bounce, norm: { contact: nContact, bounce: nBounce }, box, direction, depth,
-          clip: clip(x, `${x.player ?? "?"} serve ${i + 1} (rally ${r.index ?? r.id})`),
+          team: x.team ?? null, attempt, fault, let: isLet, outcome: x.outcome ?? null,
+          fault_reason: fault ? (x.fault_reason ?? (x.outcome === "net" ? "net" : "unknown")) : null,
+          in: fault ? false : isLet ? null : (x.outcome && x.outcome !== "unknown" ? true : (x.bounce?.in ?? null)),
+          side, contact, bounce, norm: { contact: nContact, bounce: nBounce }, box, wrongBox, direction, depth,
+          clip: clip(x, `${x.player ?? "?"} serve ${attempt}${isLet ? " (let)" : ""} (rally ${r.index ?? r.id})`),
         });
       });
     }
@@ -80,7 +86,11 @@ export default {
       const ok = (v) => !v.fault;
       const served = rallies(match).filter((r) => (pid ? r.server === pid : mine.some((v) => v.rally_id === r.id)) && r.winner_team);
       const won = served.filter((r) => r.winner_team === r.serving_team);
-      const decidingAttempt = (r) => (r.shots ?? []).filter((x) => x.type === "serve").length;
+      const decidingAttempt = (r) => {      // attempt of the serve that started the point
+        const sv = (r.shots ?? []).filter((x) => x.type === "serve");
+        const last = sv[sv.length - 1];
+        return !last ? null : isNum(last.attempt) ? last.attempt : Math.min(2, sv.filter((x) => !isServeLet(x)).length);
+      };
       const won1 = won.filter((r) => decidingAttempt(r) === 1), on1 = served.filter((r) => decidingAttempt(r) === 1);
       const won2 = won.filter((r) => decidingAttempt(r) >= 2), on2 = served.filter((r) => decidingAttempt(r) >= 2);
       const rc = (rs) => rs.map((r) => rallyClip(r)).filter(Boolean);

@@ -16,9 +16,12 @@ export default {
     const nx = Math.ceil(W / cell), ny = Math.ceil(L / cell);
     const x0 = -W / 2, y0 = -L / 2;
     const grid = () => new Array(nx * ny).fill(0);
+    // Samples outside the 10 x 20 m floor (a player outside through the door, or projection
+    // noise) count in the nearest edge cell, so totals match the zone-time analysis.
+    const clampI = (v, n) => Math.min(n - 1, Math.max(0, v));
     const add = (g, x, y, w) => {
-      const j = Math.floor((x - x0) / cell), i = Math.floor((y - y0) / cell);
-      if (j < 0 || j >= nx || i < 0 || i >= ny) return false;
+      if (!Number.isFinite(x) || !Number.isFinite(y)) return false;
+      const j = clampI(Math.floor((x - x0) / cell), nx), i = clampI(Math.floor((y - y0) / cell), ny);
       g[i * nx + j] += w;
       return true;
     };

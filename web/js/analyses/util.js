@@ -6,7 +6,7 @@
 // v === null means "n/a" (not computable from the data we have).
 // A Clip is a playable time window: { t0, t1, rally_id, label? } (source-video seconds).
 
-import { trackSamples, sideOf } from "../model.js";
+import { trackSamples, sideOf, isServeFault as shotIsFault } from "../model.js";
 
 export const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 export const num = (x) => (isNum(x) ? x : null);
@@ -90,10 +90,22 @@ export function hasTracks(match, group = "players") {
 }
 
 /**
- * Valid court samples of one player during play, per window.
+ * Valid court samples of one player during play, per window. Cached per match object, so
+ * callers must not mutate the result.
  * Returns { rate, windows: [{ rally_id, samples: [{t, x, y}] }] } or null without tracks.
  */
+const sampleCache = new WeakMap();   // match -> Map(key -> result); zones, movement, partners, heatmap share it
+
 export function playerPlaySamples(match, pid, s) {
+  if (!match || typeof match !== "object") return null;
+  const key = `${pid}|${s?.tracks?.group ?? "players"}|${s?.tracks?.minConf ?? 0}`;
+  let cache = sampleCache.get(match);
+  if (!cache) sampleCache.set(match, (cache = new Map()));
+  if (!cache.has(key)) cache.set(key, computePlaySamples(match, pid, s));
+  return cache.get(key);
+}
+
+function computePlaySamples(match, pid, s) {
   const group = s?.tracks?.group ?? "players";
   if (!hasTracks(match, group)) return null;
   const g = match.tracks[group];
@@ -134,14 +146,13 @@ export function prevShot(match, shot) {
 export const OUT_OUTCOMES = ["out_left", "out_right", "out_back"];
 export const ERROR_END_REASONS = ["error", "out_left", "out_right", "out_back", "net"];
 
-/** Is this serve a fault? A serve into the net that ends the rally as a let is not a fault. */
+/** Is this serve a fault? (outcome "fault", or a legacy net/out outcome on a serve). A let is not. */
 export function isServeFault(match, shot) {
-  if (shot?.type !== "serve") return false;
-  if (!(OUT_OUTCOMES.includes(shot.outcome) || shot.outcome === "net")) return false;
-  const r = rallyById(match, shot.rally_id);
-  const isLast = r?.shots?.length && r.shots[r.shots.length - 1] === shot;
-  return !(r?.end_reason === "let" && isLast);
+  return shotIsFault(shot);
 }
+
+/** Is this serve a service let (replayed with the same attempt number)? */
+export const isServeLet = (shot) => shot?.type === "serve" && shot.outcome === "let";
 
 /** Add stats of the same shape (counts) together, for team aggregates. */
 export function addCounts(a, b) {

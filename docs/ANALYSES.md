@@ -8,7 +8,8 @@ spec `docs/SCHEMA.md`). There are two layers:
 * **Views** (`web/js/views/*.js`) are the tabs that draw results and play clips
   through the shell's player. They are registered in `web/js/views/registry.js`.
 
-Run the tests with `node tests/analyses/run.mjs`.
+Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs` for the loader and
+`node tests/geometry/run.mjs` for the projection).
 
 ## Conventions
 
@@ -25,6 +26,9 @@ Run the tests with `node tests/analyses/run.mjs`.
   The depth zones (`ZONES`) and court geometry (`COURT`) always come from `config.js`.
 * **Tracks** only count inside `play` segments. If there are no segments, the rally spans are used instead.
   Steps faster than `tracks.maxSpeed` and gaps longer than `tracks.maxGap` are not counted as running.
+* Rally summaries (`server`, `last_hitter`, ...) are derived from the shots at load time (SCHEMA.md §5), so
+  a corrected hitter moves serve and error stats with it. Analyses read `r.server` / `r.last_hitter`.
+* `playerPlaySamples` is cached per match object (zones, movement, partners and heatmap share it).
 * `run(match, id)` in `analyses/index.js` memoises results per match object and returns
   `{ error }` instead of throwing. Views use `run`.
 
@@ -81,14 +85,14 @@ Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has 
 |---|---|
 | `hits` | Hits per player (serves included) and team, a breakdown by shot type, and each player's share of the team's hits. |
 | `outcomes` | Rally shots only (no serves): % in, out left/right/back (from the hitter's view), net, winners, point-ending errors, and an **unforced-error proxy**: the incoming ball was not a smash/víbora/bandeja and arrived ≥ `unforced.minTime` s after the previous hit. Also forced errors, errors that can't be classified, double faults, and the winner/error ratio. |
-| `serves` | Per server and team: serves, lets, 1st/2nd serve in %, faults (a let is not a fault), double faults, serve winners, points won on serve (overall, on 1st, on 2nd), and return points won (team). Every serve has a contact and a bounce, both raw and normalised (server at the near end), a box (deuce = receiver's right / ad), a direction (T / body / wide by the bounce's distance from the centre line) and a depth. Per server and box: % in, direction %, deep %, a 1σ ellipse and the RMS spread. |
+| `serves` | Per server and team: serves, service lets, 1st/2nd serve in %, faults (a let is not a fault), double faults, serve winners, points won on serve (overall, on 1st, on 2nd: by the `attempt` of the deciding serve), and return points won (team). Attempts come from the shot's `attempt` (SCHEMA.md §6): a let keeps the attempt it replays, so a let on the second serve is still a second serve. Every serve has a fault reason (if a fault), a contact and a bounce, both raw and normalised (server at the near end), a box: the box it had to land in, from the server's half (deuce = receiver's right / ad), with `wrongBox` when it landed in the other one, a direction (T / body / wide by the bounce's distance from the centre line) and a depth. Per server and box: % in, direction %, deep %, a 1σ ellipse and the RMS spread. |
 | `returns` | Return of serve per player: count, % in, and points won when that player returned. |
-| `rallies` | One row per rally (duration, length in shots without faulted first serves, server, winner, end reason, score), histograms by shots and by seconds with win % per bucket for each team, the longest rallies, and a summary. |
+| `rallies` | One row per rally (duration, length in shots without faulted or let serves (`rally.rally_length`; a double fault is 0), server, winner, end reason, score), histograms by shots and by seconds with win % per bucket for each team, the longest rallies, and a summary. |
 | `momentum` | Running point differential (A − B) after each decided rally, points won, the biggest lead per team, the longest run and the number of lead changes. |
 | `zones` | Seconds and share of tracked play time in each depth zone (net / no-man's land / back, from `ZONES`), per player and team. |
 | `movement` | Distance run during play (total, per rally, per minute), average distance from the net, average lateral position in the player's own view, and the average position mirrored to the near end. |
 | `partners` | Per team: partner spacing (mean, median, lateral, depth gap), plus the time and share spent in each formation: both at net, both back, split, other. Formation clips are the runs of ≥ 1 s. |
-| `heatmap` | Seconds per `heatmap.cell` m cell for each player: as filmed, split by the end the team occupied, and mirrored to one end. |
+| `heatmap` | Seconds per `heatmap.cell` m cell for each player: as filmed, split by the end the team occupied, and mirrored to one end. Samples outside the floor count in the nearest edge cell, so totals match `zones`. |
 | `contact` | Where rally shots were hit from (the zone of the contact point), per player and team. |
 | `placement` | The landing point of every shot: the first bounce, or for a direct out the first wall/fence contact. Each point has outcome, type, raw and hitter-normalised coordinates, zone and lane. Per player: depth and lane distribution of rally shots that landed in. |
 | `comparison` | About 35 headline metrics side by side for P1–P4 and both teams, grouped, each with a format and a "better" direction. The best player (and team) is marked; ties of more than half the players are not marked. |

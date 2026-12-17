@@ -1,14 +1,14 @@
 // Rally stats: one row per rally, length distributions (shots and seconds),
 // win % by rally length, and the longest rallies.
 import { settings } from "./settings.js";
-import { rallies, rallyClip, countStat, pctStat, isNum, mean, median, sum, TEAMS } from "./util.js";
+import { rallies, rallyClip, countStat, pctStat, isNum, mean, median, sum, TEAMS, isServeFault, isServeLet } from "./util.js";
 
-/** Shots in the point that counted: faulted first serves are not part of the rally length. */
+/** Shots played in the point: faulted and let serves do not count (a double fault is 0). */
 export function rallyLength(r) {
+  if (isNum(r?.rally_length)) return r.rally_length;
   const list = r?.shots ?? [];
   if (!list.length) return isNum(r?.n_shots) ? r.n_shots : null;
-  const serves = list.filter((x) => x.type === "serve").length;
-  return list.length - Math.max(0, serves - 1);
+  return list.filter((x) => !isServeFault(null, x) && !isServeLet(x)).length;
 }
 
 const binLabel = ([lo, hi], unit) => (hi === Infinity ? `${lo}+${unit}` : unit === "" ? (lo === hi ? `${lo}` : `${lo}-${hi}`) : `${lo}-${hi}${unit}`);

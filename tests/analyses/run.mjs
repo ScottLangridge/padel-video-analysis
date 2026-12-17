@@ -82,7 +82,8 @@ for (const [pid, p] of Object.entries(R.serves.players)) {
   check(p.pointsWon.den === match.rallies.filter((r) => r.server === pid && r.winner_team).length, `${pid} service points`);
 }
 const lets = Object.values(R.serves.players).reduce((a, p) => a + p.lets.v, 0);
-check(lets === match.rallies.filter((r) => r.end_reason === "let").length, "lets are not faults");
+check(lets === match.shots.filter((x) => x.type === "serve" && x.outcome === "let").length, "service lets counted");
+check(R.serves.serves.filter((v) => v.let).every((v) => !v.fault), "lets are not faults");
 check(R.serves.serves.filter((v) => v.norm.bounce).every((v) => v.norm.bounce[1] > 0 || v.fault), "normalised serves land in far half");
 const e = R.serves.players.P1.boxes.deuce.ellipse;
 check(!e || (e.rx >= e.ry && e.ry >= 0), "ellipse axes ordered");

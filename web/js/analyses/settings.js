@@ -30,7 +30,7 @@ export const DEFAULTS = {
     minTime: 1.0,
   },
   rally: {
-    shotBins: [[1, 2], [3, 4], [5, 6], [7, 9], [10, Infinity]],      // inclusive shot-count buckets
+    shotBins: [[0, 2], [3, 4], [5, 6], [7, 9], [10, Infinity]],      // inclusive shot-count buckets (a double fault is 0 shots)
     secondBins: [[0, 5], [5, 10], [10, 15], [15, 20], [20, Infinity]], // [lo, hi) seconds
     longestN: 10,
   },
