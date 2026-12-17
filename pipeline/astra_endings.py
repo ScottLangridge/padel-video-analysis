@@ -45,46 +45,27 @@ import datetime as dt
 import hashlib
 import json
 import math
-import subprocess
 import sys
 from pathlib import Path
 
-import cv2
-import numpy as np
-
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
+import astra_clips as K  # noqa: E402
+import astra_job as J  # noqa: E402
 import config as C  # noqa: E402
-import model as M  # noqa: E402
+import jsonio  # noqa: E402
+from astra_clips import FPS, GAP_FRAMES, H, MAX_FRAMES, W  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
 
-FPS = 4.0              # frames per second, in the clip AND in video_view (one frame per clip frame)
-# Frame layout (one clip frame = two panels side by side, H px tall):
-#   left:  the whole (matted) camera view at FULL_W x H
-#   right: the far half magnified (~2.2x the left panel's scale), ZOOM_W x ZOOM_H, centred
-#          vertically in black; its source rectangle comes from the calibrated camera (zoom_rect)
-# At 568x320 (one panel) far players were ~15 px tall and the far ball ~1.5 px; the zoom costs
-# ~8 % more tokens per frame than that and makes far endings readable.
-H = 240
-FULL_W = 426
-ZOOM_W, ZOOM_H = 408, 168
-SEP = 4                # black separator before the zoom panel
-W = FULL_W + SEP + ZOOM_W
+# FPS: frames per second, in the clip AND in video_view (one frame per clip frame). The clip
+# layout (whole view + far-half zoom, W x H) is astra_clips'.
 PRE_S = 1.0            # s before the last hit Astra reported
 MIN_AFTER_S = 1.0      # the rally end is at least this long after the last hit
 POST_S = 1.5           # s after the rally end (e01 used 2.0; trimmed for budget, e01's
                        # decisive moments were all >= 1.25 s before the window end)
 MAX_WIN_S = 5.5        # e01: 6.0
-GAP_FRAMES = 1         # black frames between endings
-MAX_FRAMES = 178       # per batch: 178 x ~320 KB (measured PNG, e01) = ~57 MB < the 60 MB exec cap
-PAYLOAD_SAFETY = 1.05  # measured local PNG bytes x this = payload estimate (the tool's PNGs were
-                       # ~equal to or smaller than ffmpeg's on the 360p proxy: 397 KB base64 vs 395 KB)
-TOKENS_PER_FRAME = 229  # measured on e01 (838x240 incl. the black gap frames): (61,495 - 23k) / 168
-OVERHEAD_TOKENS = 23000
 VIEW = dict(fps=FPS, res=H, modalities=("frames",), effort="low")
-MAX_FAILS_IN_A_ROW = 2
-FONT = "/usr/share/fonts/truetype/dejavu/DejaVuSans-Bold.ttf"
 
 # v1: e01 only (validation). v2: adds already_over_at_start (e01 showed a window that began after
 # the point had ended, behind phantom late hits in annotations.json, and v1 invented an ending).
@@ -94,30 +75,39 @@ PROMPTS = {"v1": ("endings_template_v1.txt", "endings_schema_v1.json"),
 CURRENT = "v2"
 REDO_VERSION = "v3"    # redo windows: the timing sentence of v2 describes them wrongly
 
-# What each end_type means for the point: does the last hitter's pair win it?
+# The end_type vocabulary (prompts/endings_schema_v2.json enum, minus "let" and "unclear") and what
+# each means for the point: does the last hitter's pair win it? The one list of end types in code.
 HITTER_WINS = {"winner_bounce_in_then_unreturned": True, "double_bounce_missed": True,
                "out_before_bounce_back": False, "out_side_left": False, "out_side_right": False,
                "net": False, "double_fault": False, "forced_error": False, "unforced_error": False}
 
 
-class Match:
+class Match(J.AstraMatch):
+    """The endings job's view of a match. Answers (tag files) are in `answers`
+    (work/<m>/astra); plan, clips, segments and PNG frames in `job_dir` (work/<m>/astra/endings).
+    Loads annotations.json and the line-ups up front (a missing annotations.json fails here)."""
+
     def __init__(self, match: str):
-        self.id = match
-        self.cfg = C.load(match)
-        self.data = C.data_dir(match) / "astra"
-        self.work = C.work_dir(match) / "astra" / "endings"
-        self.source = ROOT / self.cfg["video"]["source"]["path"]
+        super().__init__(match)
+        self.job_dir = self.scratch("endings")
+        self.source = self.source_video
         self.ann = json.loads((self.data / "annotations.json").read_text())
         self.lus = C.lineups(match)
+        self.clips = K.PanelClips(match, self.source, self.job_dir)
+        self.index = J.AnswerIndex(self.answers)
+        self.log = J.StatusLog(self.answers, prefix="endings: ")
 
     def descriptor(self, pid: str) -> str:
+        """Prompt descriptor of a player: match_config `players.<pid>.prompt`, else the bare id.
+        Hashed into the prompt: deliberately not astra_annotate's rule (which falls back to the
+        overview's descriptor)."""
         return (self.cfg.get("players") or {}).get(pid, {}).get("prompt") or pid
 
     def ends(self, rally: dict) -> dict:
         """{"near": [ids], "far": [ids], "near_team", "far_team"} at the rally."""
         lu = C.lineup_at(self.lus, rally["start_s"])
         near = rally.get("near_team") or lu["near"]
-        far = "B" if near == "A" else "A"
+        far = J.opposite(near)
         return {"near_team": near, "far_team": far, "near": lu["teams"][near], "far": lu["teams"][far]}
 
 
@@ -136,33 +126,12 @@ def window(r: dict) -> tuple[float, float]:
     return round(t0, 3), round(t0 + n / FPS, 3)
 
 
-def _greedy(sizes: list[int], cap: int) -> list[list[int]]:
-    out, cur, n = [], [], 0
-    for i, f in enumerate(sizes):
-        add = f + (GAP_FRAMES if cur else 0)
-        if cur and n + add > cap:
-            out.append(cur)
-            cur, n, add = [], 0, f
-        cur.append(i)
-        n += add
-    return out + ([cur] if cur else [])
-
-
-def pack(sizes: list[int], items: list) -> list[list]:
-    """Consecutive batches of <= MAX_FRAMES frames (gaps included), as few as greedy packing
-    allows, and balanced: the smallest per-batch cap that still needs no more batches (no
-    2-rally tail batch paying the full ~23k overhead)."""
-    n = len(_greedy(sizes, MAX_FRAMES))
-    cap = next(c for c in range(max(sizes), MAX_FRAMES + 1) if len(_greedy(sizes, c)) <= n)
-    return [[items[i] for i in b] for b in _greedy(sizes, cap)]
-
-
 def plan(m: Match) -> dict:
     """Batches of the rallies not yet answered. A batch of an earlier plan with a usable answer
     (any prompt version) is kept as it was (same id, windows and clip), so re-planning after a
     parameter change never re-pays; new batches are numbered after the kept ones."""
     kept = []
-    if (m.work / "plan.json").exists():
+    if (m.job_dir / "plan.json").exists():
         kept = [dict(b, kept=True) for b in load_plan(m)["batches"] if best_result(m, b)[0]]
     done = {e["rally"] for b in kept for e in b["endings"]}
     endings = []
@@ -172,22 +141,17 @@ def plan(m: Match) -> dict:
         t0, t1 = window(r)
         endings.append({"rally": r["id"], "label": label(r["id"]), "t0": t0, "t1": t1,
                         "frames": int(round((t1 - t0) * FPS)), **m.ends(r)})
-    batches = pack([e["frames"] for e in endings], endings) if endings else []
+    batches = K.pack([e["frames"] for e in endings], endings) if endings else []
     out = [{k: v for k, v in b.items() if k != "kept"} for b in kept]
     first = 1 + max((int(b["id"][1:]) for b in kept), default=0)
     for i, b in enumerate(batches):
-        t = 0.0
-        for j, e in enumerate(b):
-            if j:
-                t += GAP_FRAMES / FPS
-            e["clip_t0"] = round(t, 3)          # clip time of the segment's first frame
-            t += e["frames"] / FPS
+        t = K.layout(b, FPS)          # each ending's clip_t0: clip time of its first frame
         out.append({"id": f"e{first + i:02d}", "dur_s": round(t, 3), "frames": int(round(t * FPS)),
                     "endings": b, "method": method()})
     doc = {"match": m.id, "made": dt.datetime.now().isoformat(timespec="seconds"),
            "method": method(), "source": str(m.source.relative_to(ROOT)), "batches": out}
-    m.work.mkdir(parents=True, exist_ok=True)
-    (m.work / "plan.json").write_text(json.dumps(doc, indent=1))
+    m.job_dir.mkdir(parents=True, exist_ok=True)
+    jsonio.write_json(m.job_dir / "plan.json", doc)
     return doc
 
 
@@ -241,17 +205,13 @@ def plan_redo(m: Match, rids: list[str]) -> dict:
         endings.append({"rally": rid, "label": label(rid), "t0": t0, "t1": t1,
                         "frames": int(round((t1 - t0) * FPS)), "window_from": why, **m.ends(r)})
     first = 1 + max(int(b["id"][1:]) for b in doc["batches"])
-    for i, b in enumerate(pack([e["frames"] for e in endings], endings) if endings else []):
-        t = 0.0
-        for j, e in enumerate(b):
-            t += GAP_FRAMES / FPS if j else 0.0
-            e["clip_t0"] = round(t, 3)
-            t += e["frames"] / FPS
+    for i, b in enumerate(K.pack([e["frames"] for e in endings], endings) if endings else []):
+        t = K.layout(b, FPS)
         doc["batches"].append({"id": f"e{first + i:02d}", "dur_s": round(t, 3), "frames": int(round(t * FPS)),
                                "endings": b, "redo": True, "version": REDO_VERSION,
                                "method": (f"redo: {REDO_WIN_S:g} s ending {REDO_OVERLAP_S:g} s into the first window, or "
                                           f"from {REDO_PRE_S:g} s before a ball-track point-ending flight (redo_window)")})
-    (m.work / "plan.json").write_text(json.dumps(doc, indent=1))
+    jsonio.write_json(m.job_dir / "plan.json", doc)
     return doc
 
 
@@ -262,142 +222,7 @@ def method() -> str:
 
 
 def load_plan(m: Match) -> dict:
-    return json.loads((m.work / "plan.json").read_text())
-
-
-# ---------------------------------------------------------------------------- build
-
-def calibration(m: Match) -> dict:
-    return json.loads((C.data_dir(m.id) / "calibration.json").read_text())
-
-
-def zoom_rect(m: Match) -> tuple[int, int, int, int]:
-    """Source rectangle (w, h, x, y) of the zoom panel: the bounding box of the far half (net to
-    far glass, 0.2 m outside the side lines up to 1 m high, the far glass up to 3 m), grown to the
-    panel's aspect around its centre, clamped to the frame, even sizes."""
-    cal = calibration(m)
-    fw, fh = cal["image_size"]
-    pts = [M.px_from_court3d(cal, (x, y, z)) for x in (-5.2, 5.2) for y in (0, 5, 10.2) for z in (0, 1)]
-    pts += [M.px_from_court3d(cal, (x, 10.2, 3)) for x in (-5.2, 5.2)]
-    pts = np.array(pts, float)
-    (x0, y0), (x1, y1) = pts.min(0), pts.max(0)
-    w, h = x1 - x0, y1 - y0
-    if w / h < ZOOM_W / ZOOM_H:
-        w = h * ZOOM_W / ZOOM_H
-    else:
-        h = w * ZOOM_H / ZOOM_W
-    cx, cy = (x0 + x1) / 2, (y0 + y1) / 2
-    w, h = min(w, fw), min(h, fh)
-    x = int(np.clip(cx - w / 2, 0, fw - w)) // 2 * 2
-    y = int(np.clip(cy - h / 2, 0, fh - h)) // 2 * 2
-    return int(w) // 2 * 2, int(h) // 2 * 2, x, y
-
-
-def court_matte(m: Match) -> Path:
-    """RGBA PNG at source size: transparent over our court's volume, opaque black elsewhere.
-    Volume = union of projected convex hulls (floor + 0.4 m; side walls up to 2 m from y = -6;
-    far half walls up to 3.5 m; a central lob corridor up to 8 m over the far half and 4 m over
-    the near half; the far back glass up to 6 m), dilated 12 px. Near-camera high points are
-    skipped: the lens model folds there."""
-    out = m.work / "matte.png"
-    if out.exists():
-        return out
-    cal = calibration(m)
-    w, h = cal["image_size"]
-    L = np.linspace
-
-    def hull(xs, ys, zs):
-        pts = [M.px_from_court3d(cal, (x, y, z)) for x in xs for y in ys for z in zs]
-        pts = [p for p in pts if p and -400 < p[0] < w + 400 and -800 < p[1] < h + 400]
-        return np.round(cv2.convexHull(np.array(pts, np.float32))[:, 0]).astype(np.int32)
-
-    mask = np.zeros((h, w), np.uint8)
-    for poly in (hull(L(-5.4, 5.4, 12), L(-9.3, 10.4, 40), (0,)),
-                 hull((-5.4, 5.4), L(-6, 10.4, 30), L(0, 2, 3)),
-                 hull((-5.4, 5.4), L(0, 10.4, 10), L(0, 3.5, 3)),
-                 hull((-3, 3), L(0, 10.4, 10), L(0, 8, 5)),
-                 hull((-5.4, 5.4), (10.4,), L(0, 6, 4)),
-                 hull((-3, 3), L(-5, 0, 6), L(0, 4, 3))):
-        cv2.fillPoly(mask, [poly], 255)
-    mask = cv2.dilate(mask, np.ones((25, 25), np.uint8))
-    rgba = np.zeros((h, w, 4), np.uint8)
-    rgba[..., 3] = 255 - mask
-    out.parent.mkdir(parents=True, exist_ok=True)
-    cv2.imwrite(str(out), rgba)
-    return out
-
-
-def _ff(*args):
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *map(str, args)], check=True)
-
-
-def enc(fps: float = FPS) -> list:
-    return ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-            "-threads", "1", "-r", f"{fps:g}", "-an"]
-
-
-def build_segment(m: Match, e: dict, matte: Path, fps: float = FPS) -> Path:
-    """One labelled two-panel segment of e["frames"] frames at `fps` from e["t0"] (match s).
-    e["rally"] is only a file-name key (any segment id works); e["label"] is burned in."""
-    sfx = "" if fps == FPS else f"_f{fps:g}"
-    out = m.work / "segments" / f"{e['rally']}_{e['t0']:.3f}_{e['frames']}{sfx}.mp4"
-    if out.exists():
-        return out
-    out.parent.mkdir(parents=True, exist_ok=True)
-    zw, zh, zx, zy = zoom_rect(m)
-    pad_y = (H - ZOOM_H) // 2
-    vf = (f"[0:v]fps={fps:g}[v];[v][1:v]overlay,split[a][b];"
-          f"[a]scale={FULL_W}:{H}:flags=area,"
-          f"drawtext=fontfile={FONT}:text={e['label']}:x=6:y=4:fontsize=30:fontcolor=white[l];"
-          f"[b]crop={zw}:{zh}:{zx}:{zy},scale={ZOOM_W}:{ZOOM_H}:flags=area,"
-          f"pad={ZOOM_W + SEP}:{H}:{SEP}:{pad_y}:black,"
-          f"drawtext=fontfile={FONT}:text='FAR HALF ZOOM':x={SEP + 8}:y={pad_y - 28}:fontsize=18:fontcolor=white[r];"
-          f"[l][r]hstack[o]")
-    _ff("-ss", f"{e['t0']:.3f}", "-i", m.source, "-i", matte, "-filter_complex", vf, "-map", "[o]",
-        "-frames:v", e["frames"], *enc(fps), out)
-    return out
-
-
-def build_batch(m: Match, b: dict) -> Path:
-    """Concatenate a batch's segments (b["endings"]) with one black frame between them, at
-    b.get("fps", FPS). Kept on disk: the Astra cache key hashes the clip bytes."""
-    fps = b.get("fps", FPS)
-    out = m.work / "clips" / f"{b['id']}.mp4"
-    if out.exists():
-        return out
-    matte = court_matte(m)
-    segs = [build_segment(m, e, matte, fps) for e in b["endings"]]
-    gap = m.work / "segments" / (f"black_{GAP_FRAMES}.mp4" if fps == FPS else f"black_{GAP_FRAMES}_f{fps:g}.mp4")
-    if not gap.exists():
-        _ff("-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={fps:g}", "-frames:v", GAP_FRAMES, *enc(fps), gap)
-    lst = m.work / "clips" / f"{b['id']}.txt"
-    lst.parent.mkdir(parents=True, exist_ok=True)
-    items = []
-    for i, s in enumerate(segs):
-        if i:
-            items.append(gap)
-        items.append(s)
-    lst.write_text("".join(f"file '{p.resolve()}'\n" for p in items))
-    _ff("-f", "concat", "-safe", "0", "-i", lst, *enc(fps), out)
-    n = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
-                            "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(out)],
-                           capture_output=True, text=True, check=True).stdout.strip())
-    if n != b["frames"]:
-        out.unlink()
-        raise SystemExit(f"{b['id']}: clip has {n} frames, plan says {b['frames']}")
-    est = payload_estimate(m, b, out)
-    if est > astra.EXEC_OUTPUT_CAP:
-        raise SystemExit(f"{b['id']}: ~{est / 1e6:.0f} MB of frames > the exec cap: lower MAX_FRAMES and re-plan")
-    return out
-
-
-def payload_estimate(m: Match, b: dict, clip: Path) -> float:
-    """Sum of the clip's frames as PNG (what video_view returns, base64 ~ ffmpeg's PNG size)."""
-    d = m.work / "png" / b["id"]
-    if not d.exists() or len(list(d.glob("*.png"))) != b["frames"]:
-        d.mkdir(parents=True, exist_ok=True)
-        _ff("-i", clip, f"{d}/%04d.png")
-    return PAYLOAD_SAFETY * sum(p.stat().st_size for p in d.glob("*.png"))
+    return json.loads((m.job_dir / "plan.json").read_text())
 
 
 # ---------------------------------------------------------------------------- prompt / run
@@ -416,8 +241,8 @@ def tag_of(b: dict, version: str) -> str:
 
 
 def run_batch(m: Match, b: dict, version: str, dry_run: bool = False) -> dict:
-    clip = build_batch(m, b)
-    est = payload_estimate(m, b, clip)
+    clip = m.clips.batch(b)
+    est = m.clips.payload_estimate(b, clip)
     prompt = render_prompt(m, b, version)
     schema = json.loads((m.data / "prompts" / PROMPTS[version][1]).read_text())
     meta = {"batch": b["id"], "version": version, "rallies": [e["rally"] for e in b["endings"]],
@@ -430,10 +255,9 @@ def run_batch(m: Match, b: dict, version: str, dry_run: bool = False) -> dict:
 
 def cached_result(m: Match, b: dict, version: str) -> dict | None:
     """The cached answer for this batch's exact clip + prompt (no call: dry key lookup)."""
-    p = C.work_dir(m.id) / "astra" / f"{tag_of(b, version)}.json"
-    if not p.exists():
+    r = m.index.tag(tag_of(b, version))
+    if r is None:
         return None
-    r = json.loads(p.read_text())
     if (r.get("meta") or {}).get("rallies") != [e["rally"] for e in b["endings"]]:
         return None
     return r
@@ -449,20 +273,48 @@ def best_result(m: Match, b: dict) -> tuple[str | None, dict | None]:
 
 
 def usable(r: dict | None) -> bool:
+    """The endings job's usable answer: status ok, an answer, frames_complete not false. (Not the
+    chunk job's rule, which also re-verifies delivery for answers cached before the check
+    existed; deliberately preserved, A-3.)"""
     return bool(r and r.get("status") == "ok" and r.get("answer") and r["answer"].get("frames_complete", True))
 
 
-def status_line(m: Match, msg: str) -> None:
-    now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
-    with (C.work_dir(m.id) / "astra" / "STATUS.md").open("a") as f:
-        f.write(f"- {now} endings: {msg}\n")
-    print(msg, flush=True)
+class EndingsJob(J.AstraJob):
+    """The endings run loop: one call per batch not yet usably answered, at the batch's own
+    prompt version (redo batches) or the CLI's. Deliberately preserved (A-3): an unusable answer
+    is never moved aside and re-asked here, so a later run gets the same cached answer from ask()."""
+
+    def __init__(self, m: Match, version: str):
+        super().__init__(m.log, m.index)
+        self.m, self.version = m, version
+
+    def call(self, b: dict, dry_run: bool) -> dict:
+        return run_batch(self.m, b, b.get("version", self.version), dry_run=dry_run)
+
+    def accept(self, b: dict, r: dict) -> bool:
+        return usable(r)
+
+    def report_ok(self, b: dict, r: dict) -> str:
+        u = r["usage"]
+        return (f"{b['id']} {'cached' if r.get('cached') else 'ok'}: {len(r['answer']['endings'])}/"
+                f"{len(b['endings'])} endings, in {u['input_tokens']:,} / out {u['output_tokens']:,} | "
+                f"{r['answer']['notes'][:160]}")
+
+    def report_unusable(self, b: dict, r: dict, fails: int) -> str:
+        return f"{b['id']} {r.get('status')} ({fails} in a row): delivery {r.get('delivery')}"
+
+    def report_quota(self, b: dict, e: Exception) -> str:
+        return (f"STOPPED at {b['id']}: credits/rate limit ({str(e)[-200:]!r}). "
+                f"Resume with `pipeline/astra_endings.py run` after the refresh.")
+
+    def report_stop_failed(self, fails: int) -> str:
+        return f"STOPPED: {fails} failures in a row; fix the cause before running again."
 
 
 def estimate(m: Match, doc: dict) -> dict:
     frames = sum(b["frames"] for b in doc["batches"])
     calls = len(doc["batches"])
-    tok = calls * OVERHEAD_TOKENS + frames * TOKENS_PER_FRAME
+    tok = calls * astra.CALL_OVERHEAD_TOKENS + frames * astra.PANEL_FRAME_TOKENS
     return {"batches": calls, "rallies": sum(len(b["endings"]) for b in doc["batches"]),
             "frames": frames, "video_s": round(frames / FPS, 1), "est_input_tokens": tok}
 
@@ -501,7 +353,7 @@ def merge(m: Match) -> dict:
             # consistency of the answer with itself: end_type vs winner vs last hitter
             hw = HITTER_WINS.get(a["end_type"])
             implied = None if hw is None or hitter_team == "unknown" else (
-                hitter_team if hw else ("B" if hitter_team == "A" else "A"))
+                hitter_team if hw else J.opposite(hitter_team))
             to_match = lambda t: round(e["t0"] + t - e["clip_t0"], 2) if t is not None and t >= 0 else None  # noqa: E731
             put(e["rally"], {
                 "batch": b["id"], "raw_ref": r["key"], "status": "ok", "label": e["label"],
@@ -550,7 +402,7 @@ def merge(m: Match) -> dict:
                    "output": sum(v["usage"]["output_tokens"] for v in batches.values())},
     }
     out = {"match": m.id, "made": dt.datetime.now().isoformat(timespec="seconds"),
-           "source": f"pipeline/astra_endings.py, per batch: plan.json method; prompt version in batches[].version",
+           "source": "pipeline/astra_endings.py, per batch: plan.json method; prompt version in batches[].version",
            "conventions": {
                "winner_team": "from the answer's winner_end (near/far) and the rally's line-up; team A = the pair with P1",
                "end_type": "camera-relative out_side_left/right (left/right of the image); see the prompt "
@@ -560,7 +412,7 @@ def merge(m: Match) -> dict:
                "raw_ref": "cache key: work/<m>/astra/cache/<raw_ref>/ (answer.json, events.jsonl)",
                "old": "the full-match pass (annotations.json) for comparison"},
            "summary": summary, "batches": batches, "rallies": dict(sorted(rallies.items()))}
-    (m.data / "endings.json").write_text(json.dumps(out, indent=1))
+    jsonio.write_json(m.data / "endings.json", out)
     return out
 
 
@@ -568,7 +420,7 @@ def game_fit_counts(m: Match, rallies: dict) -> dict:
     """Free accuracy proxy: of the complete games in annotations.json (one server per game), how
     many have point winners forming exactly one padel game (advantage, or 4-3 golden point), with
     the old winners and with this pass's winners (old where this pass has none / unclear)."""
-    from astra_merge import _game_ends_exactly
+    from astra_merge import game_ends_exactly   # here, not at the top: astra_merge needs pandas
     old = {r["id"]: r for r in m.ann["rallies"]}
     res = {"complete_games": 0, "fit_old": 0, "fit_new": 0}
     for g in m.ann.get("games", []):
@@ -580,8 +432,8 @@ def game_fit_counts(m: Match, rallies: dict) -> dict:
         o = tuple(old[i]["winner_team"] for i in ids)
         n = tuple((rallies.get(i) or {}).get("winner_team") if (rallies.get(i) or {}).get("winner_team") in ("A", "B")
                   else old[i]["winner_team"] for i in ids)
-        res["fit_old"] += all(w in ("A", "B") for w in o) and _game_ends_exactly(o)
-        res["fit_new"] += all(w in ("A", "B") for w in n) and _game_ends_exactly(n)
+        res["fit_old"] += all(w in ("A", "B") for w in o) and game_ends_exactly(o)
+        res["fit_new"] += all(w in ("A", "B") for w in n) and game_ends_exactly(n)
     return res
 
 
@@ -596,21 +448,22 @@ def stills(m: Match, rids: list[str]) -> list[Path]:
         for e in b["endings"]:
             if e["rally"] not in rids:
                 continue
-            clip = build_batch(m, b)
-            d = m.work / "stills"
+            clip = m.clips.batch(b)
+            d = m.job_dir / "stills"
             d.mkdir(parents=True, exist_ok=True)
             p = d / f"{e['rally']}.jpg"
             cols = 4
             rows = math.ceil(e["frames"] / cols)
-            _ff("-ss", f"{e['clip_t0']:.3f}", "-i", clip, "-frames:v", e["frames"], "-vf",
-                f"drawtext=fontfile={FONT}:text='%{{eif\\:{e['t0']}*100+n*25\\:d}}':x=w-170:y=8:fontsize=22:"
-                f"fontcolor=yellow,tile={cols}x{rows}", "-frames:v", 1, "-q:v", 3, p)
+            K.ff("-ss", f"{e['clip_t0']:.3f}", "-i", clip, "-frames:v", e["frames"], "-vf",
+                 f"drawtext=fontfile={K.FONT}:text='%{{eif\\:{e['t0']}*100+n*25\\:d}}':x=w-170:y=8:fontsize=22:"
+                 f"fontcolor=yellow,tile={cols}x{rows}", "-frames:v", 1, "-q:v", 3, p)
             out.append(p)
     return out
 
 
 # ---------------------------------------------------------------------------- main
 
+@J.cli_errors
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["plan", "plan-redo", "build", "estimate", "run", "status", "merge", "stills", "todo"])
@@ -642,12 +495,12 @@ def main() -> int:
     bs = [b for b in doc["batches"] if not a.only or b["id"] in a.only.split(",")]
     if a.cmd == "build":
         for b in bs:
-            print(b["id"], build_batch(m, b), f"{payload_estimate(m, b, build_batch(m, b)) / 1e6:.1f} MB")
+            print(b["id"], m.clips.batch(b), f"{m.clips.payload_estimate(b, m.clips.batch(b)) / 1e6:.1f} MB")
         return 0
     if a.cmd == "estimate":
         est = estimate(m, {"batches": bs})
-        built = [b for b in bs if (m.work / "clips" / f"{b['id']}.mp4").exists()]
-        mb = [payload_estimate(m, b, m.work / "clips" / f"{b['id']}.mp4") / 1e6 for b in built]
+        built = [b for b in bs if (m.job_dir / "clips" / f"{b['id']}.mp4").exists()]
+        mb = [m.clips.payload_estimate(b, m.job_dir / "clips" / f"{b['id']}.mp4") / 1e6 for b in built]
         print(json.dumps({**est, "payload_mb_built": [round(x, 1) for x in mb]}))
         return 0
     if a.cmd == "todo":     # the paid calls `run` would make now (pipeline/run.py confirms them)
@@ -667,41 +520,7 @@ def main() -> int:
         for p in stills(m, a.rallies.split(",")):
             print(p)
         return 0
-    fails = 0
-    for b in bs:
-        if best_result(m, b)[0]:
-            continue
-        try:
-            r = run_batch(m, b, b.get("version", a.version), dry_run=a.dry_run)
-        except astra.AstraQuotaError as e:
-            status_line(m, f"STOPPED at {b['id']}: credits/rate limit ({str(e)[-200:]!r}). "
-                           f"Resume with `pipeline/astra_endings.py run` after the refresh.")
-            return 3
-        except astra.AstraRefused as e:
-            status_line(m, f"STOPPED at {b['id']}: {e}")
-            return 4
-        except Exception as e:  # noqa: BLE001
-            fails += 1
-            status_line(m, f"{b['id']} FAILED ({fails} in a row): {str(e)[-300:]!r}")
-            if fails >= MAX_FAILS_IN_A_ROW:
-                status_line(m, "STOPPED: 2 failures in a row; fix the cause before running again.")
-                return 4
-            continue
-        if a.dry_run:
-            continue
-        if not usable(r):
-            fails += 1
-            status_line(m, f"{b['id']} {r.get('status')} ({fails} in a row): delivery {r.get('delivery')}")
-            if fails >= MAX_FAILS_IN_A_ROW:
-                status_line(m, "STOPPED: 2 unusable answers in a row.")
-                return 4
-            continue
-        fails = 0
-        u = r["usage"]
-        status_line(m, f"{b['id']} {'cached' if r.get('cached') else 'ok'}: {len(r['answer']['endings'])}/"
-                       f"{len(b['endings'])} endings, in {u['input_tokens']:,} / out {u['output_tokens']:,} | "
-                       f"{r['answer']['notes'][:160]}")
-    return 0
+    return EndingsJob(m, a.version).run(bs, dry_run=a.dry_run, skip=lambda b: best_result(m, b)[0])
 
 
 if __name__ == "__main__":
