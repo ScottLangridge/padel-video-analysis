@@ -136,14 +136,14 @@ def background(match: str) -> np.ndarray:
 def candidates(match: str) -> list[str]:
     out = []
     for d in (ROOT / "data").iterdir():
-        if d.name != match and (d / "calibration_guides.json").exists() and (d / "calibration.json").exists():
-            out.append(((d / "calibration.json").stat().st_mtime, d.name))
+        if d.name != match and C.artefact(d.name, "calibration_guides").exists() and C.artefact(d.name, "calibration").exists():
+            out.append((C.artefact(d.name, "calibration").stat().st_mtime, d.name))
     return [m for _, m in sorted(out, reverse=True)]
 
 
 def try_reuse(match: str, other: str, bg: np.ndarray) -> dict:
-    guides = json.loads((ROOT / "data" / other / "calibration_guides.json").read_text())
-    cal = json.loads((ROOT / "data" / other / "calibration.json").read_text())
+    guides = json.loads(C.artefact(other, "calibration_guides").read_text())
+    cal = json.loads(C.artefact(other, "calibration").read_text())
     res = {"from": other, "ok": False}
     if list(guides["image_size"]) != [bg.shape[1], bg.shape[0]]:
         res["why"] = f"image size {guides['image_size']} != {[bg.shape[1], bg.shape[0]]}"
@@ -186,7 +186,7 @@ def reuse(match: str, only: str | None = None) -> dict:
         tried.append(r)
         print(f"reuse {other}: {'OK' if r['ok'] else 'no'} ({r['why']})")
         if r["ok"]:
-            g = json.loads((ROOT / "data" / other / "calibration_guides.json").read_text())
+            g = json.loads(C.artefact(other, "calibration_guides").read_text())
             g["video"] = rel(video_of(match))
             g["check_times"] = check_times(float(C.load(match)["video"]["source"]["duration"]))
             g["_doc"] = (f"Guides reused from {other} by pipeline/calib_setup.py reuse "
@@ -204,7 +204,7 @@ def reuse(match: str, only: str | None = None) -> dict:
 
 
 def write_guides(match: str, g: dict) -> Path:
-    p = C.data_dir(match) / "calibration_guides.json"
+    p = C.artefact(match, "calibration_guides")
     p.parent.mkdir(parents=True, exist_ok=True)
     jsonio.write_json(p, g, indent=2, newline=True)
     print(f"wrote {rel(p)} ({len(g['lines'])} lines, {len(g['landmarks'])} landmarks)")
@@ -220,7 +220,7 @@ def general_position(court: np.ndarray) -> bool:
 
 
 def guides_from_points(match: str) -> dict:
-    pp = C.data_dir(match) / "calibration_points.json"
+    pp = C.artefact(match, "calibration_points")
     if not pp.exists():
         raise SystemExit(f"no {rel(pp)}: click the landmarks in web/calibrate.html?match={match} first")
     doc = json.loads(pp.read_text())

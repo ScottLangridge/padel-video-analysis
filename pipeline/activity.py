@@ -62,7 +62,7 @@ def court_region(match: str) -> tuple[np.ndarray, int]:
     ov = C.load(match).get("activity") or {}
     if ov.get("court_poly") and ov.get("net_y") is not None:
         return np.array(ov["court_poly"], np.int32), int(ov["net_y"])
-    cal_p = C.data_dir(match) / "calibration.json"
+    cal_p = C.artefact(match, "calibration")
     if not cal_p.exists():
         raise SystemExit(f"activity: no {cal_p.relative_to(ROOT)}; calibrate first (run.py calibrate)")
     cal = json.loads(cal_p.read_text())

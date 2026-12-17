@@ -155,7 +155,7 @@ def segment(p: np.ndarray, t_min: float = 0.0) -> list[tuple[int, int]]:
 
 
 def known_rallies(match: str) -> list[tuple[float, float]]:
-    m = json.loads((C.data_dir(match) / "match.json").read_text())
+    m = json.loads(C.artefact(match, "match").read_text())
     return [(r["start_t"], r["end_t"]) for r in m["rallies"]]
 
 
@@ -238,7 +238,7 @@ def compute(match: str) -> dict:
 
 def write(match: str, doc: dict) -> Path:
     """work/<m>/rallies_local.json (the stage output)."""
-    out = C.work_dir(match) / "rallies_local.json"
+    out = C.artefact(match, "rallies_local")
     out.parent.mkdir(parents=True, exist_ok=True)
     jsonio.write_json(out, doc, indent=None, separators=(",", ":"), newline=True)
     rallies = doc["rallies"]

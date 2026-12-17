@@ -101,7 +101,7 @@ class PanelClips:
         self.match, self.source, self.dir = match, Path(source), Path(scratch)
 
     def calibration(self) -> dict:
-        return json.loads((C.data_dir(self.match) / "calibration.json").read_text())
+        return json.loads(C.artefact(self.match, "calibration").read_text())
 
     def zoom_rect(self) -> tuple[int, int, int, int]:
         """Source rectangle (w, h, x, y) of the zoom panel: the bounding box of the far half (net

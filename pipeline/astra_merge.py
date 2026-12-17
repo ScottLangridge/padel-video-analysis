@@ -114,7 +114,7 @@ def merge_overview(m: annotate.Match, write: bool = True) -> dict:
         "notes": notes,
     }
     if write:
-        jsonio.write_json(m.data / "overview.json", doc)
+        jsonio.write_json(C.artefact(m.id, "overview"), doc)
     return doc
 
 
@@ -164,7 +164,7 @@ def answer_relabel(m: annotate.Match, c: dict, version: str, lus: list[dict]) ->
 
 def load_chunks(m: annotate.Match, lus: list[dict]) -> tuple[dict, list[dict]]:
     """Every planned chunk with a usable answer (newest prompt version), with its id relabel."""
-    plan = json.loads((m.data / "chunks.json").read_text())
+    plan = json.loads(C.artefact(m.id, "chunks").read_text())
     done = []
     for c in plan["chunks"]:
         v = annotate.best_version(m, c)
@@ -526,7 +526,7 @@ def merge_annotations(m: annotate.Match, write: bool = True, previous: dict | No
     lus = C.lineups(m.id)
     plan, chunks = load_chunks(m, lus)
     if previous is None:
-        p = m.data / "annotations.json"
+        p = C.artefact(m.id, "annotations")
         previous = json.loads(p.read_text()) if p.exists() else {}
     rallies: list[dict] = []
     dropped: list[dict] = []
@@ -539,7 +539,7 @@ def merge_annotations(m: annotate.Match, write: bool = True, previous: dict | No
         prev = c
     rallies.sort(key=lambda r: r["start_s"])
 
-    ov = json.loads((m.data / "overview.json").read_text())
+    ov = json.loads(C.artefact(m.id, "overview").read_text())
     sets = set_starts(m, ov)
     ids, id_info = stable_ids(rallies, previous)
     out = []
@@ -705,7 +705,7 @@ def merge_annotations(m: annotate.Match, write: bool = True, previous: dict | No
         "chunk_notes": {c["id"]: c["answer"]["notes"] for c in chunks},
     }
     if write:
-        jsonio.write_json(m.data / "annotations.json", doc)
+        jsonio.write_json(C.artefact(m.id, "annotations"), doc)
     return doc
 
 

@@ -81,7 +81,7 @@ class Match(E.Match):
         super().__init__(match)
         self.job_dir = self.scratch("adjudication")
         self.clips = K.PanelClips(match, self.source, self.job_dir)
-        self.fused = {r["id"]: r for r in json.loads((C.data_dir(match) / "match.json").read_text())["rallies"]}
+        self.fused = {r["id"]: r for r in json.loads(C.artefact(match, "match").read_text())["rallies"]}
 
 
 def plan(m: Match) -> list[dict]:
@@ -188,7 +188,7 @@ def merge(m: Match, batches: list[dict]) -> dict:
                "q3": "is_real_point yes/no/unclear",
                "confidence": "Astra's own 0-1"},
            "calls": calls, **out}
-    path = m.data / "adjudication.json"
+    path = C.artefact(m.id, "adjudication")
     prev = json.loads(path.read_text()) if path.exists() else {}
     doc = {**prev, **doc}            # later rounds (round2, ...) are kept
     jsonio.write_json(path, doc)
@@ -220,7 +220,7 @@ def round2_targets(m: Match) -> list[dict]:
         return json.loads(p.read_text())
     rs = list(m.fused.values())
     ids = [r["id"] for r in rs]
-    r1 = json.loads((m.data / "adjudication.json").read_text())
+    r1 = json.loads(C.artefact(m.id, "adjudication").read_text())
     done = set(r1.get("q1_set1_game2_winners", {})) | set(r1.get("q3_real_points", {}))
     why = {}
     for r in rs:
@@ -294,7 +294,7 @@ def merge_round2(m: Match, batches: list[dict]) -> dict:
                "unclear_winner": sorted(k for k, x in rallies.items() if x["winner_team"] not in ("A", "B")),
                "tokens": {"input": sum(c["usage"]["input_tokens"] for c in calls.values()),
                           "output": sum(c["usage"]["output_tokens"] for c in calls.values())}}
-    path = m.data / "adjudication.json"
+    path = C.artefact(m.id, "adjudication")
     doc = json.loads(path.read_text())
     doc["round2"] = {"made": dt.datetime.now().isoformat(timespec="seconds"),
                      "source": (f"pipeline/astra_adjudicate.py round 2 ({R2_VERSION}): whole-rally clips at "

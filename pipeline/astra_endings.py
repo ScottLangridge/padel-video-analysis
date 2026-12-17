@@ -91,7 +91,7 @@ class Match(J.AstraMatch):
         super().__init__(match)
         self.job_dir = self.scratch("endings")
         self.source = self.source_video
-        self.ann = json.loads((self.data / "annotations.json").read_text())
+        self.ann = json.loads(C.artefact(match, "annotations").read_text())
         self.lus = C.lineups(match)
         self.clips = K.PanelClips(match, self.source, self.job_dir)
         self.index = J.AnswerIndex(self.answers)
@@ -188,7 +188,7 @@ def plan_redo(m: Match, rids: list[str]) -> dict:
     keeps the earlier ones in `superseded`."""
     doc = load_plan(m)
     ball = {}
-    for f in json.loads((C.work_dir(m.id) / "ball.json").read_text())["flights"]:
+    for f in json.loads(C.artefact(m.id, "ball").read_text())["flights"]:
         ball.setdefault(f["rally_id"], []).append(f)
     last = {}
     for b in doc["batches"]:
@@ -412,7 +412,7 @@ def merge(m: Match) -> dict:
                "raw_ref": "cache key: work/<m>/astra/cache/<raw_ref>/ (answer.json, events.jsonl)",
                "old": "the full-match pass (annotations.json) for comparison"},
            "summary": summary, "batches": batches, "rallies": dict(sorted(rallies.items()))}
-    jsonio.write_json(m.data / "endings.json", out)
+    jsonio.write_json(C.artefact(m.id, "endings"), out)
     return out
 
 
@@ -482,7 +482,7 @@ def main() -> int:
         if a.rallies:
             rids = a.rallies.split(",")
         else:   # every rally whose current answer says the point was over before its window
-            cur = json.loads((m.data / "endings.json").read_text())["rallies"]
+            cur = json.loads(C.artefact(m.id, "endings").read_text())["rallies"]
             rids = [k for k, x in cur.items() if x.get("already_over_at_start") and not x.get("superseded")]
         doc = plan_redo(m, rids)
         new = [b for b in doc["batches"] if b.get("redo") and not best_result(m, b)[0]]

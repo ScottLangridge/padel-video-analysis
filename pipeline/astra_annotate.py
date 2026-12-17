@@ -207,7 +207,7 @@ def plan(m: Match) -> list[dict]:
            "prompt_version": CURRENT,
            "prompts": {v: dict(zip(("template", "schema", "players"), f)) for v, f in PROMPTS.items()},
            "total_s": round(sum(c["dur_s"] for c in chunks), 1), "chunks": chunks}
-    jsonio.write_json(m.data / "chunks.json", doc)
+    jsonio.write_json(C.artefact(m.id, "chunks"), doc)
     return chunks
 
 
@@ -383,7 +383,7 @@ def main() -> int:
         for c in cs:
             print(c, best_version(m, c) or "todo")
         return 0
-    doc = json.loads((m.data / "chunks.json").read_text())
+    doc = json.loads(C.artefact(m.id, "chunks").read_text())
     chunks = [c for c in doc["chunks"] if not a.only or c["id"] in a.only.split(",")]
     if a.cmd == "status":
         for c in chunks:

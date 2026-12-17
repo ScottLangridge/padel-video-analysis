@@ -47,7 +47,7 @@ def lab_dir(match):
 
 
 def live_windows(match):
-    raw = json.loads((ROOT / "data" / match / "match.json").read_text())
+    raw = json.loads(config.artefact(match, "match").read_text())
     used = set()
     for name in ("ball_stills", "ball_validation"):
         p = ROOT / "data" / match / "labels" / f"{name}.json"

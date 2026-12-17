@@ -105,10 +105,9 @@ def team_of_hitter(lus, t, hitter):
 
 
 def load(match):
-    d, w = C.data_dir(match), C.work_dir(match)
-    ball = json.loads((w / "ball.json").read_text())
-    players = json.loads((w / "players.json").read_text())
-    cal = json.loads((d / "calibration.json").read_text())
+    ball = json.loads(C.artefact(match, "ball").read_text())
+    players = json.loads(C.artefact(match, "players").read_text())
+    cal = json.loads(C.artefact(match, "calibration").read_text())
     return ball, players, cal
 
 
@@ -428,7 +427,7 @@ def build(match):
 
 def cmd_run(a):
     doc = build(a.match)
-    out = C.work_dir(a.match) / "shots.json"
+    out = C.artefact(a.match, "shots")
     jsonio.write_json(out, doc, indent=None, separators=(",", ":"), newline=True)
     n = len(doc["shots"])
     acc = sum(1 for s in doc["shots"] if s["confidence"] >= CFG["accept_conf"] and s["type"] != "serve")
@@ -459,7 +458,7 @@ def evaluate(match, doc=None, quiet=False, split=None):
     if not p.exists():
         return None
     labels = json.loads(p.read_text())["labels"]
-    doc = doc or json.loads((C.work_dir(match) / "shots.json").read_text())
+    doc = doc or json.loads(C.artefact(match, "shots").read_text())
     by_id = {s["id"]: s for s in doc["shots"]}
     rows, missing, unclear = [], [], []
     for lab in labels:
@@ -530,7 +529,7 @@ def cmd_sheet(a):
     """Frame strips around each hit for labelling: the hitter's team (both players) and the ball's
     fitted contact point, source frames from -0.4 to +0.3 s around the refined hit time."""
     import cv2
-    doc = json.loads((C.work_dir(a.match) / "shots.json").read_text())
+    doc = json.loads(C.artefact(a.match, "shots").read_text())
     by_id = {s["id"]: s for s in doc["shots"]}
     _, pdoc, _ = load(a.match)
     P = PlayerTracks(pdoc)

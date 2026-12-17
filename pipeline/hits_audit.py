@@ -46,10 +46,9 @@ def key_of(astra_rally, t_astra):
 
 
 def load_docs(match):
-    data, work = C.data_dir(match), C.work_dir(match)
-    m = json.loads((data / "match.json").read_text())
-    b = json.loads((work / "ball.json").read_text())
-    p = json.loads((work / "players.json").read_text())
+    m = json.loads(C.artefact(match, "match").read_text())
+    b = json.loads(C.artefact(match, "ball").read_text())
+    p = json.loads(C.artefact(match, "players").read_text())
     return m, b, p
 
 
@@ -154,7 +153,7 @@ def cmd_sheets(a):
     video = str(C.video(a.match))
     fl = flight_index(b)
     lus = C.lineups(a.match)
-    ann = json.loads((C.data_dir(a.match) / "astra" / "annotations.json").read_text())
+    ann = json.loads(C.artefact(a.match, "annotations").read_text())
     ahits = sorted((h["t"], h["player"], h["shot_type"], r["id"]) for r in ann["rallies"] for h in r["hits"])
     outd = C.work_dir(a.match) / "hits_audit"
     for k in keys:
@@ -277,7 +276,7 @@ def cmd_collect(a):
 def audit_rows(match):
     """Labels joined with fuse's output: [(label, record or None)]; record = {kept, t, phantom,
     dropped} (dropped: phantom | post_point_trim | dead_ball)."""
-    m = json.loads((C.data_dir(match) / "match.json").read_text())
+    m = json.loads(C.artefact(match, "match").read_text())
     lab = json.loads(labels_path(match).read_text())["labels"]
     rec = {}
     shots = {s["id"]: s for s in m["shots"]}
