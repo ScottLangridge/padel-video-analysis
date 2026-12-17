@@ -435,3 +435,67 @@ and the first layout of a big view (Insights, Stats), not script.
 * To check long names without touching `overrides.json`, put a players layer in localStorage
   (`padel.overrides.<match id>`) before load.
 * `window.padel` exposes `{match, player, state, ctx, viewer}` in the console.
+
+## UI regression snapshots
+
+`scripts/ui-snapshots.mjs` checks that a change to `web/js/**` or `web/css/**` leaves what the
+user sees unchanged. It uses Playwright from the project or `~/browser-tools` (like
+`scripts/browser.cjs`) and starts its own server on a free port (`--url <base>` reuses a running one).
+
+```
+node scripts/ui-snapshots.mjs record     # before the change: work/golden/ui/baseline/
+node scripts/ui-snapshots.mjs check      # after it: work/golden/ui/current/, exit 1 on any difference
+```
+
+* **Worktrees and parallel checks**:
+  * `UI_REF` is the baseline to read. It defaults to `<repo>/work/golden/ui/baseline`.
+  * `UI_OUT` holds `current/` and `diff/`. It defaults to `<repo>/work/golden/ui`.
+  * From a git worktree, run
+    `UI_REF=<main>/work/golden/ui/baseline UI_OUT=<own dir> node scripts/ui-snapshots.mjs check`.
+    Copy in the untracked `data/court7_2026-12-16/overrides.json`, because the baseline was
+    recorded with it.
+  * `check` writes nothing outside `UI_OUT`. It replays the saved `/api/status` answer from `UI_REF`.
+  * Each run starts the worktree's own `src/server.js` on a free port, so it serves that worktree's
+    `web/` and `data/`. A small front server on another free port forwards to it.
+  * The front server serves `GET`/`HEAD /work/**` itself (read-only, with Range) from `work/`'s real
+    directory. The repo's server refuses a `work/` symlink that leads to the main checkout, so
+    without this the worktree would have no video.
+  * `record` refuses when the baseline resolves outside its own repo. This includes the default
+    in a worktree whose `work/` is a symlink.
+
+* **Coverage**, for `synthetic` and `court7_2026-12-16` at 1280×800 and 1920×1080 (full-page
+  screenshots): the Viewer at a fixed time in rally 3 with every overlay layer on, plus the overlay
+  canvas and the minimap on their own. Next rally (N). Every registry tab, opened by clicking it. The
+  second player's Player card. The Review queue's first item. The Rally replay canvas at the same
+  time. Back to the Viewer. At 1280 the window then narrows to 1024 px, so tabs overflow: the
+  More menu opens and its last tab is selected, so the More button shows that tab's title.
+* **Compared exactly**: each screenshot's DOM text (`<case>.txt`: URL, the tab row and what
+  overflowed into More, header, visible panes, open menus). Per session `log.json`: console
+  errors and warnings, uncaught exceptions, failed requests (aborted `<video>` range requests are
+  ignored), HTTP ≥ 400, and toast texts. **Pixel-wise**: PNGs. A pixel differs when a channel
+  differs by more than `--tolerance` (default 0). An image fails above `--max-diff-pixels`
+  (default 0). Diff images (red on a dimmed baseline) go to `work/golden/ui/diff/`.
+* **Determinism hooks**, injected from Playwright. No app code changes:
+  * a fresh context per match and size, so localStorage starts empty
+  * a fixed `Date`, a seeded `Math.random`, and a no-op `HTMLMediaElement.play`, so nothing plays
+  * seeks through `padel.player.seek` to the middle of a 25 fps frame; the run waits until that picture is presented
+  * every `<video>` painted black with `filter: brightness(0)`; it is still decoded, so
+    `requestVideoFrameCallback` keeps the overlay on the frame time
+  * animations, transitions and the caret off, and toasts hidden from the pixels
+  * dotted underlines drawn solid; sticky elements made `relative` during each screenshot (the
+    page is not scrolled, so they stay in place). In both cases Chromium sometimes moves a dot or
+    a fractional border edge by a pixel between runs.
+  * Chromium flags `--disable-gpu --disable-partial-raster --num-raster-threads=1`
+  * the mouse parked in a corner
+  * a wait for fonts, the views' "Computing…" spinner, network idle and stable DOM text
+  * each screenshot repeated until two in a row are identical
+* **Fixtures and safety**: `/api/status` reads the pipeline's files on disk. `record` keeps its
+  answer as `baseline/<match>/<size>/api-status.json`, and `check` replays it. Writes to `data/`
+  are blocked and logged.
+* **Flakiness**: if a check finds differences, it re-runs the sessions that differ once. A
+  difference that the re-run does not repeat is printed under "flakiness seen", and the check
+  passes. `--no-retry` turns this off. Checks with different `UI_OUT`s can run at the same time; two runs must not share a `UI_OUT`. Do not run them while another process edits `web/`: a check catches that
+  edit.
+* `--only <substring>` limits the run to matching sessions and cases, for example
+  `--only court7_2026-12-16/1280x800/view-stats`.
+* Re-record after a deliberate UI change, or when `data/` changes. Runtime is about 1.5–2 minutes.
