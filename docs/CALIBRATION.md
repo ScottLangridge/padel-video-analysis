@@ -14,17 +14,19 @@ schema §3.2 `calibration` object. It is valid on **raw source pixels** (1920x10
 | `H_px_to_court`, `H_court_to_px` | ground-plane homography and its inverse (raw px) |
 | `keypoints[]` | landmarks: `px` (detected), `court`, `reproj_error_px`/`_m`, `px_undistorted` |
 | `reprojection_error_px` | RMS over the landmarks |
-| `distortion` | `null`: the top-level H includes no lens model (see `ext.lens`) |
+| `distortion` | the lens model (schema §3.2): `K`, `dist` (OpenCV radial), `fold_radius`, `H_undistorted_px_to_court` and its inverse |
+| `camera` | 3D pose `rvec`, `tvec` (with `distortion.K`): court xyz → raw px |
 | `ext.court_mask_px` | floor + 0.3 m polygon (px). Test player **foot points** against it |
 | `ext.court_volume_mask_px` | floor + side walls up to 2 m + far glass up to 3 m. Test heads, boxes and low balls |
-| `ext.lens` | radial lens model `K`, `dist` (OpenCV), `H_undistorted_px_to_court`, how far the plain H is from the lens model |
-| `ext.camera` | pinhole `K`, `rvec`, `tvec`, `P` (3x4, court xyz → undistorted px), position, height, tilt |
+| `ext.lens` | fit statistics: line straightness, how far the plain H is from the lens model. (Its `K`/`dist`/`H_*` copies are deprecated and kept only until `pipeline/players.py` reads `distortion`.) |
+| `ext.camera` | fit statistics, `P` (3x4, court xyz → undistorted px), position, height, tilt. (Its `K`/`rvec`/`tvec` copies are deprecated, as above.) |
 | `ext.drift` | landmarks re-detected on single frames across the match vs the median background |
 
-Helpers:
-- stdlib: `pipeline/model.py` `court_from_px` / `px_from_court` (top-level H, raw px).
-- opencv: `pipeline/calibrate.py` `court_from_px_precise(cal, px)` (lens-corrected) and
-  `px_from_court3d(cal, xyz)` (3D point, for example a ball at height z → raw px).
+Helpers (stdlib, the only projection code; `web/js/geometry.js` is the browser port): `pipeline/model.py`
+`court_from_px(cal, px)` and `px_from_court(cal, court)` (ground plane, lens-corrected),
+`px_from_court3d(cal, xyz)` (a point at height z, for example the ball) and
+`court_from_px_at_height(cal, px, z)` (where the viewing ray meets the plane at height z).
+`calibrate.py` itself uses the same lens functions.
 
 ### Accuracy (court7_2026-12-16)
 
@@ -32,7 +34,7 @@ Helpers:
 - The camera is wide-angle with some residual distortion at the frame edges. The side lines bend by
   up to about 20 px in the bottom corners. The plain H is within 1 px of the lens model over most of
   the court, but it is off by up to about 50 px (0.17 m) in the bottom corners, by the side walls in the
-  near half. Use `court_from_px_precise` there.
+  near half. The model.py helpers use the lens model, so they are correct there too.
 - 3D camera: ground landmarks fit to 0.7 px RMS and the net tape top (not on the ground) fits to
   0.7 px RMS. Camera: about 3.9 m high, centred (x ≈ 0), at y ≈ −9.7, tilted 40° down.
 - The bottom edge of the frame is at about y = −9.0. The last metre in front of the near back glass is
