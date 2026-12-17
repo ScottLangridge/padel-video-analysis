@@ -58,3 +58,7 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [ ] Review: ball v2 + fusion
 - [ ] Astra QA of the app via record_localhost (sparingly, once real ball data is in)
 - [~] Web QA + polish on real data; winner-correction UI; per-line-up team stats
+- [x] Web QA + polish (partnership stats, unsure hatching, correction UI, 0.5 s first paint)
+- [~] Investigate low net-zone time (zones vs position bias)
+- [ ] Client-side score recompute after manual winner corrections (port the deterministic tally; posterior stays from fuse)
+- [ ] New feature ideas backlog → meta/IDEAS.md (orchestrator to curate)
