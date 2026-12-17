@@ -151,8 +151,10 @@ class Window:
         return cls._cache[rally_id]
 
     def __init__(self, match, rally_id):
-        import ball
-        d = Path(ball._paths(match)["ball"])
+        from ball_cache import BallCache, load_calibration, window_tag
+        from ball_camera import Camera
+        from ball_detect import Cands
+        d = Path(BallCache(match).root)
         self.ok = False
         rp = d / "rallies" / f"{rally_id}.json"
         if not rp.exists():
@@ -160,7 +162,7 @@ class Window:
         rec = json.load(open(rp))
         if "error" in rec:
             return
-        tag = ball.window_tag(rec["t0"], rec["t1"])
+        tag = window_tag(rec["t0"], rec["t1"])
         cp, vp = d / "cands" / f"cands_{tag}.npz", d / "verif" / f"verif_{tag}.npy"
         if not cp.exists() or not vp.exists():
             return
@@ -168,8 +170,8 @@ class Window:
             arr = z["cands"].astype(np.float64)
         self.score = np.load(vp).astype(float)
         self.frame, self.uv = arr[:, 0].astype(np.int64), arr[:, 1:3]
-        cam = ball.Camera(json.load(open(ball._paths(match)["cal"])))
-        c = ball.Cands(arr.astype(np.float32), cam, rec["fps"])
+        cam = Camera(load_calibration(match))
+        c = Cands(arr.astype(np.float32), cam, rec["fps"])
         c.mark_static()
         self.static = np.zeros(len(arr), bool)
         self.static[c.order] = c.static

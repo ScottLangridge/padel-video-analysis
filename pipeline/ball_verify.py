@@ -30,10 +30,12 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import ball  # noqa: E402
 import ball_flight as bf  # noqa: E402
+from ball_cache import BallCache, find_video, load_calibration, load_person_boxes, window_of  # noqa: E402
+from ball_camera import Camera  # noqa: E402
+from ball_detect import Cands, iter_frames  # noqa: E402
 
-ROOT = ball.ROOT
+ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 MODEL_PATH = os.path.join(ROOT, "pipeline", "models", "ball_verifier.pt")
 HALF, CTX = 16, 32           # crop half sizes (px): 32x32 centre, 64x64 context
 NCH = 10
@@ -140,10 +142,6 @@ def predict(net, X: np.ndarray, F: np.ndarray, batch=4096) -> np.ndarray:
 # Weak labels from the v2 flights
 # ---------------------------------------------------------------------------
 
-def cands_file(match: str, t0: float, t1: float) -> str:
-    return os.path.join(ROOT, "work", match, "ball", "cands", f"cands_{ball.window_tag(t0, t1)}.npz")
-
-
 def label_rally(rec: dict, arr: np.ndarray, cam, inp: np.ndarray, fps=50.0):
     """Weak labels for the raw candidate rows `arr` of a rally window from its v2 record.
     Returns (idx, label, kind) arrays; kind: 0 positive, 1 negative inside a person box, 2 other
@@ -189,8 +187,8 @@ def label_rally(rec: dict, arr: np.ndarray, cam, inp: np.ndarray, fps=50.0):
 # ---------------------------------------------------------------------------
 
 def _person_flags(match, arr, cam, t0, t1):
-    C = ball.Cands(arr, cam, 50.0)
-    C.mark_people(ball.load_person_boxes(match, t0, t1))
+    C = Cands(arr, cam, 50.0)
+    C.mark_people(load_person_boxes(match, t0, t1))
     inp = np.zeros(len(arr), bool)
     order = np.argsort(arr[:, 0], kind="stable")
     inp[order] = C.inp
@@ -208,7 +206,7 @@ def window_crops(video: str, t0: float, t1: float, arr: np.ndarray, sel: np.ndar
     X = np.zeros((len(sel), NCH, 2 * HALF, 2 * HALF), np.uint8)
     pos = {int(i): k for k, i in enumerate(sel)}
     buf = []
-    for fi, img in ball.iter_frames(video, t0, t1, threads=1):
+    for fi, img in iter_frames(video, t0, t1, threads=1):
         buf.append((fi, img))
         if len(buf) > 3:
             buf.pop(0)
@@ -227,13 +225,14 @@ def _dataset_job(args):
     match, rid, out = args
     import cv2
     cv2.setNumThreads(1)
-    pth = ball._paths(match)
-    cam = ball.Camera(json.load(open(pth["cal"])))
-    rec = json.load(open(os.path.join(pth["ball"], "rallies_v2", f"{rid}.json")))
+    cache = BallCache(match)
+    cam = Camera(load_calibration(match))
+    with open(cache.records_v2(rid)) as fh:
+        rec = json.load(fh)
     if "error" in rec:
         return rid, 0
     t0, t1 = rec["t0"], rec["t1"]
-    arr = np.load(cands_file(match, t0, t1))["cands"]
+    arr = np.load(cache.cands(t0, t1))["cands"]
     inp, q = _person_flags(match, arr, cam, t0, t1)
     idx, y, kind = label_rally(rec, arr, cam, inp)
     rng = np.random.default_rng(int(rid[1:]))
@@ -242,7 +241,7 @@ def _dataset_job(args):
     r = rng.random(len(kind))
     keep = (kind == 0) | ((kind == 1) & (r < 0.35)) | ((kind == 2) & (r < 0.04 + 0.5 * q[idx]))
     idx, y, kind = idx[keep], y[keep], kind[keep]
-    X = window_crops(ball.find_video(match), t0, t1, arr, idx)
+    X = window_crops(find_video(match), t0, t1, arr, idx)
     np.savez_compressed(out, X=X, F=cand_features(arr[idx]), y=y, kind=kind, idx=idx,
                         frame=arr[idx, 0], uv=arr[idx, 1:3], t0=t0, t1=t1)
     return rid, len(idx)
@@ -250,9 +249,10 @@ def _dataset_job(args):
 
 def build_dataset(match: str, rallies=None, workers=4, n_max=400):
     import multiprocessing as mp
-    out_dir = os.path.join(ROOT, "work", match, "ball", "verif_train")
+    cache = BallCache(match)
+    out_dir = cache.verif_train_dir
     os.makedirs(out_dir, exist_ok=True)
-    recs = sorted(glob.glob(os.path.join(ROOT, "work", match, "ball", "rallies_v2", "r*.json")))
+    recs = sorted(glob.glob(os.path.join(cache.records_v2(), "r*.json")))
     ids = [os.path.basename(p)[:-5] for p in recs]
     ids = [r for r in ids if r not in EVAL_RALLIES]
     if rallies:
@@ -283,7 +283,7 @@ def _augment(torch, x):
 def train(match: str, epochs=12, val_frac=0.2, seed=0, neg_ratio=4):
     torch = _torch()
     torch.manual_seed(seed)
-    files = sorted(glob.glob(os.path.join(ROOT, "work", match, "ball", "verif_train", "r*.npz")))
+    files = sorted(glob.glob(os.path.join(BallCache(match).verif_train_dir, "r*.npz")))
     rng = np.random.default_rng(seed)
     ids = [os.path.basename(p)[:-4] for p in files]
     val_ids = set(rng.choice(ids, max(1, int(len(ids) * val_frac)), replace=False))
@@ -350,7 +350,7 @@ def val_report(s, y, kind) -> str:
 # ---------------------------------------------------------------------------
 
 def score_path(match: str, cpath: str) -> str:
-    return os.path.join(ROOT, "work", match, "ball", "verif", os.path.basename(cpath).replace("cands_", "verif_").replace(".npz", ".npy"))
+    return BallCache(match).verif_for(cpath)
 
 
 def _score_job(args):
@@ -364,7 +364,7 @@ def _score_job(args):
     t = time.time()
     net = _W.get("net") or load_model()
     _W["net"] = net
-    a, b = map(float, os.path.basename(cpath)[6:-4].split("_"))
+    a, b = window_of(cpath)
     arr = np.load(cpath)["cands"]
     fr = arr[:, 0].astype(np.int64)
     order = np.argsort(fr, kind="stable")
@@ -381,7 +381,7 @@ def _score_job(args):
             pend_i.clear()
             pend_x.clear()
 
-    for fi, img in ball.iter_frames(ball.find_video(match), a, b, threads=1):
+    for fi, img in iter_frames(find_video(match), a, b, threads=1):
         buf.append((fi, img))
         if len(buf) > 3:
             buf.pop(0)
@@ -413,7 +413,7 @@ def score_all(match: str, workers=4, only=None):
     Candidates whose frame was not decoded (window edges) keep NaN. Workers are spawned, not
     forked: forked torch workers deadlocked on 6 of 199 windows."""
     import multiprocessing as mp
-    files = sorted(glob.glob(os.path.join(ROOT, "work", match, "ball", "cands", "cands_*.npz")))
+    files = BallCache(match).all_cands()
     if only:
         files = [f for f in files if any(o in f for o in only)]
     todo = [(match, f) for f in files if not os.path.exists(score_path(match, f))]
@@ -442,11 +442,12 @@ def check_sheet(match: str, n=40, seed=1, out=None):
     half < 0.5 among strong candidates, for an eye check. Writes the sheet and a JSON key."""
     import cv2
     rng = np.random.default_rng(seed)
-    pth = ball._paths(match)
+    cache = BallCache(match)
     items = []
     for rid in EVAL_RALLIES:
-        rec = json.load(open(os.path.join(pth["ball"], "rallies_v2", f"{rid}.json")))
-        cp = cands_file(match, rec["t0"], rec["t1"])
+        with open(cache.records_v2(rid)) as fh:
+            rec = json.load(fh)
+        cp = cache.cands(rec["t0"], rec["t1"])
         s = load_scores(match, cp)
         if s is None:
             continue
@@ -465,7 +466,8 @@ def check_sheet(match: str, n=40, seed=1, out=None):
                           label=f"#{len(tiles)} {rid}"))
     out = out or os.path.join(ROOT, "work", "ball_check", "v3", "verifier_check.jpg")
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    ball.crop_sheet(ball.find_video(match), tiles, out, half=40, zoom=3, cols=8)
+    import ball
+    ball.crop_sheet(find_video(match), tiles, out, half=40, zoom=3, cols=8)
     with open(out.replace(".jpg", ".json"), "w") as fh:
         json.dump([dict(n=k, rally=it[0], frame=it[4], uv=it[5], score=round(it[6], 3)) for k, it in enumerate(items)], fh, indent=1)
     return out
