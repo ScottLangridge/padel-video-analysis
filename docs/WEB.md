@@ -181,7 +181,8 @@ drawn on a canvas with a hand-rolled perspective camera (`camera3d.js`; no 3D li
 
 * **Scene**: the court and lines from `COURT`, translucent glass (back walls, 3 m and 2 m side
   glass) and mesh (posts every 2 m), the net with its tape; players as capsules in their colours
-  at their tracked positions (5 Hz, interpolated) with name labels, the hitter's feet pulse at a
+  at their tracked positions (5 Hz, interpolated) with name labels (lifted when they would overlap,
+  `ui/dom.js stackLabels`, as in the Viewer), the hitter's feet pulse at a
   hit; the ball as a sphere with a floor shadow and a drop line, its last 1.4 s as a tube whose
   width follows depth and fades with age, and (with "Whole path") the rest of the rally faint.
   Contacts from the rally's events: bounces on the floor (green in, red out, grey unknown),
@@ -308,8 +309,9 @@ costs ~0.6 s once (the comparison runs on the match and on each line-up slice), 
 
 ## QA notes
 
-* Headless Chromium (Playwright) has no H.264, so it always shows the simulated-clock path. Use
-  a WebM excerpt for overlay checks: `ffmpeg -ss 1245 -i work/<id>/proxy/match_720p25.mp4 -t 40
+* Playwright's bundled Chromium (chromium-1259, checked 2026-12-17) plays the H.264 proxy:
+  `canPlayType('video/mp4; codecs="avc1.42E01E"')` is "probably" and the proxy plays (readyState
+  4). Builds without proprietary codecs show the simulated-clock path; then use a WebM excerpt: `ffmpeg -ss 1245 -i work/<id>/proxy/match_720p25.mp4 -t 40
   -an -c:v libvpx -b:v 2M -deadline realtime -cpu-used 8 work/qa/excerpt_1245.webm`, then open
   `?video=/work/qa/excerpt_1245.webm&video_offset=1245`. Let ffmpeg finish first: a WebM still
   being written has no cues and seeks land on the wrong frame (overlays then look misaligned).

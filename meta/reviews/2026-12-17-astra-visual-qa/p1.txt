@@ -1,0 +1,8 @@
+This is a 27-second screen recording of a web application in a browser (1280x800), made to test it visually. It is a padel match video analysis tool. The large panel on the left shows the match video with drawn overlays on top of it; at the right there is a small top-down court diagram and a rally information panel; at the bottom a playback bar and a timeline. Playback is started at about 0.3 s into the recording and a mode called "Condensed" is switched on: it is meant to play only the rallies and skip the dead time between them.
+
+Report precisely and honestly what you SEE, frame by frame where useful. Do not guess how it is supposed to work; if something is too small or unclear to judge, say so.
+1. Does the match video actually play (do the players and the real ball move from frame to frame)? Give the clock reading near the playback controls at the start and end.
+2. Is there a moment where the video jumps abruptly to a different moment (a cut)? Give the recording time, the clock reading before and after, and what the scene looked like on each side (players walking/collecting balls vs. playing).
+3. Overlays drawn on the video: describe each kind you see (player name labels/boxes/markers on the floor, a ball trail or line, bounce/contact markers, anything else). For each: does it sit on and follow the real player or the real ball as they move, or does it lag, lead, drift or sit in the wrong place? Give examples with recording times and where on the image.
+4. Does the small top-down court diagram at the right move consistently with the players and ball in the video?
+5. Any visual glitches: flicker, overlays left behind after a cut, overlapping or clipped text, unreadable text, layout problems, elements that look broken or out of place.

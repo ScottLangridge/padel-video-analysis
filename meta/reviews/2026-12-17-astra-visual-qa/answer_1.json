@@ -1,0 +1,100 @@
+{
+ "status": "ok",
+ "delivery": {
+  "pages": 18,
+  "frames": 54,
+  "expected_frames": 54,
+  "page_errors": 0,
+  "last_page_final": true,
+  "stopped_marker": false,
+  "script_running_marker": false,
+  "input_tokens": 54275,
+  "min_input_tokens": 50523,
+  "ok": true
+ },
+ "requests": null,
+ "key": "d50ea6a9b7dd80de",
+ "tag": "visual_qa_1",
+ "purpose": "visual QA v1: viewer condensed (real H.264)",
+ "offset_s": 0,
+ "clip": "astra_viewer_condensed.webm",
+ "source": "work/qa/astra_viewer_condensed.webm",
+ "view": {
+  "start": 0.0,
+  "end": 27.04,
+  "fps": 2,
+  "res": 600,
+  "modalities": [
+   "frames"
+  ]
+ },
+ "effort": "low",
+ "usage": {
+  "input_tokens": 54275,
+  "cached_input_tokens": 11675,
+  "output_tokens": 1605,
+  "reasoning_output_tokens": 0,
+  "tool_calls": 19
+ },
+ "answer": {
+  "answers": [
+   {
+    "answer": "Yes. The underlying footage plays. Players run, swing, change direction and walk between points. The real ball is independently visible in some frames, particularly near Player 2 at 13.0 s and crossing the near court at 20.0\u201320.5 s. The playback clock starts at 19:30.0 and reads 20:05.6 in the last supplied frame at 26.5 s. Condensed is visibly enabled throughout the sampled frames.",
+    "question": 1
+   },
+   {
+    "answer": "Yes. Between 10.5 and 11.0 s the clock jumps from 19:40.0 to 19:50.7 and the rally changes from 28 to 29. Before the cut, play has stopped, Player 1 is walking toward the middle from the left, Player 2 is near the right side of the net, and a loose ball is visible on the right. Afterward, Player 2 is suddenly at the near-left baseline preparing to serve, Player 1 is on the near right, and both opponents are back in receiving positions. The serve occurs around 13.0\u201314.0 s. The cut skips about ten seconds of match time.",
+    "question": 2
+   },
+   {
+    "answer": "Four dark rectangular name tags with colored accents follow the players, with red, orange, blue and green floor discs for Players 1\u20134 respectively. There are no full-body bounding boxes. The identities and general positions track well, including Player 2's run up the right side at 7.5\u20139.0 s and advance up the left at 14.0\u201315.0 s. The discs sometimes sit beside or behind the shoes, particularly Player 2 at 1.5 s and 22.5 s, but I see no sustained player identity swap or large drift. A bright yellow dot or hollow ring and a fading solid or dashed yellow trail depict the ball. The path broadly follows the exchanges, but the marker is not reliably centered on the real ball. At 9.0\u201310.0 s the yellow marker is up against the right glass while the small pale ball is visibly farther down the court. At 20.0 s the hollow ring is above and left of the pale ball, and at 20.5 s the solid dot is below and right of the outgoing ball, consistent with some lag. At 26.5 s a pale streak is just below the yellow dot. The dashed lob path reaches the top edge at 18.0\u201318.5 s. Green expanding ellipses appear at apparent bounce locations, for example near-right at 1.5 s, near-center at 5.0 s and on the near service line at 23.0 s. Colored rings and temporary shot captions such as 'Player 2 forehand', 'Player 3 lob' and 'Player 1 forehand' appear around or below the hitter's floor position. They remain at the recorded location and fade as the player moves away, especially at 5.5\u20136.0 s. These are floor annotations rather than markers on the racket. The real ball is frequently too small or obscured by the overlay to verify every bounce or contact precisely.",
+    "question": 3
+   },
+   {
+    "answer": "Broadly yes. The numbered colored dots reflect the players' relative court positions and movement, including Player 2 approaching the right side of the net at 8\u20139 s, the near-side players changing positions at the cut, and Player 2 advancing on the left at 14\u201315 s. A yellow moving dot and dashed shot paths broadly correspond to the video exchanges. The previous paths clear around 9.5 s, and the diagram resets for Rally 29. The yellow ball disappears from the diagram while a yellow marker is still visible on the main video around 9.5\u201310.0 s. Exact ball synchronization and spatial accuracy are difficult to establish at this size.",
+    "question": 4
+   },
+   {
+    "answer": "The most noticeable problems are intermittent ball-marker misalignment and overlapping far-player name tags around 21.5\u201322.5 s. The yellow trajectory also occasionally crosses labels. Near-baseline floor markers and expanding rings are partially cut off at the bottom of the video, particularly at 11\u201314 s and 23\u201324 s. The diagram labels, timeline annotations and dim shot-list text are very small, and the lower shot list is cut off by the visible panel edge. I see no obvious whole-screen flicker, broken main layout or previous-rally overlays left behind after the cut. The sampled frames are half a second apart, so shorter glitches cannot be ruled out.",
+    "question": 5
+   }
+  ],
+  "frames_complete": true,
+  "issues": [
+   {
+    "severity": "minor",
+    "t_s": 9,
+    "what": "The yellow ball marker is visibly separated from the small pale ball along the right glass, continuing through approximately 10.0 s."
+   },
+   {
+    "severity": "minor",
+    "t_s": 9.5,
+    "what": "The diagram clears its ball and shot paths while the main video still displays a yellow ball marker."
+   },
+   {
+    "severity": "cosmetic",
+    "t_s": 11,
+    "what": "Player 2's floor marker is clipped at the lower video boundary during serve preparation. A similar clipping occurs at 23\u201324 s."
+   },
+   {
+    "severity": "minor",
+    "t_s": 20,
+    "what": "The yellow ring trails the visible incoming ball above and to its left. At 20.5 s the outgoing ball is visibly ahead of the yellow dot."
+   },
+   {
+    "severity": "minor",
+    "t_s": 21.5,
+    "what": "Player 3 and Player 4 name tags overlap near the far center of the court, obscuring part of Player 3's text through approximately 22.5 s."
+   },
+   {
+    "severity": "cosmetic",
+    "t_s": 0,
+    "what": "The miniature court labels and timeline annotations are difficult to read at the supplied resolution. The bottom of the rally shot list is partially clipped."
+   }
+  ]
+ },
+ "answer_raw": null,
+ "meta": null,
+ "created": "2026-12-17T06:10:55",
+ "cached": false
+}

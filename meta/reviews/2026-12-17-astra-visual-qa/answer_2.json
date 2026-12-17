@@ -1,0 +1,125 @@
+{
+ "status": "incomplete_delivery",
+ "delivery": {
+  "pages": 13,
+  "frames": 86,
+  "expected_frames": 85,
+  "page_errors": 0,
+  "last_page_final": true,
+  "stopped_marker": false,
+  "script_running_marker": false,
+  "input_tokens": 51089,
+  "min_input_tokens": 51399,
+  "ok": false
+ },
+ "requests": null,
+ "key": "025ab547b8fdf51d",
+ "tag": "visual_qa_2",
+ "purpose": "visual QA v2: viewer vs rally replay",
+ "offset_s": 0,
+ "clip": "astra_viewer_vs_replay.webm",
+ "source": "work/qa/astra_viewer_vs_replay.webm",
+ "view": {
+  "start": 0.0,
+  "end": 42.52,
+  "fps": 2,
+  "res": 480,
+  "modalities": [
+   "frames"
+  ]
+ },
+ "effort": "low",
+ "usage": {
+  "input_tokens": 51089,
+  "cached_input_tokens": 11754,
+  "output_tokens": 1781,
+  "reasoning_output_tokens": 0,
+  "tool_calls": 14
+ },
+ "answer": {
+  "answers": [
+   {
+    "answer": "The Viewer starts at 19:39.0 and ends at 20:05.6. The video plays, jumping from 19:40.0 to 19:50.7 between clip seconds 1 and 1.5 as Rally 29 begins. Around 19:53, Player 2 (dark grey shirt, near left) serves diagonally toward Player 4 (dark shirt, far right), then advances. Around 19:54\u201355, Player 4 returns down the right toward Player 1 (orange shirt, near right). Around 19:55\u201356, Player 1 hits a backhand diagonally toward Player 3 (light shirt, far left). Around 19:57, Player 3 plays a high lob back toward the near side, which bounces near the middle and travels toward Player 1 on the right. Player 1 hits a forehand around 20:00, and Player 4 moves toward the middle to return it around 20:01.",
+    "question": 1
+   },
+   {
+    "answer": "Yes. The replay starts at 19:51 and ends at 20:14. All four capsules move, the yellow ball travels with a changing trail, coloured contact rings and bounce markers appear, shot descriptions update and the timeline playhead advances. Initially it says 'Ball: no position', then the serve appears around 19:53. The match clock advances regularly in whole-second increments for most of the replay. The final samples from 41.5 to 42.5 seconds show essentially the same scene and 20:14 reading, with virtually no further playhead movement. The sampled frames cannot establish frame-by-frame smoothness.",
+    "question": 2
+   },
+   {
+    "answer": "The overlapping portion looks broadly consistent. The replay has orange Player 2 near left, red Player 1 near right, blue Player 3 far left and green Player 4 far right, corresponding to the filmed players' positions. At 19:53\u201354 the serve goes from near left to far right and Player 2 advances. At 19:54\u201355 Player 4 returns toward near right. At 19:56 Player 1 sends the ball across to far left. At 19:57\u201359 Player 3's high lob comes back toward the near middle and right. At 20:00\u201301 Player 1 hits toward the far middle and Player 4 moves left to intercept. At 20:02\u201303 Player 2 retreats and hits from deep on the near left. At 20:04\u201305 Player 4 sends the ball toward near right. I see no clear reversal of teams, wrong server or different hitter in this interval. The reconstructed lob initially goes unusually far toward the left wall, and some positions and contact times are difficult to match exactly. The replay clock lacks tenths, and the Viewer ends before the replay's 20:06\u201314 portion, so that portion cannot be compared.",
+    "question": 3
+   },
+   {
+    "answer": "Most tracked shots look plausible at this sampling rate, with rising and falling trajectories, apparent floor rebounds and changes of direction near the appropriate capsules. The inferred trajectories are less convincing. Around 19:57 the lob appears very high over the far-left wall area before coming inward. Around 20:10\u201311 the inferred ball stays almost stationary on screen near the far-left player despite changing indicated heights. Around 20:11\u201314 it moves abruptly from Player 3 toward Player 4 on the same side, then rises high near the far back wall while the caption remains 'Shot 12: Player 3, other'. This is difficult to interpret as a normal return. I cannot establish an actual wall or net penetration, teleport or exact racket contact from the perspective and half-second samples. The capsules generally move coherently along the floor without obvious jumps or passing through one another, although some lateral movements are abrupt.",
+    "question": 4
+   },
+   {
+    "answer": "The most visible problems are overlapping far-player labels in both views, occasional ball/label overlap, and the cramped, partially cut-off shot list at the bottom right of the Viewer. The replay court occupies a relatively small central area with considerable empty dark space on either side. Its faint whole-rally paths are difficult to distinguish where they cross, and the timeline legend and secondary text are small. The Viewer also cuts off the near-left player's body at the bottom during the serve and later deep return. Both views appear to hold briefly at their ends. I see no obvious persistent flickering, missing court, blank replay or wholesale layout failure.",
+    "question": 5
+   }
+  ],
+  "frames_complete": true,
+  "issues": [
+   {
+    "severity": "minor",
+    "t_s": 1.5,
+    "what": "The near-left server is partly below the video frame, obscuring some of the preparation and footwork."
+   },
+   {
+    "severity": "minor",
+    "t_s": 12,
+    "what": "Player 3 and Player 4 name tags overlap in the Viewer as the far players converge, partially hiding Player 3's name."
+   },
+   {
+    "severity": "minor",
+    "t_s": 13.5,
+    "what": "The Viewer shot list is cut off at the bottom of its panel, with partial rows visible."
+   },
+   {
+    "severity": "minor",
+    "t_s": 17,
+    "what": "The Viewer holds at 20:05.6 through the last sample before the tab change despite displaying the pause control."
+   },
+   {
+    "severity": "cosmetic",
+    "t_s": 18,
+    "what": "The replay court is small relative to its panel, leaving broad empty side areas. The faint overlapping whole-path lines and small legend are hard to read."
+   },
+   {
+    "severity": "minor",
+    "t_s": 24.5,
+    "what": "The inferred lob appears high over the far-left wall area before moving back inward. Its exact relationship to the glass is unclear."
+   },
+   {
+    "severity": "minor",
+    "t_s": 28.5,
+    "what": "The replay's Player 3 and Player 4 labels overlap and obscure part of the text as the capsules approach each other."
+   },
+   {
+    "severity": "minor",
+    "t_s": 37,
+    "what": "The inferred ball overlaps the Player 2 name tag, making the contact difficult to see."
+   },
+   {
+    "severity": "minor",
+    "t_s": 37.5,
+    "what": "The inferred ball appears nearly stationary near the far-left player for roughly a second while its reported height changes substantially."
+   },
+   {
+    "severity": "minor",
+    "t_s": 39.5,
+    "what": "The inferred trajectory shifts across the far side from Player 3 toward Player 4 and subsequently climbs near the back wall without a new shot caption. The motion looks unusual and cannot be checked against the Viewer."
+   },
+   {
+    "severity": "minor",
+    "t_s": 41.5,
+    "what": "The replay appears to stall at 20:14 with the ball at 4.8 m, the playhead nearly stationary and 0:22 of 0:26 displayed through the final frame."
+   }
+  ]
+ },
+ "answer_raw": null,
+ "meta": null,
+ "created": "2026-12-17T06:12:34",
+ "cached": false
+}

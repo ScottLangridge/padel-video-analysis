@@ -127,3 +127,18 @@
   rallies and the shown rally sticks through its pre/post-roll), shots without a contact
   position unreachable ("No position" zone chip), out bounces in the depth tile, one rule for a
   missing conf in overlay and replay, `phaseOf` on null shots.
+
+## 2026-12-17 06:30 Visual QA by Astra (screen recordings)
+
+- 2 Astra calls (105k input / 3.4k output) on Playwright recordings of the app with the real
+  H.264 proxy: Playwright's Chromium-1259 plays H.264, so docs/WEB.md's QA note was corrected.
+  Astra saw: the video plays; condensed mode cuts 19:40.0 → 19:50.7 (expected 1180.2 → 1190.8)
+  with no leftovers; player labels track; the 3D replay of R029 matches the video (sides,
+  server, hitters).
+- Fixed: the far pair's name labels overlapped (Viewer and replay). `ui/dom.js stackLabels`
+  lifts the covered label; tests in tests/viewer/run.mjs.
+- For the ball owners: the overlay ball marker is off the visible ball where the track is physics
+  fill (9–10 s post-roll, ~1199.5 s). The replay's inferred ball in R029 ~1199–1214 s hangs
+  still while its height changes, and a lob fill goes outside the court volume.
+- For astra.py: `ask()` should pass the clip aspect to `verify_delivery` (false
+  incomplete_delivery on 16:10 frames). Details: meta/reviews/2026-12-17-astra-visual-qa.md.

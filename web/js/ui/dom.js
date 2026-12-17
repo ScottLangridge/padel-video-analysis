@@ -77,3 +77,24 @@ export function alpha(hex, a) {
   if (!m) return `rgba(200,200,200,${a})`;
   return `rgba(${parseInt(m[1], 16)},${parseInt(m[2], 16)},${parseInt(m[3], 16)},${a})`;
 }
+
+/**
+ * Lift overlapping labels so none hides another (pure). boxes: [{x, y, w, h}] with x the centre
+ * and y the bottom edge, in one unit. Returns the new bottom y per box, input order. The lowest
+ * label on screen keeps its place; each other one moves up just above the label it would cover.
+ */
+export function stackLabels(boxes, gap = 2) {
+  const order = boxes.map((b, i) => i).sort((a, b) => boxes[b].y - boxes[a].y);
+  const ys = boxes.map((b) => b.y), placed = [];
+  const hits = (i, j) => Math.abs(boxes[i].x - boxes[j].x) < (boxes[i].w + boxes[j].w) / 2 + gap &&
+    ys[i] > ys[j] - boxes[j].h - gap && ys[j] > ys[i] - boxes[i].h - gap;
+  for (const i of order) {
+    for (let k = 0; k < placed.length; k++) {
+      const j = placed.find((p) => hits(i, p));
+      if (j === undefined) break;
+      ys[i] = ys[j] - boxes[j].h - gap;
+    }
+    placed.push(i);
+  }
+  return ys;
+}

@@ -9,7 +9,7 @@ import { COURT } from "../config.js";
 import { sampleTrack } from "../model.js";
 import { ballSamples, ballRuns, confidencePieces, ballAt, isConfident } from "../ballpath.js";
 import { projectSegment, projectPolygon } from "./camera3d.js";
-import { alpha } from "../ui/dom.js";
+import { alpha, stackLabels } from "../ui/dom.js";
 import { shortName } from "../ui/names.js";
 
 export const COLOURS = {
@@ -214,11 +214,17 @@ export function drawScene(g, cam, scene, t, opts) {
     if (it.kind === "player") drawPlayer(g, cam, it, cur && cur.player === it.p.id && t - cur.t < 0.6 ? 1 - (t - cur.t) / 0.6 : 0);
   }
   if (labels) {
+    const pills = [];
     for (const it of items) {
       if (it.kind !== "player") continue;
       const top = cam.project([it.x, it.y, PLAYER_H + 0.25]);
-      if (top) pill(g, shortName(match, it.p.id, 14), top[0], top[1], it.p.colour ?? "#ccc", font);
+      if (!top) continue;
+      const text = shortName(match, it.p.id, 14);
+      g.font = `600 12px ${font}`;
+      pills.push({ text, colour: it.p.colour ?? "#ccc", x: top[0], y: top[1], w: g.measureText(text).width + 12, h: 18 });
     }
+    const ys = stackLabels(pills);
+    pills.forEach((l, i) => pill(g, l.text, l.x, ys[i], l.colour, font));
   }
   if (ball) drawBall(g, cam, ball);
 

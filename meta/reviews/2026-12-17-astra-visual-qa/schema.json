@@ -1,0 +1,6 @@
+{"type":"object","additionalProperties":false,"required":["frames_complete","answers","issues"],
+ "properties":{
+  "frames_complete":{"type":"boolean"},
+  "answers":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["question","answer"],"properties":{"question":{"type":"integer"},"answer":{"type":"string"}}}},
+  "issues":{"type":"array","items":{"type":"object","additionalProperties":false,"required":["t_s","severity","what"],"properties":{"t_s":{"type":"number"},"severity":{"type":"string","enum":["major","minor","cosmetic"]},"what":{"type":"string"}}}}
+ }}

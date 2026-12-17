@@ -206,5 +206,14 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
   check(!missing.length && !extra.length, `modulepreload list matches the import graph (missing ${missing}, extra ${extra})`);
 }
 
+// stackLabels (visual QA 2026-12-17: the far pair's name labels hid each other).
+{
+  const { stackLabels } = await import("../../web/js/ui/dom.js");
+  const ys = stackLabels([{ x: 100, y: 50, w: 60, h: 18 }, { x: 120, y: 52, w: 60, h: 18 }, { x: 300, y: 50, w: 60, h: 18 }], 2);
+  check(ys[1] === 52 && ys[0] === 52 - 18 - 2 && ys[2] === 50, `stackLabels lifts the covered label only (${ys})`);
+  const three = stackLabels([0, 1, 2].map((i) => ({ x: 100 + i, y: 50, w: 60, h: 18 })), 2);
+  check(new Set(three).size === 3 && Math.min(...three) === 50 - 40, `stackLabels stacks three overlapping labels (${three})`);
+}
+
 console.log(`${passes} passed, ${failures} failed`);
 process.exit(failures ? 1 : 0);

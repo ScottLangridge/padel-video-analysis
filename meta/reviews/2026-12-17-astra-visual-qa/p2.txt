@@ -1,0 +1,10 @@
+This is a 42.5-second screen recording of a web application (1280x800), a padel match video analysis tool, made to test it visually. It has two parts showing THE SAME rally:
+- Part 1 (0 to 17.5 s): the "Viewer" tab. The match video plays in the large left panel, with overlays drawn on it; at about 1 s the video may jump forward past dead time to the start of the rally.
+- Part 2 (17.5 s to the end): the "Rally replay" tab. It is meant to be an animated 3D reconstruction of that same rally (court, glass walls, players as coloured capsules with name labels, the ball with a trail, bounce/contact markers), playing in time with the match clock shown at the bottom left of that tab, with a timeline strip along the bottom.
+
+Report precisely and honestly what you SEE. Do not guess how it is supposed to work; if something is too small or unclear to judge, say so.
+1. Part 1: the clock reading near the playback controls at its start and end. Does the video play? Which player hits and where the ball goes in the first few shots of the rally (describe players by shirt colour and position: near/far, left/right of the image).
+2. Part 2: does the 3D scene animate continuously (players move, ball moves along a path, markers appear)? Give the clock reading at its start and end. Does the time shown advance smoothly?
+3. Compare: in Part 2, does the animated rally look like a plausible reconstruction of the rally seen in Part 1 at the same clock times (players' positions near/far/left/right, who hits, ball direction, serve)? Give specific matches and mismatches with times.
+4. Does the 3D ball motion look physically plausible (smooth arcs, bounces on the floor, no teleporting, no passing through the net or walls, not floating far from the players when they hit it)? Do the players' capsules move plausibly (no jumping, no sliding through each other)?
+5. Any visual glitches in either part: flicker, overlapping or clipped text, unreadable labels, layout problems, empty areas, elements that look broken.

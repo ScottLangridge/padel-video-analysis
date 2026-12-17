@@ -14,7 +14,7 @@
 import * as model from "../model.js";
 import { eventsBetween, sampleTrack, trackSamples, pxFromCourt } from "../model.js";
 import { COURT } from "../config.js";
-import { alpha } from "../ui/dom.js";
+import { alpha, stackLabels } from "../ui/dom.js";
 import { isConfident } from "../ballpath.js";
 import { shortName } from "../ui/names.js";
 
@@ -58,6 +58,7 @@ export const LAYERS = [
   {
     id: "players", label: "Player labels", key: "3", default: true,
     draw(g, f) {
+      const labels = [];
       for (const p of f.match.players) {
         const s = sampleTrack(f.match, "players", p.id, f.t);
         if (!s) continue;
@@ -71,8 +72,12 @@ export const LAYERS = [
         g.fillStyle = p.colour;
         g.beginPath(); g.ellipse(foot[0], foot[1], r * 1.4, r * 0.6, 0, 0, Math.PI * 2); g.fill();
         const top = Number.isFinite(s.by) ? s.by : foot[1] - 120;
-        label(g, shortName(f.match, p.id, 18), foot[0], top - 8 / f.scale, p.colour, f.scale);
+        const text = shortName(f.match, p.id, 18);
+        labels.push({ text, colour: p.colour, x: foot[0], y: top - 8 / f.scale, ...labelSize(g, text, f.scale) });
       }
+      // Players close together in depth (often the far pair) would hide each other's names.
+      const ys = stackLabels(labels, 2 / f.scale);
+      labels.forEach((l, i) => label(g, l.text, l.x, ys[i], l.colour, f.scale));
     },
   },
   {
@@ -201,11 +206,16 @@ function cornerBox(g, x, y, w, h, c) {
   g.stroke();
 }
 
-/** A pill label centred above (x, y), sized in screen px. */
-function label(g, text, x, y, colour, scale, a = 1) {
+/** Width and height of label(text) in image px. */
+function labelSize(g, text, scale) {
   const fs = 12 / scale;
   g.font = `600 ${fs}px ${FONT}`;
-  const w = g.measureText(text).width + 10 / scale, hgt = fs + 6 / scale;
+  return { w: g.measureText(text).width + 10 / scale, h: fs + 6 / scale };
+}
+
+/** A pill label centred above (x, y), sized in screen px. */
+function label(g, text, x, y, colour, scale, a = 1) {
+  const { w, h: hgt } = labelSize(g, text, scale);
   g.globalAlpha = a;
   g.fillStyle = "rgba(9,18,22,0.78)";
   roundRect(g, x - w / 2, y - hgt, w, hgt, 4 / scale); g.fill();
