@@ -19,7 +19,7 @@ import { renderScoreboard } from "./ui/scoreboard.js";
 import { Player } from "./viewer/player.js";
 import { Viewer } from "./viewer/viewer.js";
 import { bindKeys } from "./viewer/keyboard.js";
-import { parseUrlState, buildUrl } from "./ui/urlstate.js";
+import { parseUrlState, buildUrl, videoUrl } from "./ui/urlstate.js";
 import { createTabs } from "./ui/tabs.js";
 
 const params = new URLSearchParams(location.search);
@@ -95,7 +95,7 @@ async function main() {
   const video = h("video", { playsinline: true, preload: "auto", disablePictureInPicture: true });
   video.muted = state.get("muted");
   state.on("muted", (m) => { video.muted = m; });
-  const player = new Player(video, match, state, { videoOffset: Number(params.get("video_offset")) || 0 });
+  const player = new Player(video, match, state, { videoOffset: videoUrl(match, params).offset });
 
   // --- shell ------------------------------------------------------------------------
   const tabsEl = h("nav.tabs", { role: "tablist" });
@@ -184,8 +184,7 @@ async function main() {
   if (!st.playlist) await restoring;
 
   // Video last: the UI is usable before the (big) proxy starts loading.
-  const proxy = match.video.proxy?.path ?? null;
-  player.clock.load(params.get("video") ?? (proxy ? `/${proxy}` : null));
+  player.clock.load(videoUrl(match, params).url);
 
   // Handy in the console.
   Object.assign(window, { padel: { match, player, state, ctx, viewer, analyses } });

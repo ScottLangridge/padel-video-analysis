@@ -19,6 +19,7 @@ import { winnerConfidence, winnerCandidates, confText, isVerified, endReasonLabe
 import { rallyTeamLabel } from "../analyses/lineups.js";
 import { scoreLine } from "../ui/scoreboard.js";
 import { ignoreKey, keyName, runShortcut } from "../ui/keys.js";
+import { videoUrl } from "../ui/urlstate.js";
 import { helpOpen } from "../ui/help.js";
 import { isPoint } from "../model.js";
 import { ClipDeck } from "./review-deck.js";
@@ -34,11 +35,7 @@ if (typeof document !== "undefined" && !document.querySelector("link[data-pv-rev
 const FIELD_LABELS = { winner_team: "winner", end_reason: "end reason", last_hitter: "last hitter", not_a_point: "not a point" };
 
 /** The proxy URL and offset the Viewer uses (same ?video / ?video_offset dev aids as app.js). */
-function videoSource(match) {
-  const q = new URLSearchParams(globalThis.location?.search ?? "");
-  const proxy = match.video?.proxy?.path ?? null;
-  return { url: q.get("video") ?? (proxy ? `/${proxy}` : null), offset: Number(q.get("video_offset")) || 0 };
-}
+const videoSource = (match) => videoUrl(match, globalThis.location?.search ?? "");
 
 export default function reviewView() {
   let root = null, deck = null, ctx = null, offs = [];
