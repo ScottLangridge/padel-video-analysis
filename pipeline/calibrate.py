@@ -34,6 +34,7 @@ import datetime as dt
 import json
 import os
 import sys
+from types import SimpleNamespace
 
 import cv2
 import numpy as np
@@ -46,9 +47,12 @@ import media  # noqa: E402  ffmpeg / ffprobe
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION = "1.0"
 
-# Court geometry (metres, docs/SCHEMA.md §2)
-HW, HL, SL = 5.0, 10.0, 6.95
-NET_H_CENTRE, NET_H_POST = 0.88, 0.92
+# Court geometry (metres, docs/SCHEMA.md §2; model.COURT is the owner)
+HW, HL, SL = M.COURT["half_width"], M.COURT["half_length"], M.COURT["service_line"]
+NET_H_CENTRE, NET_H_POST = M.COURT["net_height_centre"], M.COURT["net_height_post"]
+# Lens / pose alternation (fit_camera): at most this many rounds, stop when K moves less than this
+LENS_POSE_ROUNDS = 4
+K_CONVERGED_PX = 0.5
 # Standard court landmarks (names as in calibration_guides.json), for the not_visible report
 COURT_LANDMARKS = {f"{end}_{side}_corner": (sx * HW, sy * HL) for end, sy in (("near", -1), ("far", 1))
                    for side, sx in (("left", -1), ("right", 1))}
@@ -543,43 +547,30 @@ def Kmat(f, size):
     return np.array([[f, 0, size[0] / 2], [0, f, size[1] / 2], [0, 0, 1]], float)
 
 
-def main(argv=None):
-    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
-    ap.add_argument("--guides", default=None, help="default data/<match>/calibration_guides.json")
-    ap.add_argument("--video", default=None, help="default: `video` in the guides file")
-    ap.add_argument("--frames", type=int, default=25, help="frames for the median background")
-    ap.add_argument("--check-dir", default=os.path.join(ROOT, "work", "calib_check"))
-    args = ap.parse_args(argv)
-    args.match = args.match or C.default_match()
-
-    gpath = args.guides or os.path.join(ROOT, "data", args.match, "calibration_guides.json")
-    guides = json.load(open(gpath))
-    video = args.video or os.path.join(ROOT, guides["video"])
-    size = tuple(guides["image_size"])
-    dur = video_duration(video)
-    lm_court = {k: v["court"] for k, v in guides["landmarks"].items()}
-
-    # 1. median background (players move, the court does not)
-    times = np.linspace(60, dur - 60, args.frames)
+def median_background(video: str, dur: float, n_frames: int, size) -> tuple[np.ndarray, np.ndarray]:
+    """Step 1: per-pixel median of n_frames frames spread over the match (players move, the court
+    does not). Returns (background, frame times)."""
+    times = np.linspace(60, dur - 60, n_frames)
     frames = [grab_frame(video, t) for t in times]
-    assert frames[0].shape[1::-1] == size, "image_size in guides does not match the video"
+    if frames[0].shape[1::-1] != size:
+        raise SystemExit("image_size in guides does not match the video")
     bg = np.median(np.stack(frames), axis=0).astype(np.uint8)
-    del frames
-    os.makedirs(args.check_dir, exist_ok=True)
-    cv2.imwrite(os.path.join(args.check_dir, "background_median.jpg"), bg)
+    return bg, times
 
-    # 2-4. lines -> landmarks -> raw-px homography (the schema H)
+
+def fit_camera(bg: np.ndarray, guides: dict, size) -> SimpleNamespace:
+    """Steps 2-5 on the background: guide lines -> landmarks -> raw-px homography (the schema H),
+    then the lens (plumb-line), intrinsics and pose, alternated (they are coupled):
+    lens(K) -> undistorted landmarks -> net tape -> refine K + pose -> lens(K) ...
+    Returns every fitted quantity the outputs report."""
     lm, lines, line_info, samples = detect_landmarks(bg, guides)
     H_p2c, H_c2p, names, px, court, err, err_m = fit_homography(lm, guides)
     rms = float(np.sqrt(np.mean(err ** 2)))
 
-    # 5. lens (plumb-line) + intrinsics + pose. They are coupled, so alternate:
-    #    lens(K) -> undistorted landmarks -> net tape -> refine K + pose -> lens(K) ...
     f0 = focal_from_homography(H_c2p, size)
     K = Kmat(f0, size)
     rvec = tvec = None
-    for it in range(4):
+    for it in range(LENS_POSE_ROUNDS):
         dist, lens_stats = fit_lens(samples, K)
         lm_u = landmarks_from_lines(lines_undistorted(samples, K, dist), guides)
         Hu_p2c, Hu_c2p, _, px_u, _, err_u, _ = fit_homography(lm_u, guides)
@@ -591,7 +582,7 @@ def main(argv=None):
         K_new, rvec, tvec, cam_fit, _ = refine_camera(px_u, court, tape_u, K, rvec, tvec)
         moved = np.abs(K_new - K).max()
         K = K_new
-        if moved < 0.5:
+        if moved < K_CONVERGED_PX:
             break
     # final: lens centre = pinhole principal point, so cv2.projectPoints(X, rvec, tvec, K, dist) is exact
     dist, lens_stats = fit_lens(samples, K)
@@ -604,36 +595,49 @@ def main(argv=None):
     pose["err"] = np.linalg.norm(pnp_res, axis=1)
     f = float(K[0, 0])
     cam = CameraModel(pose["P"], K, dist, size)
+    return SimpleNamespace(lm=lm, line_info=line_info, H_p2c=H_p2c, H_c2p=H_c2p, names=names, px=px, court=court,
+                           err=err, err_m=err_m, rms=rms, K=K, dist=dist, lens_stats=lens_stats, Hu_p2c=Hu_p2c,
+                           Hu_c2p=Hu_c2p, px_u=px_u, err_u=err_u, cam_fit=cam_fit, pose=pose, f=f, cam=cam)
 
-    # how far the plain raw-px H is from the lens model over the visible floor
+
+def h_vs_lens(fit: SimpleNamespace, size) -> dict:
+    """How far the plain raw-px H is from the lens model over the visible floor."""
     gx, gy = np.meshgrid(np.linspace(-HW, HW, 21), np.linspace(-HL, HL, 41))
     grid = np.c_[gx.ravel(), gy.ravel()]
-    a = cv2.perspectiveTransform(grid[None], H_c2p)[0]
-    b, valid = cam.raw_ground(grid, return_valid=True)
+    a = cv2.perspectiveTransform(grid[None], fit.H_c2p)[0]
+    b, valid = fit.cam.raw_ground(grid, return_valid=True)
     vis = valid & (b[:, 0] >= 0) & (b[:, 0] < size[0]) & (b[:, 1] >= 0) & (b[:, 1] < size[1])
     dev = np.linalg.norm(a - b, axis=1)[vis]
-    dev_m = np.linalg.norm(cv2.perspectiveTransform(b[vis][None], H_p2c)[0] - grid[vis], axis=1)
-    H_vs_lens = {"max_px": round(float(dev.max()), 1), "median_px": round(float(np.median(dev)), 2),
-                 "max_m": round(float(dev_m.max()), 3), "median_m": round(float(np.median(dev_m)), 3),
-                 "where_max_court": r(grid[vis][int(np.argmax(dev))], 2)}
+    dev_m = np.linalg.norm(cv2.perspectiveTransform(b[vis][None], fit.H_p2c)[0] - grid[vis], axis=1)
+    return {"max_px": round(float(dev.max()), 1), "median_px": round(float(np.median(dev)), 2),
+            "max_m": round(float(dev_m.max()), 3), "median_m": round(float(np.median(dev_m)), 3),
+            "where_max_court": r(grid[vis][int(np.argmax(dev))], 2)}
 
-    # 6. masks
+
+def make_masks(cam: CameraModel, size, bg: np.ndarray, check_dir: str) -> tuple[dict, dict]:
+    """Step 6: court mask geometry and polygons (+ the masks.jpg check image)."""
     mgeo = mask_geometry(cam, size) if cam else {}
     masks = court_masks(cam, size, geo=mgeo) if cam else {}
-
     if masks:
         mv = bg.copy()
         for key, col in (("volume", (0, 140, 255)), ("floor", (0, 255, 0))):
             layer = mv.copy()
             cv2.fillPoly(layer, [np.round(np.array(masks[key])).astype(np.int32)], col)
             mv = cv2.addWeighted(layer, 0.35, mv, 0.65, 0)
-        cv2.imwrite(os.path.join(args.check_dir, "masks.jpg"), mv)
+        cv2.imwrite(os.path.join(check_dir, "masks.jpg"), mv)
+    return mgeo, masks
 
-    # 7. drift: refit on single frames (players occlude some samples; RANSAC copes)
+
+def measure_drift(video: str, guides: dict, dur: float, fit: SimpleNamespace, lm_court: dict, masks: dict,
+                  check_dir: str) -> list:
+    """Step 7: refit the lines on single frames at the guides' check_times (players occlude some
+    samples; RANSAC copes) and report how far the landmarks moved. Overlays at the first, middle and
+    last check time."""
     check_times = guides.get("check_times", [])
     drift = []
     mid = min(check_times, key=lambda t: abs(t - dur / 2)) if check_times else None
     overlay_times = {check_times[0], mid, check_times[-1]} if check_times else set()
+    lm = fit.lm
     for t in check_times:
         img = grab_frame(video, t)
         try:
@@ -646,20 +650,28 @@ def main(argv=None):
         drift.append({"t": t, "median_px": round(float(np.median(list(d.values()))), 2),
                       "max_px": round(max(d.values()), 2), "mean_shift_px": r(shift, 2)})
         if t in overlay_times:
-            ov = draw_overlay(img, H_c2p, cam, lm_t, lm_court, masks,
+            ov = draw_overlay(img, fit.H_c2p, fit.cam, lm_t, lm_court, masks,
                               f"t={t}s  red=H(raw px) green=lens+pose  cyan o=refit here")
-            cv2.imwrite(os.path.join(args.check_dir, f"overlay_t{int(t):05d}.jpg"), ov)
-    ov = draw_overlay(bg, H_c2p, cam, lm, lm_court, masks, "median background")
-    cv2.imwrite(os.path.join(args.check_dir, "overlay_background.jpg"), ov)
+            cv2.imwrite(os.path.join(check_dir, f"overlay_t{int(t):05d}.jpg"), ov)
+    return drift
 
-    # landmarks of the guides that the camera cannot see (projected outside the frame)
-    not_visible = []
+
+def not_visible_landmarks(cam: CameraModel, lm_court: dict, size) -> list:
+    """Landmarks of the guides (and the court corners) that project outside the frame."""
+    out = []
     if cam:
         for k, xy in {**COURT_LANDMARKS, **lm_court}.items():
             uv, ok = cam.raw_ground(np.array([xy], float), return_valid=True)
             if not _inside(uv, ok, size)[0]:
-                not_visible.append(k)
-    # outputs
+                out.append(k)
+    return out
+
+
+def calibration_doc(fit: SimpleNamespace, size, H_vs_lens: dict, mgeo: dict, masks: dict, drift: list,
+                    not_visible: list, gpath: str, n_background: int, video: str) -> dict:
+    """The calibration object (docs/SCHEMA.md §3.2) with the extras under `ext`."""
+    names, px, court, err, err_m, px_u, err_u = fit.names, fit.px, fit.court, fit.err, fit.err_m, fit.px_u, fit.err_u
+    cam, K, dist, pose, f, rms = fit.cam, fit.K, fit.dist, fit.pose, fit.f, fit.rms
     keypoints = [{"name": k, "px": r(px[i], 2), "court": r(court[i], 3),
                   "reproj_error_px": round(float(err[i]), 2),
                   "reproj_error_m": round(float(err_m[i]), 3),
@@ -671,8 +683,8 @@ def main(argv=None):
         "method": "semi-automatic: hand-placed line guides refined on a median background "
                   "(profile peaks + RANSAC), landmarks = line intersections, cv2.findHomography LSQ",
         "guides": os.path.relpath(gpath, ROOT),
-        "background_frames": len(times),
-        "lines": line_info,
+        "background_frames": n_background,
+        "lines": fit.line_info,
         "reprojection_error_px_rms": round(rms, 3),
         "reprojection_error_px_max": round(float(err.max()), 3),
         "court_mask_px": masks.get("floor"),
@@ -695,9 +707,9 @@ def main(argv=None):
             # DEPRECATED duplicates of calibration.distortion / calibration.camera, kept only until
             # pipeline/players.py reads the schema fields through pipeline/model.py. Do not use.
             "K": r(K, 3), "dist": r(dist, 6), "fold_radius_normalised": round(cam.r_fold, 3),
-            "H_undistorted_px_to_court": r(Hu_p2c, 10),
-            "H_court_to_undistorted_px": r(Hu_c2p, 8),
-            "line_straightness": lens_stats,
+            "H_undistorted_px_to_court": r(fit.Hu_p2c, 10),
+            "H_court_to_undistorted_px": r(fit.Hu_c2p, 8),
+            "line_straightness": fit.lens_stats,
             "H_raw_vs_lens_model": H_vs_lens,
             "usage": "the lens model is calibration.distortion (schema); use pipeline/model.py court_from_px / "
                      "px_from_court / px_from_court3d. The top-level H (raw px) is within H_raw_vs_lens_model of it "
@@ -707,7 +719,7 @@ def main(argv=None):
             "model": "pinhole on undistorted px, square pixels, zero skew. f, principal point and pose "
                      "fitted to the 10 ground landmarks plus the net tape top (0.88 m centre, 0.92 m posts), "
                      "alternating with the lens fit",
-            "fit": cam_fit,
+            "fit": fit.cam_fit,
             "K": r(K, 3), "rvec": r(pose["rvec"].ravel(), 6), "tvec": r(pose["tvec"].ravel(), 4),  # DEPRECATED dup
             "focal_px": round(f, 1),
             "hfov_deg_pinhole": round(float(np.degrees(2 * np.arctan(size[0] / 2 / f))), 1),
@@ -722,14 +734,14 @@ def main(argv=None):
         }
     cal = {
         "image_size": list(size),
-        "H_px_to_court": r(H_p2c, 10),
-        "H_court_to_px": r(H_c2p, 8),
+        "H_px_to_court": r(fit.H_p2c, 10),
+        "H_court_to_px": r(fit.H_c2p, 8),
         "keypoints": keypoints,
         "reprojection_error_px": round(rms, 2),
         "distortion": ({"model": "opencv5", "K": r(K, 3), "dist": r(dist, 6),
                         "fold_radius": round(cam.r_fold, 3),
-                        "H_undistorted_px_to_court": r(Hu_p2c, 10),
-                        "H_court_to_undistorted_px": r(Hu_c2p, 8)} if cam else None),
+                        "H_undistorted_px_to_court": r(fit.Hu_p2c, 10),
+                        "H_court_to_undistorted_px": r(fit.Hu_c2p, 8)} if cam else None),
         "camera": ({"rvec": r(pose["rvec"].ravel(), 6), "tvec": r(pose["tvec"].ravel(), 4)} if cam else None),
         "source": "cv",
         "confidence": conf,
@@ -738,26 +750,67 @@ def main(argv=None):
     ext["provenance"] = {"name": "calibrate", "version": VERSION,
                        "ran_at": dt.datetime.now().isoformat(timespec="seconds"),
                        "video": os.path.relpath(video, ROOT)}
-    for out in (os.path.join(ROOT, "data", args.match, "calibration.json"),
-                os.path.join(ROOT, "work", args.match, "calibration.json")):
+    return cal
+
+
+def write_outputs(match: str, cal: dict) -> None:
+    """data/<m>/calibration.json and its identical copy work/<m>/calibration.json."""
+    for out in (os.path.join(ROOT, "data", match, "calibration.json"),
+                os.path.join(ROOT, "work", match, "calibration.json")):
         os.makedirs(os.path.dirname(out), exist_ok=True)
         with open(out, "w") as fh:
             json.dump(cal, fh, indent=1)
         print("wrote", os.path.relpath(out, ROOT))
 
-    print(f"reprojection RMS {rms:.2f} px (max {err.max():.2f}); undistorted RMS "
+
+def print_report(cal: dict, fit: SimpleNamespace, H_vs_lens: dict, drift: list) -> None:
+    err, err_u, ext = fit.err, fit.err_u, cal["ext"]
+    print(f"reprojection RMS {fit.rms:.2f} px (max {err.max():.2f}); undistorted RMS "
           f"{np.sqrt(np.mean(err_u ** 2)):.2f}")
-    for k in keypoints:
+    for k in cal["keypoints"]:
         print(f"  {k['name']:22s} px={k['px']}  err={k['reproj_error_px']:.2f}px / {k['reproj_error_m']:.3f}m"
               f"  (undist {k['reproj_error_undistorted_px']:.2f})")
-    for k, v in line_info.items():
-        print(f"  line {k:15s} {v}  lens: {lens_stats.get(k)}")
-    if cam:
+    for k, v in fit.line_info.items():
+        print(f"  line {k:15s} {v}  lens: {fit.lens_stats.get(k)}")
+    if fit.cam:
         c = ext["camera"]
         print(f"lens dist={ext['lens']['dist']}  H vs lens model: {H_vs_lens}")
         print(f"camera f={c['focal_px']}px pos={c['position_m']} tilt={c['tilt_below_horizontal_deg']}deg "
               f"K={c['K']} fit={c['fit']}")
     print("drift:", json.dumps(drift))
+
+
+def main(argv=None):
+    ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
+    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    ap.add_argument("--guides", default=None, help="default data/<match>/calibration_guides.json")
+    ap.add_argument("--video", default=None, help="default: `video` in the guides file")
+    ap.add_argument("--frames", type=int, default=25, help="frames for the median background")
+    ap.add_argument("--check-dir", default=os.path.join(ROOT, "work", "calib_check"))
+    args = ap.parse_args(argv)
+    args.match = args.match or C.default_match()
+
+    gpath = args.guides or os.path.join(ROOT, "data", args.match, "calibration_guides.json")
+    with open(gpath) as fh:
+        guides = json.load(fh)
+    video = args.video or os.path.join(ROOT, guides["video"])
+    size = tuple(guides["image_size"])
+    dur = video_duration(video)
+    lm_court = {k: v["court"] for k, v in guides["landmarks"].items()}
+
+    bg, times = median_background(video, dur, args.frames, size)
+    os.makedirs(args.check_dir, exist_ok=True)
+    cv2.imwrite(os.path.join(args.check_dir, "background_median.jpg"), bg)
+    fit = fit_camera(bg, guides, size)
+    H_vs_lens = h_vs_lens(fit, size)
+    mgeo, masks = make_masks(fit.cam, size, bg, args.check_dir)
+    drift = measure_drift(video, guides, dur, fit, lm_court, masks, args.check_dir)
+    ov = draw_overlay(bg, fit.H_c2p, fit.cam, fit.lm, lm_court, masks, "median background")
+    cv2.imwrite(os.path.join(args.check_dir, "overlay_background.jpg"), ov)
+    not_visible = not_visible_landmarks(fit.cam, lm_court, size)
+    cal = calibration_doc(fit, size, H_vs_lens, mgeo, masks, drift, not_visible, gpath, len(times), video)
+    write_outputs(args.match, cal)
+    print_report(cal, fit, H_vs_lens, drift)
     return 0
 
 
