@@ -153,7 +153,26 @@ def test_layout_and_pack():
     assert K.pack(sizes, list("abcde")) == [["a", "b"], ["c", "d", "e"]]     # balanced: 101 + 112
 
 
+def test_end_types():
+    """HITTER_WINS is the one end_type list in code: it covers the schema's enum (minus let/unclear)."""
+    import json
+    schema = json.loads((ROOT / "pipeline/prompts/endings_schema_v2.json").read_text())
+    found = []
+
+    def walk(o):
+        if isinstance(o, dict):
+            found.extend(o["end_type"]["enum"] for k in o if k == "end_type")
+            for v in o.values():
+                walk(v)
+        elif isinstance(o, list):
+            for v in o:
+                walk(v)
+    walk(schema)
+    assert found and set(E.HITTER_WINS) == set(found[0]) - {"let", "unclear"}, found
+
+
 def main() -> int:
+    test_end_types()
     test_chunks()
     test_endings()
     test_adjudication()
