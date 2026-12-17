@@ -391,3 +391,18 @@ tr.pv-play { text-decoration: none; }
 .pv-inset-close { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; padding: 0; line-height: 20px;
   border: 0; border-radius: 99px; background: rgba(9, 18, 22, .7); color: var(--pv-text); cursor: pointer; font-size: 15px; }
 .pv-inset-close:hover, .pv-inset-close:focus-visible { background: rgba(9, 18, 22, .95); }
+
+/* ------------------------------------------------------------ serve gallery (serves.js) */
+.pv-thumbs { display: grid; grid-template-columns: repeat(auto-fill, minmax(150px, 1fr)); gap: 10px; }
+.pv-thumb { display: flex; flex-direction: column; gap: 4px; padding: 4px; text-align: left; cursor: pointer;
+  background: var(--pv-surface-2); border: 1px solid var(--pv-line); border-radius: var(--pv-r-sm); color: var(--pv-text); font: inherit; }
+.pv-thumb:hover, .pv-thumb:focus-visible { border-color: var(--pv-line-2); outline: none; box-shadow: 0 0 0 1px var(--pv-accent); }
+.pv-thumb.fault .pv-thumb-cap { color: var(--pv-o-out); }
+.pv-thumb-frame { aspect-ratio: 16 / 9; display: flex; align-items: center; justify-content: center; overflow: hidden;
+  background: #0a1216; border-radius: 3px; }
+.pv-thumb-frame:not(.loaded) { animation: pv-thumb-wait 1.4s ease-in-out infinite alternate; }
+.pv-thumb-frame.failed, .pv-thumb-frame.loaded { animation: none; }
+@keyframes pv-thumb-wait { from { opacity: .75; } to { opacity: 1; } }
+.pv-thumb-img { width: 100%; height: 100%; object-fit: cover; display: block; }
+.pv-thumb-court { height: 100%; width: auto; }
+.pv-thumb-cap { display: inline-flex; align-items: center; gap: 5px; font-size: 11.5px; color: var(--pv-muted); white-space: nowrap; overflow: hidden; }

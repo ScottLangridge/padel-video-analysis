@@ -5,16 +5,20 @@ import { run } from "../analyses/index.js";
 import { COURT } from "../config.js";
 import {
   h, s, clear, court, P, chips, section, empty, tip, play, playable, playerName, playerColour, playerTag, teamColour,
-  fmtStat, fmtNum, fracText, fmtTime, legend, markerSwatch, marker, heatOpacity, heatLegend,
+  fmtStat, fmtNum, fracText, fmtTime, legend, markerSwatch, marker, heatOpacity, heatLegend, listen,
 } from "./common.js";
 import { teamColumns } from "../analyses/lineups.js";
 import { sliceKey } from "../analyses/jobs.js";
+import { grabFrame, cropRect } from "./framegrab.js";
+
+const GALLERY_PAGE = 48;
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 export default function servesView() {
   let root = null;
-  const state = { servers: null, box: "both", faults: true, ellipses: true };
+  const state = { servers: null, box: "both", attempt: "all", faults: true, ellipses: true, gallery: GALLERY_PAGE };
+  let observer = null, offSource = null;
 
   function render(ctx) {
     const { match } = ctx;
@@ -29,12 +33,19 @@ export default function servesView() {
         (v) => { state.servers = v; render(ctx); }, { multi: true }),
       chips("Box", [{ id: "both", label: "Both" }, ...R.boxes.map((b) => ({ id: b.id, label: b.label }))], state.box,
         (v) => { state.box = v; render(ctx); }),
+      chips("Serve", [{ id: "all", label: "All" }, { id: "1", label: "1st serves" }, { id: "2", label: "2nd serves" }], state.attempt,
+        (v) => { state.attempt = v; state.gallery = GALLERY_PAGE; render(ctx); }),
       h("label.pv-check", h("input", { type: "checkbox", checked: state.faults || null, on: { change: (e) => { state.faults = e.target.checked; render(ctx); } } }), "Show faults"),
       h("label.pv-check", h("input", { type: "checkbox", checked: state.ellipses || null, on: { change: (e) => { state.ellipses = e.target.checked; render(ctx); } } }), "Spread ellipses"),
     ));
 
     const shown = R.serves.filter((v) => state.servers.has(v.server) && !v.let
-      && (state.box === "both" || v.box === state.box) && (state.faults || !v.fault));
+      && (state.box === "both" || v.box === state.box) && (state.attempt === "all" || String(v.attempt) === state.attempt)
+      && (state.faults || !v.fault));
+    const playAll = h("button.pv-btn", { type: "button", disabled: !shown.some((v) => v.clip) || null, dataset: { playAll: "" },
+      title: "Play these serves one after another in the Viewer (the filters above choose them)" }, `▶ Play all ${shown.length} serve${shown.length === 1 ? "" : "s"}`);
+    playAll.addEventListener("click", () => play(ctx, [...shown].sort((a, b) => a.t - b.t).map((v) => v.clip).filter(Boolean), serveLabel(match, state, shown)));
+    root.lastChild.append(playAll);
     const drawable = shown.filter((v) => v.norm.bounce);
 
     // --- main court
@@ -104,6 +115,8 @@ export default function servesView() {
     root.append(h("div.pv-split", section("All serves", mainCard), section("Bounce density per server",
       h("p.pv-note", "Relative density of bounce positions (kernel smoothed), target half only."), heatLegend("high", "density"), dens)));
 
+    root.append(gallery(ctx, shown));
+
     // --- consistency table
     const ct = h("table.pv-table");
     ct.append(h("thead", h("tr", ["Server", "Box", "Serves", "In", "T", "Body", "Wide", "Deep", "Spread"].map((c, i) => h(i > 1 ? "th.pv-num" : "th", { scope: "col" }, c)))));
@@ -144,14 +157,83 @@ export default function servesView() {
     root.append(section("Serve summary", h("div.pv-table-wrap", st)));
   }
 
+  /** One card per shown serve: a frame at the contact (lazy, cached), else a mini court; click plays it. */
+  function gallery(ctx, shown) {
+    const { match } = ctx;
+    observer?.disconnect();
+    const list = [...shown].sort((a, b) => a.t - b.t);
+    const vs = ctx.player?.videoSource?.();
+    const src = match.video?.source?.width && match.video?.source?.height ? [match.video.source.width, match.video.source.height] : [1920, 1080];
+    observer = typeof IntersectionObserver !== "undefined" && vs ? new IntersectionObserver((entries) => {
+      for (const e of entries) {
+        if (!e.isIntersecting) continue;
+        observer.unobserve(e.target);
+        const { t, px, alt } = e.target.dataset.grab ? JSON.parse(e.target.dataset.grab) : {};
+        grabFrame(vs.url, t - (vs.offset ?? 0), { crop: cropRect(px, src), src, w: 192 }).then((url) => {
+          if (!url || !e.target.isConnected) { e.target.classList.add("failed"); return; }
+          const img = h("img.pv-thumb-img", { src: url, alt, width: 192, height: 108 });
+          e.target.replaceChildren(img);
+          e.target.classList.add("loaded");
+        });
+      }
+    }, { rootMargin: "200px" }) : null;
+    const grid = h("div.pv-thumbs");
+    for (const v of list.slice(0, state.gallery)) {
+      const shot = match.index?.shots?.get?.(v.shot_id);
+      const alt = `${playerName(match, v.server)} serve ${v.attempt}, rally ${v.rally_index ?? "?"}`;
+      const frame = h("div.pv-thumb-frame", miniCourt(match, v));
+      if (observer && isNum(v.t)) {
+        frame.dataset.grab = JSON.stringify({ t: v.t, px: shot?.contact_px ?? null, alt });
+        observer.observe(frame);
+      }
+      const card = h(`button.pv-thumb${v.fault ? ".fault" : ""}`, { type: "button", title: `${alt}: click to play`, "aria-label": `Play ${alt}` },
+        frame,
+        h("span.pv-thumb-cap", h("i.pv-dot", { style: { background: playerColour(match, v.server) } }),
+          `R${v.rally_index ?? "?"} · ${v.attempt === 2 ? "2nd" : "1st"} · ${v.fault ? "fault" : v.direction ?? "in"}`));
+      card.addEventListener("click", () => play(ctx, [v.clip], alt));
+      grid.append(card);
+    }
+    const more = list.length > state.gallery ? h("button.pv-btn.pv-btn-sm", { type: "button" }, `Show ${Math.min(GALLERY_PAGE, list.length - state.gallery)} more (${list.length - state.gallery} not shown)`) : null;
+    more?.addEventListener("click", () => { state.gallery += GALLERY_PAGE; render(ctx); });
+    return section("Serve gallery",
+      h("p.pv-note", vs ? "A frame at each serve's contact, cropped around the server (grabbed from the video as the cards scroll into view, kept for this session). Click a card to play the serve."
+        : "No video loaded, so each card shows the serve on a mini court instead of a frame. Click a card to play the serve."),
+      list.length ? grid : empty("No serves match the filters."), more);
+  }
+
   return {
     id: "serves",
     // analyses/jobs.js keys (the match and each line-up slice); the shell waits for them
     needs: (match) => [...new Set(["serves", ...teamColumns(match).map((c) => sliceKey(match, "serves", c.slice))])],
     title: "Serves",
-    mount(el, ctx) { root = h("div.pv-view.pv-serves"); el.append(root); render(ctx); },
-    unmount() { root?.remove(); root = null; },
+    mount(el, ctx) {
+      root = h("div.pv-view.pv-serves"); el.append(root); render(ctx);
+      // The proxy loads after the views mount: once it does, draw the gallery again with frames.
+      let had = !!ctx.player?.videoSource?.();
+      offSource = listen(ctx, "source", () => { const has = !!ctx.player?.videoSource?.(); if (has !== had && root) { had = has; render(ctx); } });
+    },
+    unmount() { offSource?.(); offSource = null; observer?.disconnect(); observer = null; root?.remove(); root = null; },
   };
+}
+
+/** Banner label of "Play all": who, which serves, which box. */
+function serveLabel(match, state, shown) {
+  const who = [...new Set(shown.map((v) => v.server))].map((p) => playerName(match, p)).join(", ");
+  const which = state.attempt === "1" ? "1st serves" : state.attempt === "2" ? "2nd serves" : "serves";
+  return `${who}: ${which}${state.box !== "both" ? ` (${state.box} box)` : ""}`;
+}
+
+/** A small top-down court with the serve, rotated so the server is at the bottom. */
+function miniCourt(match, v) {
+  const { svg, layers } = court({ zones: false, labels: false, title: "Serve on a court", className: "pv-thumb-court" });
+  const col = playerColour(match, v.server);
+  if (v.norm?.contact && v.norm?.bounce) {
+    const [cx, cy] = P(...v.norm.contact), [bx, by] = P(...v.norm.bounce);
+    layers.data.append(s("line", { x1: cx, y1: cy, x2: bx, y2: by, stroke: col, class: "pv-traj" }));
+  }
+  if (v.norm?.bounce) { const [bx, by] = P(...v.norm.bounce); layers.data.append(marker(v.fault ? "cross" : "circle", bx, by, 0.35, { fill: col, stroke: col, class: "pv-mark" })); }
+  if (v.norm?.contact) { const [cx, cy] = P(...v.norm.contact); layers.data.append(s("circle", { cx, cy, r: 0.3, fill: col })); }
+  return svg;
 }
 
 /** Gaussian kernel density on a grid over the far half: {cells: [{x, y, v}], step, max}. */

@@ -2,6 +2,7 @@
 // against a drifting, stalling inset video. Plain node:
 //   node tests/views/videoinset.mjs
 import { syncStep, clampPos, SYNC } from "../../web/js/views/videoinset.js";
+import { cropRect } from "../../web/js/views/framegrab.js";
 
 let fails = 0, n = 0;
 const check = (c, msg) => { n++; if (!c) { fails++; console.error(`  FAIL ${msg}`); } };
@@ -50,6 +51,15 @@ check(clampPos({ x: 2, y: -1 }).x === 1 && clampPos({ x: 2, y: -1 }).y === 0 && 
   check(far / frames < 0.08, `simulation: beyond the hard limit ${(100 * far / frames).toFixed(1)}% of frames`);
   check(off / frames < 0.5, `simulation: beyond the soft limit ${(100 * off / frames).toFixed(1)}% of frames`);
   check(Math.abs(pip.t - mainT) < SYNC.soft * 2, `simulation: in sync at the end (${(pip.t - mainT).toFixed(3)} s)`);
+}
+
+// Serve thumbnails: the crop around the server stays inside the frame and keeps 16:9.
+{
+  const c = cropRect([1900, 20], [1920, 1080]);
+  check(c.x >= 0 && c.y >= 0 && c.x + c.w <= 1920 + 1e-9 && c.y + c.h <= 1080 + 1e-9, "crop inside the frame at a corner");
+  check(Math.abs(c.w / c.h - 16 / 9) < 1e-9 && Math.abs(c.w - 1920 / 2.5) < 1e-9, "crop 16:9, 2.5x zoom");
+  const d = cropRect(null, null);
+  check(Math.abs(d.x + d.w / 2 - 960) < 1e-9, "no contact point: centred");
 }
 
 console.log(`${n - fails} passed, ${fails} failed`);
