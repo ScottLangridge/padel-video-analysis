@@ -82,3 +82,8 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [x] Review queue (one-key verification → overrides)
 - [ ] First-tab-open 2–4 s: move analyses to a Web Worker (or precompute in fuse → analyses.json cache)
 - [~] Ball v3 verifier · [~] Shot-type classifier (local)
+- [x] Analyses in a Web Worker (no >200 ms main-thread tasks at normal load)
+- [x] Hit audit: ~10% phantom hits (mostly dead-ball); hit times from the ball track (median 0.07 s)
+- [x] Adjudication round 2 (8 calls, 516k): 7 of 19 flips accepted by the posterior
+- [~] Set-1 score investigation; robust score tests
+- [~] Ball v3 export + in-play phantom test + re-fuse
