@@ -462,6 +462,60 @@ disagreed. Fuse v2 without endings (after the review fixes):
   match constraint and the given result (A 2-0): **6-3, 7-5**, team A (P1+P2). Earlier runs that
   calibrated on the practice rallies too gave set 1 as 3-6 or 6-3 depending on the run.
 
+## Golden regression check
+
+Proves that a refactor changes no output. Deterministic, about 1 min, no Astra, no network, no
+detector:
+
+```sh
+scripts/golden.sh record      # at a known-good commit: snapshot inputs, write the baseline
+scripts/golden.sh check       # after a change: recompute and diff; exit 0 iff identical
+scripts/golden.sh check --only web -n 10   # sections pipeline,model,web; differences shown per file
+```
+
+`record` copies the inputs once into `work/golden/inputs/` (data/court7 and data/synthetic,
+overrides.json included; players.json, the cached Astra answers, ball rally records, verifier and
+proxy-sync caches, the pose cache, activity.csv). Large read-only media (source video, proxies,
+ball candidates) are symlinked file by file, and `check` warns if they changed. Each run builds
+shadow repo roots under `work/golden/run/` with the current `pipeline/` copied in and runs the
+stages there, so the real `data/` and `work/<m>/` are never written (a guard checks this):
+
+* **pipeline** court7: `astra_merge all`, `astra_endings merge`, `ball.py export`, `shots.py run`,
+  `rallies_local`, `fuse`; the no-Astra path (court7 without `data/<m>/astra/`, ball.json,
+  shots.json): `rallies_local`, `fuse`; `synth.py`. Every output is compared twice: sorted-key JSON
+  (`pipeline/`) and the bytes as written (`pipeline-raw/`, key order significant; fuse_report.md
+  byte for byte). Plus `scripts/ball-bench.mjs` on the recomputed match in every label mode and
+  on the fresh ball.json.
+* **model** `pipeline/model.py` on every match (committed and recomputed, with and without
+  overrides.json): validate issues, normalised load, Match round trip.
+* **web** the analysis worker path (`worker-core.js`): the prepared model, every `jobs.js` key
+  (Insights included) and the score.js tally, also after one flipped winner.
+
+Shadow roots get the code copied recursively (without `__pycache__`) from `CODE_DIRS` in
+scripts/golden.py: `pipeline/` (packages and new modules included) and `tools/` if it exists. Add a
+directory there if stages start importing from it. scripts/ and web/ run in place from the repo
+under test.
+
+**Worktrees.** `GOLDEN_REF` (inputs/ and baseline/, only read by `check`) and `GOLDEN_OUT` (run/
+and current/) both default to `<repo>/work/golden`. Record once in the main repo, then in a
+worktree:
+
+```sh
+GOLDEN_REF=/home/scott/personal/padel-video-coach/work/golden GOLDEN_OUT=$PWD/work/golden scripts/golden.sh check
+```
+
+A worktree needs no `work/`, `assets/` or `.venv` of its own: large inputs are symlinked by
+the absolute paths recorded in `inputs/links.json`, and the stage interpreter falls back to the
+main repo's `.venv` (`GOLDEN_PY` overrides it). `check` fails if it changes the reference
+inputs/baseline or the repo's own data/ and work/. `record` refuses a `GOLDEN_REF` outside its own
+repo unless `GOLDEN_FORCE_RECORD=1`.
+
+Not covered: `ball.py track`, `players`, `activity`, `shots.py pose`, `proxy`, `calibrate` (hours
+of detector work or video decoding; `track` is also not reproducible across worker layouts) and
+the Astra stages' paid calls. Stripped as volatile: `provenance.generated_at` and
+`stages[].ran_at` of match.json, `made` of endings.json. Outputs: `work/golden/baseline/` and
+`work/golden/current/` (canonical JSON; diff them directly for more detail).
+
 ## Known limits
 
 * Team totals in the analyses group by `players[].team`, so for set 3 "Team A" totals mix the
