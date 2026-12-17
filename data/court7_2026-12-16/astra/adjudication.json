@@ -1,0 +1,321 @@
+{
+ "match": "court7_2026-12-16",
+ "made": "2026-12-17T05:48:56",
+ "source": "pipeline/astra_adjudicate.py: Astra on labelled source clips (whole view + far-half zoom)",
+ "conventions": {
+  "rally ids": "fusion's (data/<m>/match.json R###)",
+  "winner_team / server_team": "from the answer's near/far end and the line-up at that time",
+  "t_start / t_end": "match seconds (clip times mapped back; +-1/fps)",
+  "q2": "missing_point_played = at least one point listed in the gap segment(s) before that rally",
+  "q3": "is_real_point yes/no/unclear",
+  "confidence": "Astra's own 0-1"
+ },
+ "calls": {
+  "j1": {
+   "key": "dcfa2ca04d9d22e9",
+   "usage": {
+    "input_tokens": 55451,
+    "cached_input_tokens": 12043,
+    "output_tokens": 873,
+    "reasoning_output_tokens": 47,
+    "tool_calls": 17
+   },
+   "notes": "All 16 pages reviewed. Contact and decision times are estimated from frames sampled at 3 fps.",
+   "fps": 3.0,
+   "frames_complete": true
+  },
+  "j2": {
+   "key": "5bfcf4853400df8b",
+   "usage": {
+    "input_tokens": 59412,
+    "cached_input_tokens": 12087,
+    "output_tokens": 795,
+    "reasoning_output_tokens": 88,
+    "tool_calls": 19
+   },
+   "notes": "All 18 pages received. Contact and decision times are approximate at 3 fps.",
+   "fps": 3.0,
+   "frames_complete": true
+  },
+  "j3": {
+   "key": "89fb39ebd7df5e5f",
+   "usage": {
+    "input_tokens": 62117,
+    "cached_input_tokens": 12123,
+    "output_tokens": 624,
+    "reasoning_output_tokens": 0,
+    "tool_calls": 19
+   },
+   "notes": "All 18 pages reviewed. No complete additional points identified. Serves beginning at segment boundaries were excluded.",
+   "fps": 1.25,
+   "frames_complete": true
+  }
+ },
+ "q1_set1_game2_winners": {
+  "R009": {
+   "segment": "R009",
+   "window_s": [
+    716.5,
+    722.5
+   ],
+   "batch": "j1",
+   "raw_ref": "dcfa2ca04d9d22e9",
+   "is_real_point": "yes",
+   "points": [
+    {
+     "t_start": 717.67,
+     "t_end": 721.17,
+     "server": "P3",
+     "server_team": "B",
+     "winner_team": "A",
+     "winner_end": "near",
+     "how": "Far P4 hits a high volley long into the near back glass.",
+     "confidence": 0.77
+    }
+   ],
+   "evidence": "P3 serves diagonally to P2. P4 intercepts the return high and both near players watch the ball sail behind them.",
+   "confidence": 0.77
+  },
+  "R010": {
+   "segment": "R010",
+   "window_s": [
+    727.5,
+    739.5
+   ],
+   "batch": "j1",
+   "raw_ref": "dcfa2ca04d9d22e9",
+   "is_real_point": "yes",
+   "points": [
+    {
+     "t_start": 729.0,
+     "t_end": 736.84,
+     "server": "P3",
+     "server_team": "B",
+     "winner_team": "A",
+     "winner_end": "near",
+     "how": "Far P3 hits his return into the net.",
+     "confidence": 0.97
+    }
+   ],
+   "evidence": "P3 chases P1's deep return and his reply drops against the net, where the ball remains.",
+   "confidence": 0.97
+  },
+  "R011": {
+   "segment": "R011",
+   "window_s": [
+    749.5,
+    760.5
+   ],
+   "batch": "j1",
+   "raw_ref": "dcfa2ca04d9d22e9",
+   "is_real_point": "yes",
+   "points": [
+    {
+     "t_start": 751.0,
+     "t_end": 758.16,
+     "server": "P3",
+     "server_team": "B",
+     "winner_team": "B",
+     "winner_end": "far",
+     "how": "Far P4's short crosscourt shot escapes near P1's reach by the left doorway.",
+     "confidence": 0.82
+    }
+   ],
+   "evidence": "P4 retreats to retrieve P2's lob and sends the ball short toward the left side. P1 sprints forward and through the doorway without returning it.",
+   "confidence": 0.82
+  },
+  "R012": {
+   "segment": "R012",
+   "window_s": [
+    765.5,
+    783.5
+   ],
+   "batch": "j1",
+   "raw_ref": "dcfa2ca04d9d22e9",
+   "is_real_point": "yes",
+   "points": [
+    {
+     "t_start": 766.67,
+     "t_end": 782.17,
+     "server": "P3",
+     "server_team": "B",
+     "winner_team": "A",
+     "winner_end": "near",
+     "how": "Far P3's reply to P2's overhead goes into the net.",
+     "confidence": 0.94
+    }
+   ],
+   "evidence": "After P2's overhead, P3 plays from deep on the far right. The ball drops at the net and rolls along its base as everyone relaxes.",
+   "confidence": 0.94
+  }
+ },
+ "q2_missing_points": {
+  "R126": {
+   "segments": [
+    {
+     "segment": "G126A",
+     "window_s": [
+      3836.0,
+      3872.8
+     ],
+     "batch": "j3",
+     "raw_ref": "89fb39ebd7df5e5f",
+     "is_real_point": "no",
+     "points": [],
+     "evidence": "Players congratulate each other, gather at the net and talk.",
+     "confidence": 0.99
+    },
+    {
+     "segment": "G126B",
+     "window_s": [
+      3916.0,
+      3952.8
+     ],
+     "batch": "j3",
+     "raw_ref": "89fb39ebd7df5e5f",
+     "is_real_point": "no",
+     "points": [],
+     "evidence": "New partners walk into position and converse before P2 begins serving at the cutoff.",
+     "confidence": 0.99
+    }
+   ],
+   "points": [],
+   "missing_point_played": false
+  },
+  "R132": {
+   "segments": [
+    {
+     "segment": "G132",
+     "window_s": [
+      4077.6,
+      4097.6
+     ],
+     "batch": "j3",
+     "raw_ref": "89fb39ebd7df5e5f",
+     "is_real_point": "no",
+     "points": [],
+     "evidence": "Players retrieve and pass balls, change positions and prepare for P4's serve at the cutoff.",
+     "confidence": 0.98
+    }
+   ],
+   "points": [],
+   "missing_point_played": false
+  },
+  "R140": {
+   "segments": [
+    {
+     "segment": "G140",
+     "window_s": [
+      4235.2,
+      4256.0
+     ],
+     "batch": "j3",
+     "raw_ref": "89fb39ebd7df5e5f",
+     "is_real_point": "no",
+     "points": [],
+     "evidence": "P1 and P4 collect loose balls and feed them across while the far pair wait.",
+     "confidence": 0.98
+    }
+   ],
+   "points": [],
+   "missing_point_played": false
+  },
+  "R178": {
+   "segments": [
+    {
+     "segment": "G178",
+     "window_s": [
+      4992.0,
+      5004.8
+     ],
+     "batch": "j3",
+     "raw_ref": "89fb39ebd7df5e5f",
+     "is_real_point": "no",
+     "points": [],
+     "evidence": "Players collect multiple loose balls and exchange casual feeds before P1's closing serve.",
+     "confidence": 0.98
+    }
+   ],
+   "points": [],
+   "missing_point_played": false
+  }
+ },
+ "q3_real_points": {
+  "R001": {
+   "segment": "R001",
+   "window_s": [
+    547.5,
+    564.167
+   ],
+   "batch": "j2",
+   "raw_ref": "5bfcf4853400df8b",
+   "is_real_point": "yes",
+   "points": [
+    {
+     "t_start": 554.6,
+     "t_end": 560.3,
+     "server": "P3",
+     "server_team": "B",
+     "winner_team": "B",
+     "winner_end": "far",
+     "how": "Near P2's forehand appears to hit the far back glass before bouncing.",
+     "confidence": 0.68
+    }
+   ],
+   "evidence": "P3 serves diagonally to P2 on the second attempt, followed by a competitive exchange and a stop after P2's deep forehand.",
+   "confidence": 0.85
+  },
+  "R121": {
+   "segment": "R121",
+   "window_s": [
+    3691.5,
+    3705.5
+   ],
+   "batch": "j2",
+   "raw_ref": "5bfcf4853400df8b",
+   "is_real_point": "no",
+   "points": [],
+   "evidence": "P2's apparent serve goes long, P3 collects the ball and feeds it back, and P2 resets on the same side.",
+   "confidence": 0.88
+  },
+  "R134": {
+   "segment": "R134",
+   "window_s": [
+    4117.5,
+    4126.833
+   ],
+   "batch": "j2",
+   "raw_ref": "5bfcf4853400df8b",
+   "is_real_point": "no",
+   "points": [],
+   "evidence": "P4 catches an incoming ball and feeds it back while the other players stand or collect loose balls.",
+   "confidence": 0.96
+  },
+  "R141": {
+   "segment": "R141",
+   "window_s": [
+    4269.5,
+    4276.5
+   ],
+   "batch": "j2",
+   "raw_ref": "5bfcf4853400df8b",
+   "is_real_point": "no",
+   "points": [],
+   "evidence": "P3's serve attempt stops at the net and P2 approaches to retrieve it. No completed point follows.",
+   "confidence": 0.9
+  },
+  "R153": {
+   "segment": "R153",
+   "window_s": [
+    4505.5,
+    4511.5
+   ],
+   "batch": "j2",
+   "raw_ref": "5bfcf4853400df8b",
+   "is_real_point": "no",
+   "points": [],
+   "evidence": "P1 casually feeds the ball straight toward the far side while P3 gestures and the others walk between positions.",
+   "confidence": 0.98
+  }
+ }
+}

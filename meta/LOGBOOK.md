@@ -63,3 +63,28 @@
   flips with each evidence change. Median winner confidence 0.96 (130/190 >= 0.9); games fully
   accounted for 23/30; suspected missing before R126, R132, R140, R178; non-points R001, R121,
   R134, R141, R153.
+
+## 2026-12-17 Rally Replay, Shot Explorer, honest ball trail (Claude subagent)
+
+- **Rally replay** tab (`views/replay.js`, `replayscene.js`, `camera3d.js`): hand-rolled canvas 3D
+  of the rally at the playhead: court, translucent glass and mesh, net, player capsules with
+  names, ball tube with a fading trail, shadow and drop line, bounce / glass / net markers.
+  Presets: the calibrated video camera's own view, broadcast (default), side, top-down; orbit,
+  pan, zoom. No clock of its own: it draws the Player's frame time, so play / pause / speed are
+  the video's and its scrubber seeks the video. Physics-filled samples (conf < 0.5) are dashed
+  and paler, the ball is ringed and a chip says "inferred"; on the real match 48 % of track
+  samples are seen, so this matters.
+- **Shot explorer** tab (`views/explorer.js`, `shotdata.js`, `ballpath.js`): filters (hitter,
+  phase, contact zone, type, outcome), every matching flight top-down (hitter or height colour)
+  with bounces, hover details, click to play hit − 1 s .. bounce + 1 s, play all. Real match:
+  1323 shots, all with a flight; 90 % in among known outcomes; mean crossing height 2.1 m
+  (+1.2 m over the tape, lobs included).
+- Viewer overlay: the real track's u, v agree with pxFromCourt3d(x, y, z) (median 0.5 px), so
+  the trail was already placed right; it now dashes physics fill, rings an inferred ball, stops
+  joining flights at hits, and no longer beads (butt caps).
+- Tests: `tests/views/camera.mjs` (25: orbit basis, clipping, a roll-free pinhole calibration
+  round trip equal to geometry.js to 1e-6 px), `tests/views/run.mjs` (every preset on synthetic,
+  degraded and real data into a recording 2D context; shot records). Playwright QA on real data:
+  scrub seeks, drag, N / P, Space, speed, rally picker, explorer row plays in the Viewer;
+  synthetic, no-tracks and empty matches mount without errors.
+- 05:49 Astra adjudication for fuse v2 (Claude subagent, 3 calls, 177k input): pipeline/astra_adjudicate.py -> data/court7_2026-12-16/astra/adjudication.json. Set 1, game 2: R009 A, R010 A, R011 B, R012 A. No missing points before R126/R132/R140/R178 (all gaps show ball collecting). R121, R134, R141, R153 are not points; R001 is a real point, but its winner conflicts with the endings pass (B 0.68 vs A 0.96).

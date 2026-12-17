@@ -284,3 +284,11 @@ Code: `pipeline/astra_endings.py` (plan, build, run, merge, stills; resumable). 
 - Result: 27/33 now have a winner (before: 12 with confidence ≤ 0.5). These agree with annotations.json on only 13/27, and with the first endings answer on 7/12. **5 still look already over** (r057, r137, r140, r157, r186). **3 are not finished at the window end** (r036, r043, r089): 0.5 s into a window the first answer called already over, so one of the two answers is wrong. Spot checks: r104 is plausible (near P3's overhead, ball at the net, he turns away). r038 is doubtful: the near pair still look in play after the claimed net ball.
 - Totals after the redo: winners agree with annotations.json on 144/188 (126/159 at confidence ≥ 0.7). Games fitting padel scoring: 10/29 (11/29 before the redo, 3/29 for annotations.json). end_type: net 71, double_bounce_missed 32, out_before_bounce_back 25, winner_bounce_in_then_unreturned 23, out_side_right 13, forced_error 11, out_side_left 10, unclear 9, unforced_error 1.
 - Whole endings pass: 25 calls, 1,511,444 input (347k cached) / 33,870 output.
+
+## Targeted adjudication (2026-12-17): questions from fuse v2
+
+Code: `pipeline/astra_adjudicate.py` (questions in `QUESTIONS`, fusion rally ids). It reuses the endings clip builder, which now takes a per-batch fps. Prompt/schema: `prompts/adjudication_{template,schema}_v1`. Output: `data/court7_2026-12-16/astra/adjudication.json`.
+- **3 calls, 177k input** (j1: 4 whole rallies at 3 fps, 144 frames, 55k; j2: 5 possible non-points at 3 fps, 163 frames, 59k; j3: 5 gap segments, 127 s at 1.25 fps, 163 frames, 62k).
+- Set 1, game 2: R009 A (0.77), R010 A (0.97), R011 B (0.82), R012 A (0.94). R009 agrees with the endings pass (far P4's ball lands behind the near pair).
+- Missing points: **none** in any gap (R126: both pieces around the set-2/3 changeover; R132, R140, R178; confidence 0.98–0.99). The gaps show ball collecting and feeding.
+- Non-points: R121, R134, R141 and R153 are **not points** (0.88–0.98): a lone fault or a feed. R001 **is** a real point (0.85), but its winner (B: P2's forehand hit the far glass, 0.68) contradicts the endings pass (A: P3 into the net, 0.96). That one is unsettled.

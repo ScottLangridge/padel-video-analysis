@@ -75,3 +75,7 @@ Credits refresh every 5h. Log every `codex exec` call here.
 | 2026-12-17 05:27 | endings e24 (v3, 7 rallies) | 36.5s @ 0s, view 0-36.5s, res 240, fps 4, frames | in 57,053 (cached 12,665) / out 1,183 (reasoning 79) | ok (verdict: see ASTRA.md) |
 | 2026-12-17 05:29 | endings e25 (v3, 5 rallies) | 26s @ 0s, view 0-26s, res 240, fps 4, frames | in 48,052 (cached 12,602) / out 1,022 (reasoning 91) | ok (verdict: see ASTRA.md) |
 | 2026-12-17 05:45 | SUMMARY of the endings redo (rows e21–e25 above) | 5 calls, 33 rallies whose first window began after the point, 5 s windows before it, prompt v3 | in 276,664 / out 5,790 | yes: 27/33 now have a winner, 5 still look already over; endings.json `superseded` keeps the first answers |
+| 2026-12-17 05:43 | adjudication j1 (winners, 4 segments) | 48s @ 0s, view 0-48s, res 240, fps 3, frames | in 55,451 (cached 12,043) / out 873 (reasoning 47) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 05:45 | adjudication j2 (real_point, 5 segments) | 54.333s @ 0s, view 0-54.333s, res 240, fps 3, frames | in 59,412 (cached 12,087) / out 795 (reasoning 88) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 05:46 | adjudication j3 (gap, 5 segments) | 130.4s @ 0s, view 0-130.4s, res 240, fps 1.25, frames | in 62,117 (cached 12,123) / out 624 (reasoning 0) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 05:49 | SUMMARY adjudication j1-j3 (fuse v2 questions) | 3 calls: 4 whole rallies 3 fps, 5 possible non-points 3 fps, 5 gaps 1.25 fps; 838x240 two-panel | in 176,980 | yes: data/court7_2026-12-16/astra/adjudication.json |

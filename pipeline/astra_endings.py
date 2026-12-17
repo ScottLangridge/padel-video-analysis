@@ -331,18 +331,22 @@ def _ff(*args):
     subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *map(str, args)], check=True)
 
 
-ENC = ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
-       "-threads", "1", "-r", f"{FPS:g}", "-an"]
+def enc(fps: float = FPS) -> list:
+    return ["-c:v", "libx264", "-preset", "medium", "-crf", "18", "-pix_fmt", "yuv420p",
+            "-threads", "1", "-r", f"{fps:g}", "-an"]
 
 
-def build_segment(m: Match, e: dict, matte: Path) -> Path:
-    out = m.work / "segments" / f"{e['rally']}_{e['t0']:.3f}_{e['frames']}.mp4"
+def build_segment(m: Match, e: dict, matte: Path, fps: float = FPS) -> Path:
+    """One labelled two-panel segment of e["frames"] frames at `fps` from e["t0"] (match s).
+    e["rally"] is only a file-name key (any segment id works); e["label"] is burned in."""
+    sfx = "" if fps == FPS else f"_f{fps:g}"
+    out = m.work / "segments" / f"{e['rally']}_{e['t0']:.3f}_{e['frames']}{sfx}.mp4"
     if out.exists():
         return out
     out.parent.mkdir(parents=True, exist_ok=True)
     zw, zh, zx, zy = zoom_rect(m)
     pad_y = (H - ZOOM_H) // 2
-    vf = (f"[0:v]fps={FPS:g}[v];[v][1:v]overlay,split[a][b];"
+    vf = (f"[0:v]fps={fps:g}[v];[v][1:v]overlay,split[a][b];"
           f"[a]scale={FULL_W}:{H}:flags=area,"
           f"drawtext=fontfile={FONT}:text={e['label']}:x=6:y=4:fontsize=30:fontcolor=white[l];"
           f"[b]crop={zw}:{zh}:{zx}:{zy},scale={ZOOM_W}:{ZOOM_H}:flags=area,"
@@ -350,19 +354,22 @@ def build_segment(m: Match, e: dict, matte: Path) -> Path:
           f"drawtext=fontfile={FONT}:text='FAR HALF ZOOM':x={SEP + 8}:y={pad_y - 28}:fontsize=18:fontcolor=white[r];"
           f"[l][r]hstack[o]")
     _ff("-ss", f"{e['t0']:.3f}", "-i", m.source, "-i", matte, "-filter_complex", vf, "-map", "[o]",
-        "-frames:v", e["frames"], *ENC, out)
+        "-frames:v", e["frames"], *enc(fps), out)
     return out
 
 
 def build_batch(m: Match, b: dict) -> Path:
+    """Concatenate a batch's segments (b["endings"]) with one black frame between them, at
+    b.get("fps", FPS). Kept on disk: the Astra cache key hashes the clip bytes."""
+    fps = b.get("fps", FPS)
     out = m.work / "clips" / f"{b['id']}.mp4"
     if out.exists():
         return out
     matte = court_matte(m)
-    segs = [build_segment(m, e, matte) for e in b["endings"]]
-    gap = m.work / "segments" / f"black_{GAP_FRAMES}.mp4"
+    segs = [build_segment(m, e, matte, fps) for e in b["endings"]]
+    gap = m.work / "segments" / (f"black_{GAP_FRAMES}.mp4" if fps == FPS else f"black_{GAP_FRAMES}_f{fps:g}.mp4")
     if not gap.exists():
-        _ff("-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={FPS:g}", "-frames:v", GAP_FRAMES, *ENC, gap)
+        _ff("-f", "lavfi", "-i", f"color=c=black:s={W}x{H}:r={fps:g}", "-frames:v", GAP_FRAMES, *enc(fps), gap)
     lst = m.work / "clips" / f"{b['id']}.txt"
     lst.parent.mkdir(parents=True, exist_ok=True)
     items = []
@@ -371,7 +378,7 @@ def build_batch(m: Match, b: dict) -> Path:
             items.append(gap)
         items.append(s)
     lst.write_text("".join(f"file '{p.resolve()}'\n" for p in items))
-    _ff("-f", "concat", "-safe", "0", "-i", lst, *ENC, out)
+    _ff("-f", "concat", "-safe", "0", "-i", lst, *enc(fps), out)
     n = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
                             "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(out)],
                            capture_output=True, text=True, check=True).stdout.strip())
