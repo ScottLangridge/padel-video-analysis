@@ -3,7 +3,8 @@
 
 Stdlib only, so it runs with any python3 (venv or system).
 
-The facade every stage imports: it re-exports the parts, so `model.<name>` keeps working.
+The facade stages import: it re-exports the parts' names other modules read as `model.<name>`
+(__all__); for anything else import the part directly.
   * schema.py      constants: format versions, COURT geometry, ZONES, enums
   * geometry.py    the canonical lens-aware projection (court_from_px, px_from_court,
                    px_from_court3d, court_from_px_at_height); web/js/geometry.js is its port
@@ -35,31 +36,22 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import jsonio  # noqa: E402  (atomic writes; standard library only)
 import score  # noqa: E402  (the score tally that follows corrected winners; standard library only)
-from geometry import (UNDISTORT_ITERS, mat3_inv, apply_h, homography_from_points, lens_fold_radius,
-                      distort_normalised, undistort_normalised, distort_px, undistort_px,
-                      rodrigues, court_from_px, px_from_court, px_from_court3d,
-                      court_from_px_at_height, depth_zone, court_half, hitter_left_right, out_side)  # noqa: E402
-from overrides import (REQUIRED_TO_CREATE, num_key, segment_key, apply_overrides, is_serve_fault,
-                       normalise, rally_team_of)  # noqa: E402
-from schema import (SCHEMA, OLD_SCHEMAS, TRACKS_SCHEMA, OVERRIDES_SCHEMA, COURT, ZONES, TEAMS,
-                    SOURCES, END_REASONS, SHOT_TYPES, SHOT_OUTCOMES, ERROR_OUTCOMES, FAULT_REASONS,
-                    SUMMARY_FIELDS, ERROR_TYPES, POINT_LABELS, EVENT_TYPES, WALLS, SEGMENT_KINDS,
-                    PHASE_KINDS)  # noqa: E402
+from geometry import (mat3_inv, apply_h, homography_from_points, lens_fold_radius, distort_normalised,
+                      undistort_normalised, distort_px, undistort_px, rodrigues, court_from_px,
+                      px_from_court, px_from_court3d, court_from_px_at_height, depth_zone)  # noqa: E402
+from overrides import apply_overrides, normalise  # noqa: E402
+from schema import SCHEMA, TRACKS_SCHEMA, END_REASONS, SHOT_TYPES, ERROR_OUTCOMES, WALLS  # noqa: E402
 from validation import validate  # noqa: E402
 
-# The public API: this module's own names and the re-exported parts (stages use model.<name>).
-__all__ = ["UNDISTORT_ITERS", "mat3_inv", "apply_h", "homography_from_points", "lens_fold_radius",
-           "distort_normalised", "undistort_normalised", "distort_px", "undistort_px", "rodrigues",
-           "court_from_px", "px_from_court", "px_from_court3d", "court_from_px_at_height",
-           "depth_zone", "court_half", "hitter_left_right", "out_side", "REQUIRED_TO_CREATE",
-           "num_key", "segment_key", "apply_overrides", "is_serve_fault", "normalise",
-           "rally_team_of", "SCHEMA", "OLD_SCHEMAS", "TRACKS_SCHEMA", "OVERRIDES_SCHEMA", "COURT",
-           "ZONES", "TEAMS", "SOURCES", "END_REASONS", "SHOT_TYPES", "SHOT_OUTCOMES",
-           "ERROR_OUTCOMES", "FAULT_REASONS", "SUMMARY_FIELDS", "ERROR_TYPES", "POINT_LABELS",
-           "EVENT_TYPES", "WALLS", "SEGMENT_KINDS", "PHASE_KINDS", "validate", "VideoFile",
-           "Video", "Calibration", "Player", "Rally", "Shot", "Event", "Segment", "Match",
-           "default_players", "make_track_group", "add_track_span", "track_sample", "is_scored",
-           "upgrade", "load_match_dict", "load_match", "save_match"]
+# The public API: this module's own names and the re-exported names other modules read as
+# `model.<name>` (anything else: import it from geometry / overrides / schema / validation).
+__all__ = ["mat3_inv", "apply_h", "homography_from_points", "lens_fold_radius", "distort_normalised",
+           "undistort_normalised", "distort_px", "undistort_px", "rodrigues", "court_from_px",
+           "px_from_court", "px_from_court3d", "court_from_px_at_height", "depth_zone",
+           "apply_overrides", "normalise", "SCHEMA", "END_REASONS", "SHOT_TYPES", "ERROR_OUTCOMES",
+           "WALLS", "validate", "VideoFile", "Video", "Calibration", "Player", "Rally", "Shot",
+           "Event", "Segment", "Match", "default_players", "make_track_group", "add_track_span",
+           "track_sample", "is_scored", "upgrade", "load_match_dict", "load_match", "save_match"]
 
 
 # ---------------------------------------------------------------------------
