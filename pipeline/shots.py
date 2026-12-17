@@ -25,7 +25,6 @@ from __future__ import annotations
 import argparse
 import json
 import math
-import subprocess
 import sys
 from collections import Counter, defaultdict
 from pathlib import Path
@@ -34,6 +33,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as C  # noqa: E402
+import media  # noqa: E402
 import model  # noqa: E402
 from ball_flight import Chain  # noqa: E402
 
@@ -579,8 +579,7 @@ def cmd_sheet(a):
         t = s["t"]
         t0 = t + offs[0] - 0.02
         dur = offs[-1] - offs[0] + 0.06
-        raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t0:.3f}", "-i", video, "-t", f"{dur:.3f}",
-                              "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True, check=True).stdout
+        raw = media.read_window_raw(video, t0, dur)
         frames = np.frombuffer(raw, np.uint8).reshape(-1, H, W, 3)
         team = team_of_hitter(lus, t, f.get("hitter"))
         rows = []
@@ -642,8 +641,7 @@ def _pose_rally(args):
     for fid, t, team in items:
         t0 = max(0.0, t + POSE_OFFS[0] - 0.03)
         dur = POSE_OFFS[-1] - POSE_OFFS[0] + 0.08
-        raw = subprocess.run(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t0:.3f}", "-i", video, "-t", f"{dur:.3f}",
-                              "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True).stdout
+        raw = media.read_window_raw(video, t0, dur, check=False)
         nfr = len(raw) // (W * H * 3)
         if nfr == 0:
             continue

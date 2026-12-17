@@ -33,7 +33,6 @@ import argparse
 import datetime as dt
 import json
 import os
-import subprocess
 import sys
 
 import cv2
@@ -42,6 +41,7 @@ import numpy as np
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import model as M  # noqa: E402  (the canonical projection code: lens, homography, 3D camera)
 import config as C  # noqa: E402  per-match config
+import media  # noqa: E402  ffmpeg / ffprobe
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION = "1.0"
@@ -60,20 +60,13 @@ COURT_LANDMARKS = {f"{end}_{side}_corner": (sx * HW, sy * HL) for end, sy in (("
 
 def grab_frame(video: str, t: float) -> np.ndarray:
     """One full-resolution BGR frame at time t (s), via ffmpeg (fast input seek)."""
-    cmd = ["ffmpeg", "-loglevel", "error", "-ss", f"{t:.3f}", "-i", video,
-           "-frames:v", "1", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-    raw = subprocess.run(cmd, check=True, capture_output=True).stdout
-    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                            "stream=width,height", "-of", "csv=p=0", video],
-                           check=True, capture_output=True, text=True).stdout.strip().split(",")
-    w, h = int(probe[0]), int(probe[1])
+    raw = media.grab_frame_raw(video, t, log_flag="-loglevel")
+    w, h = media.probe_size(video)
     return np.frombuffer(raw, np.uint8)[: w * h * 3].reshape(h, w, 3).copy()
 
 
 def video_duration(video: str) -> float:
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries", "format=duration",
-                          "-of", "csv=p=0", video], check=True, capture_output=True, text=True)
-    return float(out.stdout.strip())
+    return media.probe_duration(video, of="csv=p=0")
 
 
 # ---------------------------------------------------------------------------
