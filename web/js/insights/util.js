@@ -1,36 +1,17 @@
-// Helpers for insight rules: sample-size statistics (Wilson intervals), plain-English
-// number formatting, player / pair names and data confidence. Pure, no DOM.
+// Helpers for insight rules: each player against the others pooled, plain-English number
+// formatting, player / pair names and data confidence. Pure, no DOM. The statistics
+// (wilson, kn, pooled, rate, tests) are in analyses/common/stats.js.
 import { winnerConfidence, isManual } from "../confidence.js";
+import { isNum } from "../analyses/util.js";
+import { pooled, kn } from "../analyses/common/stats.js";
 
-export const isNum = (x) => typeof x === "number" && Number.isFinite(x);
-
-/** z of a 95% two-sided interval. */
-export const Z = 1.96;
-
-/** Wilson score interval of k successes in n: { p, lo, hi } (p null when n = 0). */
-export function wilson(k, n, z = Z) {
-  if (!(n > 0)) return { p: null, lo: 0, hi: 1 };
-  const p = k / n, z2 = z * z;
-  const den = 1 + z2 / n;
-  const centre = (p + z2 / (2 * n)) / den;
-  const half = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / den;
-  return { p, lo: Math.max(0, centre - half), hi: Math.min(1, centre + half) };
-}
-
-/** Sum of {k, n} counts. */
-export const pooled = (list) => list.reduce((acc, x) => ({ k: acc.k + (x?.k ?? 0), n: acc.n + (x?.n ?? 0) }), { k: 0, n: 0 });
+export { isNum };
 
 /** Each id's {k, n} (from pct stat cells) against the other ids' pooled {k, n}. */
 export function vsOthers(stats) {
   const ids = Object.keys(stats);
   return ids.map((id) => ({ id, pid: id, a: kn(stats[id]), b: pooled(ids.filter((q) => q !== id).map((q) => kn(stats[q]))), st: stats[id] }));
 }
-
-/** Rate of {k, n}, or 0 for n = 0. */
-export const rate = (x) => (x?.n > 0 ? x.k / x.n : 0);
-
-/** {k, n} from a pct stat cell. */
-export const kn = (st) => ({ k: st?.num ?? 0, n: st?.den ?? 0 });
 
 export const pct = (p) => (isNum(p) ? `${Math.round(p * 100)}%` : "n/a");
 /** "9/12 (75%)" */

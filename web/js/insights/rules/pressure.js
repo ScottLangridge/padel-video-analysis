@@ -1,6 +1,7 @@
 // Pressure points (game points, break points, deuce) against the other points. Only points
 // whose reconstructed score is confident enough count; the rest are skipped and reported.
-import { name, frac, pct, kn, rate, clipsConfidence } from "../util.js";
+import { name, frac, pct, clipsConfidence } from "../util.js";
+import { kn, rate } from "../../analyses/common/stats.js";
 
 const pressurePoints = {
   id: "pressure-points", category: "Pressure", needs: ["pressure"],

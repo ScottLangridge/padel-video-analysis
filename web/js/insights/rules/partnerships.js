@@ -3,7 +3,8 @@
 import { rallyLength } from "../../analyses/rallies.js";
 import { rallyLineup, pairId, setsLabel } from "../../analyses/lineups.js";
 import { rallyClip, rallies, decided } from "../../analyses/util.js";
-import { name, pairName, frac, kn, rate, clipsConfidence, WINNER_NOTE } from "../util.js";
+import { name, pairName, frac, clipsConfidence, WINNER_NOTE } from "../util.js";
+import { kn, rate } from "../../analyses/common/stats.js";
 
 const partnerCompare = {
   id: "partner-compare", category: "Partnership", needs: ["partnerships"],

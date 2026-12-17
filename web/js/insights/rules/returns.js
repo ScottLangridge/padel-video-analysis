@@ -1,6 +1,7 @@
 // Return-of-serve rules: return depth against the other returners, deuce against ad side,
 // and whether a deep return pays off.
-import { name, pct, frac, kn, vsOthers, clipsConfidence, WINNER_NOTE } from "../util.js";
+import { name, pct, frac, vsOthers, clipsConfidence, WINNER_NOTE } from "../util.js";
+import { kn } from "../../analyses/common/stats.js";
 
 const DEPTH_NOTE = "Return depth is mostly measured from where the serving pair hit the next shot (the ball tracker rarely has the bounce).";
 

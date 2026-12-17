@@ -286,7 +286,7 @@ Every comparative candidate is a **comparison with a test**, never a fixed thres
 `evidence: {a: {k, n}, b: {k, n}}` (two-sided Fisher exact test: the player against the other three
 pooled, a pair against the other pairs or the opponents), `{a, p0}` (exact binomial test, for a rate
 with a real reference such as "a third of the lanes"), or `{p, test}` (a p-value the rule computed:
-`insights/stats.js signFlipTest` for paired per-rally differences, `permutationTest` for per-rally
+`analyses/common/stats.js signFlipTest` for paired per-rally differences, `permutationTest` for per-rally
 values of two groups; rates over time are per second of play, not per point). `{descriptive: true}`
 marks a labelled observation that is not tested (shown under "Match observations" only).
 
@@ -322,7 +322,7 @@ export default [{ id: "smash-finish", category: "Shots", needs: ["chains"],
   } }];
 ```
 
-Tests: `node tests/analyses/insights.mjs` (the tests and BH in `stats.js`, the engine's counting and
+Tests: `node tests/analyses/insights.mjs` (the tests and BH in `analyses/common/stats.js`, the engine's counting and
 merging, synthetic, degraded and the real match: every finding respects its rule's minimum N and
 passed the false-discovery control; no rule states the same finding for every player).
 

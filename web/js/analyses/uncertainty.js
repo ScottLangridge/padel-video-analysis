@@ -12,7 +12,7 @@
 import { shots as pointShots, rallies, playerPlaySamples, isNum } from "./util.js";
 import { rallyLineup } from "./lineups.js";
 import { isTentative } from "../confidence.js";
-import { wilson } from "../insights/util.js";
+import { wilson } from "./common/stats.js";
 import { settings } from "./settings.js";
 
 /** z of a 90% two-sided interval. */

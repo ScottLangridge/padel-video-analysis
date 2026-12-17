@@ -1,7 +1,8 @@
 // Partner-coordination rules: moving up and back together, the middle gap, and points
 // lost with the gap open.
 import { pairName } from "../../analyses/lineups.js";
-import { pct, frac, kn, pooled, rate, clipsConfidence, WINNER_NOTE } from "../util.js";
+import { pct, frac, clipsConfidence, WINNER_NOTE } from "../util.js";
+import { kn, pooled, rate } from "../../analyses/common/stats.js";
 
 const pairSync = {
   id: "pair-sync", category: "Partnership", needs: ["coordination"],

@@ -1,6 +1,7 @@
 // Net play after lobs: does the lobber follow the lob in? Each player against the other
 // lobbers (Fisher), plus one descriptive match-level observation of how often anyone did.
-import { kn, frac, pct, name, pairName, vsOthers, rate, isNum, TYPE_NOTE } from "../util.js";
+import { frac, pct, name, pairName, vsOthers, isNum, TYPE_NOTE } from "../util.js";
+import { kn, rate } from "../../analyses/common/stats.js";
 
 const lobFollow = {
   id: "lob-follow", category: "Net play", needs: ["net-gaining"],

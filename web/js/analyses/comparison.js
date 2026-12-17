@@ -11,7 +11,7 @@ import contact from "./contact.js";
 import placement from "./placement.js";
 import reaction from "./reaction.js";
 import { playerIds, isNum } from "./util.js";
-import { fisher } from "../insights/stats.js";
+import { fisher, pooled } from "./common/stats.js";
 import { teamColumns } from "./lineups.js";
 import { lowShare, cellUncertainty } from "./uncertainty.js";
 
@@ -112,7 +112,7 @@ export function marked(values, better, which = "best") {
   vals.sort((a, b) => sign * (b[1].v - a[1].v));
   const [id, top] = vals[0];
   if (Math.abs(vals[1][1].v - top.v) < 1e-9) return [];
-  const rest = vals.slice(1).reduce((acc, [, st]) => ({ k: acc.k + st.num, n: acc.n + st.den }), { k: 0, n: 0 });
+  const rest = pooled(vals.slice(1).map(([, st]) => ({ k: st.num, n: st.den })));
   if (rest.n < MARK.minN) return [];
   return fisher({ k: Math.round(top.num), n: Math.round(top.den) }, { k: Math.round(rest.k), n: Math.round(rest.n) }) < MARK.alpha ? [id] : [];
 }

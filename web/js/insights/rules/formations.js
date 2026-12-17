@@ -4,8 +4,8 @@
 import { lineups, setsLabel } from "../../analyses/lineups.js";
 import { ZONES } from "../../config.js";
 import { FORMATION_IDS } from "../../analyses/common/formation.js";
-import { signFlipTest, seedOf } from "../stats.js";
-import { kn, frac, pct, pairName, rate, pooled, clipsConfidence, uniqClips, WINNER_NOTE } from "../util.js";
+import { frac, pct, pairName, clipsConfidence, uniqClips, WINNER_NOTE } from "../util.js";
+import { kn, rate, pooled, signFlipTest, seedOf } from "../../analyses/common/stats.js";
 
 const NET_MAX = ZONES.find((z) => z.id === "net")?.max ?? 4.5;
 const MID_MAX = ZONES.find((z) => z.id === "mid")?.max ?? 7;

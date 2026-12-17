@@ -1,6 +1,7 @@
 // Serve and return rules: points won on serve and on return, the first serve and returns in
 // play, each player against the other players pooled (Fisher exact test in the engine).
-import { name, pct, frac, vsOthers, rate, clipsConfidence, WINNER_NOTE } from "../util.js";
+import { name, pct, frac, vsOthers, clipsConfidence, WINNER_NOTE } from "../util.js";
+import { rate } from "../../analyses/common/stats.js";
 
 const big = (x, minN) => x.a.n >= minN && x.b.n >= minN;
 

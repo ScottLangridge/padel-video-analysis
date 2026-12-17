@@ -6,8 +6,8 @@
 //     worded descriptively and with the partner change when partners rotated.
 import { setOf, rotates, rallyLineup } from "../../analyses/lineups.js";
 import { rallies, shots } from "../../analyses/util.js";
-import { permutationTest, seedOf } from "../stats.js";
-import { name, pct, num1, frac, rate, clipsConfidence } from "../util.js";
+import { name, pct, num1, frac, clipsConfidence } from "../util.js";
+import { rate, permutationTest, seedOf } from "../../analyses/common/stats.js";
 
 /** First and last set numbers among the points, or null. */
 function firstLast(match) {

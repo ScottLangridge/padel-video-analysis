@@ -1,7 +1,8 @@
 // Error rules: where errors come from (court zone), what kind they are (net / long) and
 // the winners-to-errors balance against the other players.
 import { ZONES } from "../../config.js";
-import { name, pct, frac, rate, clipsConfidence } from "../util.js";
+import { name, pct, frac, clipsConfidence } from "../util.js";
+import { rate } from "../../analyses/common/stats.js";
 
 const ZONE_TEXT = (() => {
   const out = {};

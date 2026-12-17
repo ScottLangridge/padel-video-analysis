@@ -3,7 +3,7 @@
 //   first-step      first steps towards where the ball went (Fisher)
 //   recovery        in a good position when the opponents hit back after one's own shot (Fisher)
 import { name, pct, frac, vsOthers, uniqClips } from "../util.js";
-import { permutationTest, seedOf } from "../stats.js";
+import { permutationTest, seedOf } from "../../analyses/common/stats.js";
 
 const TRACK_NOTE = "From 5 Hz player tracks: movement onsets are interpolated to about ±0.1 s, and the delay includes the time to accelerate to 1.2 m/s.";
 const mean = (a) => a.reduce((x, y) => x + y, 0) / a.length;

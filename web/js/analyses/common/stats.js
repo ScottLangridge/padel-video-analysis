@@ -1,14 +1,38 @@
-// Significance tests for the insight rules, and the multiple-comparison control the engine
-// applies over every candidate finding. Pure, no DOM, deterministic (seeded permutations), so
-// the same match always gives the same report.
+// Statistics shared by the analyses and the insights (insights import this; never the other
+// way round). Pure, no DOM, deterministic (seeded permutations), so the same match always gives
+// the same numbers.
 //
-//   fisher(a, b)            two-sided Fisher exact test of k/n against k/n (counts)
-//   binomialTest(a, p0)     two-sided exact binomial test of k/n against a fixed rate p0
-//   signFlipTest(diffs)     paired differences (one per rally): is their mean 0? (permutation)
-//   permutationTest(x, y)   two groups of per-rally values: are their means equal? (permutation)
+//   wilson(k, n, z)          Wilson score interval {p, lo, hi} (n = 0: {p: null, lo: 0, hi: 1})
+//   pooled / kn / rate       {k, n} counts: sum, from a pct stat cell, rate (0 for n = 0)
+//   fisher(a, b)             two-sided Fisher exact test of k/n against k/n (counts)
+//   binomialTest(a, p0)      two-sided exact binomial test of k/n against a fixed rate p0
+//   signFlipTest(diffs)      paired differences (one per rally): is their mean 0? (permutation)
+//   permutationTest(x, y)    two groups of per-rally values: are their means equal? (permutation)
 //   benjaminiHochberg(ps, q) which p-values survive a false discovery rate of q
+//   rng(seed) / seedOf(str)  seeded PRNG and a stable seed from a string
+import { isNum } from "../util.js";
 
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+/** z of a 95% two-sided interval. */
+export const Z = 1.96;
+
+/** Wilson score interval of k successes in n: { p, lo, hi } (p null when n = 0). */
+export function wilson(k, n, z = Z) {
+  if (!(n > 0)) return { p: null, lo: 0, hi: 1 };
+  const p = k / n, z2 = z * z;
+  const den = 1 + z2 / n;
+  const centre = (p + z2 / (2 * n)) / den;
+  const half = (z * Math.sqrt((p * (1 - p)) / n + z2 / (4 * n * n))) / den;
+  return { p, lo: Math.max(0, centre - half), hi: Math.min(1, centre + half) };
+}
+
+/** Sum of {k, n} counts. */
+export const pooled = (list) => list.reduce((acc, x) => ({ k: acc.k + (x?.k ?? 0), n: acc.n + (x?.n ?? 0) }), { k: 0, n: 0 });
+
+/** Rate of {k, n}, or 0 for n = 0. */
+export const rate = (x) => (x?.n > 0 ? x.k / x.n : 0);
+
+/** {k, n} from a pct stat cell. */
+export const kn = (st) => ({ k: st?.num ?? 0, n: st?.den ?? 0 });
 
 const LOGF = [0];
 function logFact(n) {

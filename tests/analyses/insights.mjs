@@ -18,10 +18,9 @@ import { returnOf, returnDepth } from "../../web/js/analyses/returns.js";
 import { correlation } from "../../web/js/analyses/coordination.js";
 import { comebackIn, bestScore, gamesOf } from "../../web/js/analyses/highlights.js";
 import { generate, admissible, score, minNOf, pValue } from "../../web/js/insights/engine.js";
-import { fisher, binomialTest, benjaminiHochberg, signFlipTest, permutationTest } from "../../web/js/insights/stats.js";
+import { fisher, binomialTest, benjaminiHochberg, signFlipTest, permutationTest, wilson } from "../../web/js/analyses/common/stats.js";
 import { insightSettings } from "../../web/js/insights/settings.js";
 import { rules } from "../../web/js/insights/rules/index.js";
-import { wilson } from "../../web/js/insights/util.js";
 import { matchSummary, winsGame } from "../../web/js/insights/summary.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
