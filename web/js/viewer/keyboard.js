@@ -1,19 +1,20 @@
 // Global keyboard shortcuts (the list shown by "?" lives in ui/help.js).
-import { isTyping } from "../ui/dom.js";
+import { ignoreKey, keyName, runShortcut } from "../ui/keys.js";
 import { toggleHelp, helpOpen } from "../ui/help.js";
-import { stepSpeed, toggleSlowMo, toggleFullscreen } from "./controls.js";
+import { toggleFullscreen } from "./controls.js";
+import { stepSpeed, toggleSlowMo } from "./speed.js";
 import { LAYERS } from "./overlay.js";
 import { setResult } from "../ui/results.js";
 
 export function bindKeys({ player, state, viewer, isViewerActive }) {
   window.addEventListener("keydown", (e) => {
-    if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target)) return;
+    if (ignoreKey(e)) return;
     if (e.key === "?") { toggleHelp(); e.preventDefault(); return; }
     if (helpOpen()) return;
     if (e.key === "Escape" && player.custom) { player.clearPlaylist(); return; }
     if (!isViewerActive()) return;
 
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    const k = keyName(e);
     const actions = {
       " ": () => player.toggle(), k: () => player.toggle(),
       ArrowLeft: () => player.seek(player.t - 5), ArrowRight: () => player.seek(player.t + 5),
@@ -34,9 +35,6 @@ export function bindKeys({ player, state, viewer, isViewerActive }) {
     if (!fn) return;
     // A held A / B must not go on to correct the next rally of an "Unsure only" playlist.
     if (e.repeat && (k === "a" || k === "b")) { e.preventDefault(); return; }
-    e.preventDefault();
-    // A focused button would also "click" on space; blur it so space means play/pause.
-    if (document.activeElement?.tagName === "BUTTON") document.activeElement.blur();
-    fn();
+    runShortcut(e, fn);
   });
 }

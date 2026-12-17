@@ -18,9 +18,9 @@ import { makeCamera, viewFromCalibration, clampPitch } from "./camera3d.js";
 import { rallyScene, drawScene, sceneBall, shotAt, COLOURS } from "./replayscene.js";
 import { CONFIDENT, isConfident } from "../ballpath.js";
 import { rodrigues } from "../geometry.js";
-import { isTyping } from "../ui/dom.js";
+import { ignoreKey, keyName, runShortcut } from "../ui/keys.js";
 import { helpOpen } from "../ui/help.js";
-import { SPEEDS, stepSpeed, toggleSlowMo } from "../viewer/controls.js";
+import { SPEEDS, stepSpeed, toggleSlowMo } from "../viewer/speed.js";
 import { createVideoInset } from "./videoinset.js";
 
 const DEG = Math.PI / 180;
@@ -317,8 +317,8 @@ export default function replayView() {
     playBtn.addEventListener("click", () => ctx.player?.toggle?.());
 
     const onKey = (e) => {
-      if (e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || helpOpen()) return;
-      const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+      if (ignoreKey(e) || helpOpen()) return;
+      const k = keyName(e);
       const p = ctx.player;
       const t = p?.currentTime?.() ?? 0;
       const preset = PRESETS.find((x) => x.key === e.key && (x.id !== "camera" || camView));
@@ -332,9 +332,7 @@ export default function replayView() {
       };
       const fn = actions[k] ?? (preset ? () => { setPreset(preset.id); rebuildPresetChips(); } : null);
       if (!fn) return;
-      e.preventDefault();
-      if (document.activeElement?.tagName === "BUTTON") document.activeElement.blur();
-      fn();
+      runShortcut(e, fn);
     };
     window.addEventListener("keydown", onKey);
     function rebuildPresetChips() { const next = presetChips(); presetEl.replaceWith(next); presetEl = next; }

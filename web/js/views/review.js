@@ -18,7 +18,7 @@ import { writeRallyFields, undoRallyFields } from "../ui/results.js";
 import { winnerConfidence, winnerCandidates, confText, isVerified, endReasonLabel, scoreSure } from "../confidence.js";
 import { rallyTeamLabel } from "../analyses/lineups.js";
 import { scoreLine } from "../ui/scoreboard.js";
-import { isTyping } from "../ui/dom.js";
+import { ignoreKey, keyName, runShortcut } from "../ui/keys.js";
 import { helpOpen } from "../ui/help.js";
 import { isPoint } from "../model.js";
 import { ClipDeck } from "./review-deck.js";
@@ -165,8 +165,8 @@ export default function reviewView() {
   // ------------------------------------------------------------------ keys
 
   function onKey(e) {
-    if (!root || e.ctrlKey || e.metaKey || e.altKey || isTyping(e.target) || helpOpen()) return;
-    const k = e.key.length === 1 ? e.key.toLowerCase() : e.key;
+    if (!root || ignoreKey(e) || helpOpen()) return;
+    const k = keyName(e);
     const answerKey = ["1", "2", "3", "4", "e", "f", "w", "x", "u"].includes(k);
     if (e.repeat && answerKey) { e.preventDefault(); return; }   // a held key must not answer the next clip too
     let fn = null;
@@ -189,9 +189,7 @@ export default function reviewView() {
       }[k] ?? null;
     }
     if (!fn) return;
-    e.preventDefault();
-    if (document.activeElement?.tagName === "BUTTON") document.activeElement.blur();
-    fn();
+    runShortcut(e, fn);
   }
 
   function toggleWhole() {
