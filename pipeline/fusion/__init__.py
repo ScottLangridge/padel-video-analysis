@@ -15,7 +15,7 @@ modules, so pipeline/ must be on sys.path (fuse.py and the tests put it there).
   adjudication.py  5b: targeted Astra answers
   sets.py          phases and set windows
   score_fit.py     5c: the score model (EM calibration, formats, match outcome) and its results
-  output.py        1, 6, 7: players, ball events, segments, tracks, the proxy link
+  output.py        1, 6, 7: players, ball events, segments, tracks, the match document, the proxy link
   report.py        fuse_report.md
 """
 from .stage import FuseResult, fuse, write  # noqa: F401

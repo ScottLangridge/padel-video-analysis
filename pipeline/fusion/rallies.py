@@ -39,7 +39,6 @@ END_TRIM_CONF = 0.8        # a rally end moved earlier by trimming
 SIDES_TRACKS_CONF, SIDES_OVERVIEW_CONF = 0.9, 0.8
 SIDES_MIN_SAMPLES = 5      # player track samples needed for a median half
 SIDES_NET_ZONE_M = 1.0     # a median |y| below this is at the net: no half
-# Astra's "return" and "off_the_glass" describe the situation, not the stroke: type unknown, kept in ext.
 
 
 def sides_from_tracks(tr, lineup: dict, t0: float, t1: float):
@@ -217,6 +216,7 @@ def _shot_and_hit(inp, stats, ar, rid, k, h, last, er_astra):
                    else "unknown" if er in ERROR_REASONS or er == "unknown" else outcome)
         if is_serve and outcome in model.ERROR_OUTCOMES:
             outcome = "fault"
+    # Astra's "return" and "off_the_glass" describe the situation, not the stroke: type unknown, kept in ext.
     stype = h["shot_type"] if h["shot_type"] in model.SHOT_TYPES else "unknown"
     prov_type = {"source": "astra", "confidence": ASTRA_TYPE_CONF,
                  "note": "Astra shot types are weak (fps 1, res 240)"}

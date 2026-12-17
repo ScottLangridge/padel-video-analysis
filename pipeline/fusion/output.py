@@ -3,11 +3,17 @@ from __future__ import annotations
 
 import os
 from collections import Counter
+from pathlib import Path
 
 import config as C
 import model
+import score_model as SM
 
-from .common import BALL_MIN_CONF, FLIGHT_NEAR_TOL, r3
+from .common import BALL_MIN_CONF, FLIGHT_NEAR_TOL, HIT_TRACK_TOL, VERSION, mtime_iso, r3
+from .hitters import SIDE_MARGIN
+from .score_fit import EM_ITERS, P_FORMAT_SWITCH, phases_out
+
+CODE = Path(__file__).resolve().parent      # fuse's code: an input of generated_at
 
 PLAY_PAD = 0.4          # s added to each side of a rally window for its play segment (validate allows 0.5)
 RALLY_EVENT_PAD_S = 0.5     # a ball event this close to a rally window belongs to it (by time)
@@ -223,3 +229,59 @@ def ensure_proxy_link(inp, root):
     if link.is_symlink():
         link.unlink()
     link.symlink_to(os.path.relpath(target, link.parent))
+
+
+def match_document(inp, src, works, shots, events, segs, score_info, stats, ball_stats):
+    """The match.json document (padel-match/3) with its provenance and ext.fuse diagnostics."""
+    used = [p for k, p in inp.paths.items() if p.exists() and (k != "endings" or inp.endings)
+            and (k != "rallies_local" or src.uses_rallies_local)]
+    fmt = match_format(inp.phases)
+    tr = inp.tr
+    m = inp.match_id
+    return {
+        "schema": model.SCHEMA, "id": m, "title": inp.title,
+        "recorded_at": inp.recorded[0], "recorded_end": inp.recorded[1],
+        "format": {"golden_point": score_info["golden_point"], "sets": int(fmt.get("best_of") or 3),
+                   "final_set": fmt.get("final_set") or "set",
+                   "golden_point_by_set": score_info["golden_point_by_set"],
+                   "ext": {"note": "golden_point_by_set: the scoring format that fits each set (fuse score model)"}},
+        "video": {"source": dict(inp.source), "proxy": {"path": proxy_rel(inp), **inp.proxy},
+                  "warmup_end": segs[0]["t1"]},
+        **({"phases": phases_out(inp.phases, score_info)} if inp.phases else {}),
+        "calibration": dict(inp.cal) if inp.cal else None,
+        "teams": {"A": {"name": "Team A"}, "B": {"name": "Team B"}},
+        "players": players(inp, src.ov, src.lineups),
+        "rallies": [w.out for w in works], "shots": shots, "events": events, "segments": segs,
+        "tracks": tracks(inp) or None,
+        "sidecars": {"tracks": "tracks.json"},
+        "provenance": {
+            "pipeline_version": VERSION,
+            "generated_at": mtime_iso(used + sorted(CODE.glob("*.py")) + [CODE.parent / "fuse.py", Path(SM.__file__)]),
+            "stages": [
+                {"name": "calibrate", "outputs": [C.artefact_rel(m, "calibration")], "produced": ["calibration"]},
+                {"name": "players", "outputs": [C.artefact_rel(m, "players")],
+                 "produced": ["tracks.players", "events[hit].court", "rallies.sides"],
+                 "ran_at": ((tr.doc or {}).get("provenance") or {}).get("ran_at"),
+                 "notes": f"tracked to {tr.t_end:.0f} s" if tr.ok and tr.t_end else "missing"},
+                {"name": "ball", "outputs": [C.artefact_rel(m, "ball")],
+                 "produced": ["tracks.ball", "events[bounce|wall|net]"],
+                 "notes": f"{ball_stats.get('windows', 0)} windows, {ball_stats.get('seconds', 0)} s"},
+                src.provenance_stage(m),
+                {"name": "astra_endings", "outputs": [C.artefact_rel(m, "endings")],
+                 "produced": ["rallies.winner_team (evidence)"],
+                 "notes": f"{len(inp.endings)} rallies answered" if inp.endings else "not used"},
+                {"name": "fuse", "version": VERSION, "outputs": [C.artefact_rel(m, "match"), C.artefact_rel(m, "tracks")],
+                 "produced": ["rallies.winner_team", "rallies.score_before", "rallies.sides", "rallies.teams",
+                              "segments", "format.golden_point"],
+                 "params": {"play_pad_s": PLAY_PAD, "hit_track_tol_s": HIT_TRACK_TOL, "side_margin_m": SIDE_MARGIN,
+                            "score_model": {"max_missed": SM.MAX_MISSED, "p_missed": SM.P_MISSED,
+                                            "pause_s": SM.PAUSE_S, "game_break_s": SM.GAME_BREAK_S,
+                                            "point_s": SM.POINT_S, "em_iters": EM_ITERS,
+                                            "p_format_switch": P_FORMAT_SWITCH}}},
+            ],
+        },
+        "ext": {"fuse": {"score": {k: v for k, v in score_info.items()},
+                         "hitters": dict(stats.hitters),
+                         "checks": dict(stats.checks), "ball": dict(ball_stats),
+                         "lineups": src.lineups}},
+    }
