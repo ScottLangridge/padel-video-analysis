@@ -13,7 +13,7 @@
   .venv/bin/python pipeline/hits_audit.py collect answers.jsonl... [--match M] [--set-name S]
         merge labelling answers (JSON lines) into data/<m>/labels/hits_audit.json
   .venv/bin/python pipeline/hits_audit.py fit [--match M]
-        fit the phantom score on the labels; prints the model for fuse.PHANTOM_MODEL
+        fit the phantom score on the labels; prints the model for fusion/rallies.py PHANTOM_MODEL
   .venv/bin/python pipeline/hits_audit.py eval [--match M]
         phantom rate, timing errors (Astra / ball-refined vs truth), hitter accuracy, and the
         fuse phantom filter's precision / recall against data/<m>/labels/hits_audit.json.
@@ -295,7 +295,7 @@ def audit_rows(match):
 
 def cmd_fit(a):
     """Fit the phantom score (L2 logistic regression on standardised features; leave-one-out AUC)
-    on the audit labels and the terms fuse wrote; prints fuse.PHANTOM_MODEL. The audit mixes
+    on the audit labels and the terms fuse wrote; prints fusion/rallies.py PHANTOM_MODEL. The audit mixes
     targeted samples, so the intercept is moved to the random set's phantom rate."""
     import numpy as np
     rows = [(l, r) for l, r in audit_rows(a.match)

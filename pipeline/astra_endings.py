@@ -75,11 +75,8 @@ PROMPTS = {"v1": ("endings_template_v1.txt", "endings_schema_v1.json"),
 CURRENT = "v2"
 REDO_VERSION = "v3"    # redo windows: the timing sentence of v2 describes them wrongly
 
-# The end_type vocabulary (prompts/endings_schema_v2.json enum, minus "let" and "unclear") and what
-# each means for the point: does the last hitter's pair win it? The one list of end types in code.
-HITTER_WINS = {"winner_bounce_in_then_unreturned": True, "double_bounce_missed": True,
-               "out_before_bounce_back": False, "out_side_left": False, "out_side_right": False,
-               "net": False, "double_fault": False, "forced_error": False, "unforced_error": False}
+# The end_type vocabulary and, per type, whether the last hitter's pair wins the point: end_types.py
+from end_types import HITTER_WINS  # noqa: E402
 
 
 class Match(J.AstraMatch):

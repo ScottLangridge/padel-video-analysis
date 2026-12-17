@@ -9,6 +9,7 @@ from pathlib import Path
 
 import config as C
 import model
+from end_types import END_REASON
 from player_tracks import PlayerTracks
 
 from .common import BALL_MIN_CONF, FLIGHT_KEY_DIGITS, HIT_TRACK_TOL, read_json
@@ -86,11 +87,8 @@ class Ball:
         return {round(float(f["t_astra"]), FLIGHT_KEY_DIGITS): f for f in self.flights.get(aid, [])}
 
 
-# endings.json end types -> the annotation end reasons the winner rule understands
-ENDING_HOW = {"winner_bounce_in_then_unreturned": "winner", "double_bounce_missed": "winner",
-              "out_before_bounce_back": "out_back", "out_side_left": "out_left", "out_side_right": "out_right",
-              "net": "net", "double_fault": "double_fault", "forced_error": "forced_error",
-              "unforced_error": "unforced_error"}
+# endings.json end types -> the annotation end reasons the winner rule understands (end_types.py)
+ENDING_HOW = END_REASON
 
 
 def load_endings(doc):

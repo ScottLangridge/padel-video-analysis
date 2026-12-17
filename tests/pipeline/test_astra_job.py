@@ -169,6 +169,15 @@ def test_end_types():
                 walk(v)
     walk(schema)
     assert found and set(E.HITTER_WINS) == set(found[0]) - {"let", "unclear"}, found
+    # the two readings of each end type (pipeline/end_types.py), as they were before they were joined
+    assert E.HITTER_WINS == {"winner_bounce_in_then_unreturned": True, "double_bounce_missed": True,
+                             "out_before_bounce_back": False, "out_side_left": False, "out_side_right": False,
+                             "net": False, "double_fault": False, "forced_error": False, "unforced_error": False}
+    from fusion.inputs import ENDING_HOW
+    assert ENDING_HOW == {"winner_bounce_in_then_unreturned": "winner", "double_bounce_missed": "winner",
+                          "out_before_bounce_back": "out_back", "out_side_left": "out_left",
+                          "out_side_right": "out_right", "net": "net", "double_fault": "double_fault",
+                          "forced_error": "forced_error", "unforced_error": "unforced_error"}
 
 
 def main() -> int:
