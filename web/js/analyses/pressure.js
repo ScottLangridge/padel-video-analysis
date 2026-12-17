@@ -8,9 +8,8 @@ import { fieldConfidence } from "../confidence.js";
 import { rallies, rallyClip, pctStat, playerIds, TEAMS, decided } from "./util.js";
 import { rallyPair } from "./common/teams.js";
 import { pairId, setOf } from "./lineups.js";
-import { goldenForSet } from "../score.js";
+import { goldenForSet, winsGameOn, isPointLabel } from "../score.js";
 
-const PV = { 0: 0, 15: 1, 30: 2, 40: 3, AD: 4 };
 export const SITUATIONS = [
   { id: "breakPointFaced", label: "break points faced (on serve)" },
   { id: "breakPointChance", label: "break points on return" },
@@ -34,14 +33,9 @@ export function classifyScore(sb, servingTeam, format = {}) {
     const can = (t) => pts[idx[t]] >= 6 && pts[idx[t]] > pts[idx[t === "A" ? "B" : "A"]];
     return { gamePoint: can(srv) ? srv : null, breakPoint: can(rcv) ? rcv : null, deuce: pts[0] === pts[1] && pts[0] >= 6, tiebreak: true };
   }
-  const v = pts.map((p) => PV[String(p)]);
-  if (v.some((x) => x === undefined)) return null;
-  const golden = !!format?.golden_point;
-  const gp = (t) => {
-    const me = v[idx[t]], them = v[idx[t === "A" ? "B" : "A"]];
-    return me === 4 || (me === 3 && them < 3) || (golden && me === 3 && them === 3);
-  };
-  return { gamePoint: gp(srv) ? srv : null, breakPoint: gp(rcv) ? rcv : null, deuce: v[0] === 3 && v[1] === 3, tiebreak: false };
+  if (!pts.every(isPointLabel)) return null;
+  const gp = (t) => winsGameOn(pts, t, format?.golden_point);
+  return { gamePoint: gp(srv) ? srv : null, breakPoint: gp(rcv) ? rcv : null, deuce: pts.every((p) => String(p) === "40"), tiebreak: false };
 }
 
 export default {

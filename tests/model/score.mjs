@@ -280,5 +280,64 @@ console.log("parity: python vs js");
   }
 }
 
+// --- padel-rule predicates for the analyses (JS-only): the same answers as the copies they
+// replaced in insights/summary.js (winsGame, setDone, validSet), analyses/pressure.js (game point)
+// and analyses/highlights.js (game won), plus pressure's deuce test, over every label pair, tie-break score and game count.
+console.log("rule predicates");
+{
+  const PV = { 0: 0, 15: 1, 30: 2, 40: 3, AD: 4 };
+  const oldWins = (points, w, golden) => {
+    if (!Array.isArray(points) || points.length !== 2 || !["A", "B"].includes(w)) return false;
+    const i = w === "A" ? 0 : 1, me = points[i], them = points[1 - i];
+    if (typeof me === "number" && typeof them === "number") return me + 1 >= 7 && me + 1 - them >= 2;
+    const a = PV[String(me)], b = PV[String(them)];
+    if (a === undefined || b === undefined) return false;
+    return a === 4 || (a === 3 && b < 3) || (!!golden && a === 3 && b === 3);
+  };
+  const oldGp = (pts, t, format) => {   // pressure.js, non-tie-break branch (labels valid)
+    const golden = !!format?.golden_point;
+    const v = pts.map((p) => PV[String(p)]), idx = { A: 0, B: 1 };
+    const me = v[idx[t]], them = v[idx[t === "A" ? "B" : "A"]];
+    return me === 4 || (me === 3 && them < 3) || (golden && me === 3 && them === 3);
+  };
+  const oldDone = (w, l, tiebreak, golden) => (tiebreak ? w >= 7 && w - l >= 2 : (w >= 4 && w - l >= 2) || (golden && w === 4 && l === 3));
+  const oldSetDone = ([a, b]) => (a >= 6 || b >= 6) && (Math.abs(a - b) >= 2 || a === 7 || b === 7);
+  const oldValid = ([a, b]) => { const [hi, lo] = a >= b ? [a, b] : [b, a]; return (hi === 6 && lo <= 4) || (hi === 7 && (lo === 5 || lo === 6)); };
+  const labels = ["0", "15", "30", "40", "AD", 0, 15, 30, 40, "??", null, undefined, "constructor"];
+  const nums = [...Array(14).keys()];
+  let n = 0, bad = [];
+  for (const golden of [false, true, undefined]) for (const w of ["A", "B", null, "C"]) {
+    for (const a of labels) for (const b of labels) {
+      n++; if (S.winsGameOn([a, b], w, golden) !== oldWins([a, b], w, golden)) bad.push(["wins", a, b, w, golden]);
+      if (["A", "B"].includes(w) && S.isPointLabel(a) && S.isPointLabel(b) && !(typeof a === "number" && typeof b === "number")) {
+        n++; if (S.winsGameOn([a, b], w, golden) !== oldGp([a, b], w, { golden_point: golden })) bad.push(["gp", a, b, w, golden]);
+        const deuceOld = PV[String(a)] === 3 && PV[String(b)] === 3, deuceNew = [a, b].every((p) => String(p) === "40");
+        n++; if (deuceOld !== deuceNew) bad.push(["deuce", a, b]);
+      }
+    }
+    for (const a of nums) for (const b of nums) { n++; if (S.winsGameOn([a, b], w, golden) !== oldWins([a, b], w, golden)) bad.push(["wins-tb", a, b, w, golden]); }
+  }
+  for (const v of [[], ["40"], ["40", "40", "40"], "40-40", null]) { n++; if (S.winsGameOn(v, "A", true) !== oldWins(v, "A", true)) bad.push(["shape", v]); }
+  for (const tiebreak of [false, true]) for (const golden of [false, true]) for (const w of nums) for (const l of nums) {
+    n++; if (S.gameWonAt(w, l, { tiebreak, golden }) !== oldDone(w, l, tiebreak, golden)) bad.push(["game", w, l, tiebreak, golden]);
+  }
+  const odd = [null, undefined, "6", "7", -1, 6.5, NaN];
+  for (const a of [...nums, ...odd]) for (const b of [...nums, ...odd]) {
+    n += 2;
+    if (S.setFinished([a, b]) !== oldSetDone([a, b])) bad.push(["set", a, b]);
+    if (S.validSetScore([a, b]) !== oldValid([a, b])) bad.push(["valid", a, b]);
+  }
+  check(bad.length === 0, `predicates equal the replaced copies on ${n} cases${bad.length ? `: ${JSON.stringify(bad.slice(0, 5))}` : ""}`);
+  // On whole-number games the analyses' setFinished agrees with the tally's set end (point -> DONE).
+  let agree = true;
+  for (let a = 0; a <= 7; a++) for (let b = 0; b <= 7; b++) {
+    const s0 = [a, b, 3, 0];   // A at 40-0: the next point wins A the game (or the set)
+    if ((a === 6 && b === 6) || S.setFinished([a, b])) continue;   // a tie-break, or a set already over
+    const tallyOver = S.point(s0, "A", false) === S.DONE;
+    if (tallyOver !== S.setFinished([a + 1, b])) agree = false;
+  }
+  check(agree, "setFinished agrees with the tally's set end on whole-number games");
+}
+
 console.log(`\n${passes} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

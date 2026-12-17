@@ -14,7 +14,7 @@
 import { rallies, rallyClip, isNum, playerIds, decided } from "./util.js";
 import { winnerConfidence, isManual } from "../confidence.js";
 import { setOf } from "./lineups.js";
-import { goldenForSet } from "../score.js";
+import { goldenForSet, gameWonAt } from "../score.js";
 
 const TOP = 10;
 const NAMED_TYPES = ["forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob"];
@@ -71,7 +71,7 @@ export function comebackIn(game, minDeficit = 2, { golden = false } = {}) {
   // The rally winners must add up to a won game: ahead by 2 (or by 1 at 3-3 with golden point,
   // or by 2 at 7+ in a tie-break). Otherwise the rally winners and the grouping disagree.
   const [w, l] = winner === "A" ? [a, b] : [b, a];
-  const done = tiebreak ? w >= 7 && w - l >= 2 : (w >= 4 && w - l >= 2) || (golden && w === 4 && l === 3);
+  const done = gameWonAt(w, l, { tiebreak, golden });
   if (!done || worst < minDeficit || (!tiebreak && worst > 3)) return null;
   return { team: winner, deficit: worst, rallies: pts.slice(from) };
 }
