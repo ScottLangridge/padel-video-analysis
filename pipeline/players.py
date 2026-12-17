@@ -24,6 +24,7 @@ See docs/PLAYERS.md for the method, parameters and failure modes.
 from __future__ import annotations
 
 import argparse
+import hashlib
 import json
 import math
 import os
@@ -39,6 +40,7 @@ import numpy as np
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import model as M  # noqa: E402  canonical projection API
+import config as C  # noqa: E402  per-match config (data/<m>/match_config.json)
 
 RATE = 5.0                    # samples per second (schema: players at 5 Hz)
 DT = 1.0 / RATE
@@ -47,15 +49,14 @@ MODEL = ROOT / "work/models/yolo11n.pt"
 # OpenVINO export of MODEL: same weights and outputs, ~10x faster than torch on this CPU
 MODEL_OV = ROOT / "work/models/yolo11n_openvino_model"
 
-# Two tiles in source pixels: (name, x0, y0, x1, y1, scale, imgsz).
+# Two detection tiles in source pixels: (name, x0, y0, x1, y1, scale, imgsz), and the first decoded
+# row (crop_y0). Derived from the calibration (derive_tiles) unless match_config.json `detect` pins
+# them (it does when detections were cached with other values: a change needs a re-detection).
 #  far : the far half at native resolution (players there are 50-90 px tall)
-#  near: everything below the far baseline at 0.4x (players 100-500 px tall at 1x; 0.33x found the
-#        same near-half players on a 20 s test, 0.4x keeps a margin for players right at the net)
-TILES = [
-    ("far", 560, 100, 1360, 420, 1.0, 800),
-    ("near", 0, 250, 1920, 1080, 0.4, 768),
-]
-CROP_Y0 = 100                 # ffmpeg crops rows CROP_Y0..1080 (bounding box of the court volume)
+#  near: the near half at NEAR_SCALE (players 100-500 px tall at 1x; 0.33x found the same near-half
+#        players on a 20 s test, 0.4x keeps a margin for players right at the net)
+NEAR_SCALE = 0.4
+PLAYER_TOP = 2.3              # metres: head + raised racket, for the tile extents
 DET_CONF = 0.20               # YOLO confidence floor (low; the court mask removes most junk)
 COURT_MARGIN = 0.6            # metres outside the court lines still counted as "on court"
 PLAYER_HEIGHT = 1.75          # metres; used to place feet of boxes truncated by the frame bottom
@@ -75,12 +76,17 @@ class Ctx:
         self.check_dir = self.dir / "check"
         for d in (self.dir, self.det_dir, self.app_dir, self.check_dir):
             d.mkdir(parents=True, exist_ok=True)
-        cal_path = ROOT / "data" / match / "calibration.json"
-        self.cal = json.loads(cal_path.read_text())
-        self.video = ROOT / self.cal["ext"]["provenance"]["video"]
+        self.cal_path = ROOT / "data" / match / "calibration.json"
+        self.cal = json.loads(self.cal_path.read_text())
+        self.video = C.path(match, "video") or ROOT / self.cal["ext"]["provenance"]["video"]
         self.size = tuple(self.cal["image_size"])
         self.duration = video_duration(self.video)
         self.out = self.work / "players.json"
+        det_cfg = C.load(match).get("detect") or {}
+        derived = derive_tiles(self.cal)
+        self.tiles = [tuple(t) for t in det_cfg["tiles"]] if det_cfg.get("tiles") else derived["tiles"]
+        self.crop_y0 = int(det_cfg.get("crop_y0", derived["crop_y0"]))
+        self.tiles_derived = derived
 
 
 def video_duration(path: Path) -> float:
@@ -130,6 +136,32 @@ class Geometry:
         return xy, trunc
 
 
+def _round32(v: float) -> int:
+    return int(math.ceil(v / 32.0) * 32)
+
+
+def derive_tiles(cal: dict, pad: int = 16) -> dict:
+    """Detection tiles from the calibrated camera: the far tile is the image box of the far half
+    (court + COURT_MARGIN, ground to PLAYER_TOP) at full resolution; the near tile spans the frame
+    width from the top of a player standing at the net down to the frame bottom, at NEAR_SCALE.
+    crop_y0 is the first row either tile needs."""
+    W, H = cal["image_size"]
+    hw, hl = 5 + COURT_MARGIN, 10 + COURT_MARGIN
+
+    def box(ys):
+        pts = [(x, y, z) for x in (-hw, 0, hw) for y in ys for z in (0.0, PLAYER_TOP)]
+        uv = np.array([p for p in (M.px_from_court3d(cal, q) for q in pts) if p is not None], float)
+        return uv.min(0), uv.max(0)
+    (fu0, fv0), (fu1, fv1) = box(np.linspace(0, hl, 6))
+    fx0, fy0 = max(0, int(fu0) - pad), max(0, int(fv0) - pad)
+    fx1, fy1 = min(W, int(fu1) + pad), min(H, int(fv1) + pad)
+    (_, nv0), _ = box(np.linspace(-1.0, 0.5, 4))      # heads of players at the net
+    ny0 = max(0, min(int(nv0) - pad, fy1 - 2 * pad))   # overlaps the far tile (cut boxes are dropped)
+    tiles = [("far", fx0, fy0, fx1, fy1, 1.0, _round32(max(fx1 - fx0, fy1 - fy0))),
+             ("near", 0, ny0, W, H, NEAR_SCALE, _round32(max(W, H - ny0) * NEAR_SCALE))]
+    return {"tiles": tiles, "crop_y0": min(fy0, ny0)}
+
+
 def on_court(xy: np.ndarray, margin: float = COURT_MARGIN) -> np.ndarray:
     return (np.abs(xy[:, 0]) <= 5 + margin) & (np.abs(xy[:, 1]) <= 10 + margin)
 
@@ -153,13 +185,13 @@ def _load_model(threads: int):
     return YOLO(str(MODEL_OV), task="detect")
 
 
-def detect_frame(models, frame: np.ndarray):
-    """frame: rows CROP_Y0..H of the source frame (BGR). models: one YOLO per tile (an ultralytics
+def detect_frame(models, frame: np.ndarray, tile_spec: list, crop_y0: int):
+    """frame: rows crop_y0..H of the source frame (BGR). models: one YOLO per tile (an ultralytics
     predictor keeps the image size of its first call, so tiles of different sizes need their own).
     Returns boxes (N,4 raw px), conf (N,)."""
     boxes, confs, tiles = [], [], []
-    for ti, (name, x0, y0, x1, y1, scale, imgsz) in enumerate(TILES):
-        tile = frame[y0 - CROP_Y0:y1 - CROP_Y0, x0:x1]
+    for ti, (name, x0, y0, x1, y1, scale, imgsz) in enumerate(tile_spec):
+        tile = frame[y0 - crop_y0:y1 - crop_y0, x0:x1]
         if scale != 1.0:
             tile = cv2.resize(tile, None, fx=scale, fy=scale, interpolation=cv2.INTER_AREA)
         res = models[ti].predict(tile, imgsz=imgsz, conf=DET_CONF, classes=[0], verbose=False)[0]
@@ -200,12 +232,12 @@ def _contain(a, b):
     return ix * iy / (small + 1e-9)
 
 
-def frames(video: Path, start: float, dur: float, size):
-    """Yield (t, frame) at RATE Hz for [start, start+dur): rows CROP_Y0..H, BGR, source resolution."""
+def frames(video: Path, start: float, dur: float, size, crop_y0: int):
+    """Yield (t, frame) at RATE Hz for [start, start+dur): rows crop_y0..H, BGR, source resolution."""
     W, H = size
-    h = H - CROP_Y0
+    h = H - crop_y0
     cmd = ["ffmpeg", "-v", "error", "-threads", "2", "-ss", f"{start:.3f}", "-i", str(video),
-           "-t", f"{dur:.3f}", "-an", "-vf", f"fps={RATE:g},crop={W}:{h}:0:{CROP_Y0}",
+           "-t", f"{dur:.3f}", "-an", "-vf", f"fps={RATE:g},crop={W}:{h}:0:{crop_y0}",
            "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
     p = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=W * h * 3 * 2)
     n = W * h * 3
@@ -241,13 +273,13 @@ def detect_chunk(match: str, start: float, dur: float, threads: int, out: str) -
     """Worker: detect every frame of one chunk and write an .npz of boxes (DET_COLS)."""
     ctx = Ctx(match)
     geo = Geometry(ctx.cal)
-    models = [_load_model(threads) for _ in TILES]
+    models = [_load_model(threads) for _ in ctx.tiles]
     rows = []
     t0 = time.time()
     nf = 0
-    for t, fr in frames(ctx.video, start, dur, ctx.size):
+    for t, fr in frames(ctx.video, start, dur, ctx.size, ctx.crop_y0):
         nf += 1
-        b, c = detect_frame(models, fr)
+        b, c = detect_frame(models, fr, ctx.tiles, ctx.crop_y0)
         if len(b) == 0:
             continue
         xy, trunc = geo.feet(b)
@@ -255,7 +287,8 @@ def detect_chunk(match: str, start: float, dur: float, threads: int, out: str) -
         for i in np.where(keep)[0]:
             rows.append([t, *b[i], c[i], *xy[i], trunc[i]])
     arr = np.array(rows, np.float64).reshape(-1, 9)
-    np.savez_compressed(out + ".tmp.npz", det=arr, start=start, dur=dur, frames=nf)
+    np.savez_compressed(out + ".tmp.npz", det=arr, start=start, dur=dur, frames=nf,
+                        tiles=json.dumps(ctx.tiles), crop_y0=ctx.crop_y0)
     os.replace(out + ".tmp.npz", out)
     return {"start": start, "frames": nf, "dets": len(arr), "sec": time.time() - t0}
 
@@ -308,7 +341,11 @@ def load_detections(ctx: Ctx, partial: bool = False):
     partial: skip chunks without appearance (to try later stages while detection still runs)."""
     det, desc, lab = [], [], []
     for f in det_chunks(ctx):
-        d = np.load(f)["det"]
+        zd = np.load(f)
+        d = zd["det"]
+        if "tiles" in zd.files and json.loads(str(zd["tiles"])) != [list(t) for t in ctx.tiles]:
+            raise SystemExit(f"{f.name} was detected with other tiles: re-detect, or pin them in "
+                             f"match_config.json `detect`")
         a = ctx.app_dir / f.name
         if not a.exists():
             if partial:
@@ -346,17 +383,20 @@ BG_FRAMES = 31
 
 
 def background(ctx: Ctx) -> np.ndarray:
-    """Per-pixel median of BG_FRAMES frames spread over the match (cached), rows CROP_Y0..H."""
+    """Per-pixel median of BG_FRAMES frames spread over the match (cached), rows crop_y0..H."""
     path = ctx.dir / "background.png"
-    if path.exists():
-        return cv2.imread(str(path))
     W, H = ctx.size
+    y0 = ctx.crop_y0
+    if path.exists():
+        bg = cv2.imread(str(path))
+        if bg.shape[:2] == (H - y0, W):
+            return bg
     stack = []
     for t in np.linspace(30, ctx.duration - 30, BG_FRAMES):
         out = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.2f}", "-i", str(ctx.video), "-frames:v", "1",
-                              "-vf", f"crop={W}:{H - CROP_Y0}:0:{CROP_Y0}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
+                              "-vf", f"crop={W}:{H - y0}:0:{y0}", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"],
                              capture_output=True, check=True).stdout
-        stack.append(np.frombuffer(out, np.uint8).reshape(H - CROP_Y0, W, 3))
+        stack.append(np.frombuffer(out, np.uint8).reshape(H - y0, W, 3))
     bg = np.median(np.array(stack), axis=0).astype(np.uint8)
     cv2.imwrite(str(path), bg)
     return bg
@@ -405,9 +445,10 @@ def appearance_chunk(match: str, det_file: str, out: str) -> dict:
     fgf = np.zeros(len(det), np.float32)
     k_det = np.round(det[:, 0] * RATE).astype(int)
     t0 = time.time()
-    for t, fr in frames(ctx.video, start, dur, ctx.size):
+    y0 = ctx.crop_y0
+    for t, fr in frames(ctx.video, start, dur, ctx.size, y0):
         for i in np.flatnonzero(k_det == int(round(t * RATE))):
-            desc[i], lab[i], fgf[i] = colour_descriptor(fr, bg, det[i, 1:5] - [0, CROP_Y0, 0, CROP_Y0])
+            desc[i], lab[i], fgf[i] = colour_descriptor(fr, bg, det[i, 1:5] - [0, y0, 0, y0])
     np.savez_compressed(out + ".tmp.npz", desc=desc, lab=lab, fg=fgf)
     os.replace(out + ".tmp.npz", out)
     return {"start": start, "dets": len(det), "sec": time.time() - t0}
@@ -620,7 +661,7 @@ def split_on_appearance(tid: np.ndarray, clean: np.ndarray, desc: np.ndarray, de
 
 def stage_tracklets(ctx: Ctx, force=False, partial=False):
     out = ctx.dir / "tracklets.npz"
-    if not force and fresh(out, det_chunks(ctx) + list(ctx.app_dir.glob("c*.npz"))):
+    if not force and fresh(out, det_chunks(ctx) + list(ctx.app_dir.glob("c*.npz")) + [ctx.cal_path]):
         print("tracklets: cached")
         return
     det, desc, lab = load_detections(ctx, partial)
@@ -679,11 +720,16 @@ MOTION_SPEED = 4.0
 TRIM_MAX = int(3 * RATE)      # a tracklet may overlap a player's other tracklets this much at its ends
 RUN_SPEED = 7.0               # m/s; max plausible speed between tracklets of one player
 JUMP_M = 1.5                  # plus this slack (m) for foot-point noise
+# End periods. Nothing assumes how often ends change: the standard rule (after every odd game) gives
+# periods of 1-2 games (~2-8 min), this match changed only at set breaks (35 and 30 min).
 MIN_END_S = 90.0              # min length of an end period (period boundaries at least this far apart)
-LAYOUT_BIN_S = 30.0           # time bins for the end-period segmentation
-LAYOUT_MIN_W = 15.0           # min summed confidence per half for a bin to be classified
-PERIOD_WIN = 6                # bins compared on each side of a candidate period boundary
-PERIOD_SPLIT = 0.55           # min colour change on BOTH halves for a period boundary (changeovers
+LAYOUT_BIN_S = 10.0           # time bins for the end-period segmentation
+LAYOUT_MIN_W = 5.0            # min summed confidence per half for a bin to be used
+PERIOD_WIN_S = 90.0           # seconds compared on each side of a candidate boundary (clipped at the
+                              # boundaries already found, so short periods are not diluted)
+PERIOD_GUARD_S = 20.0         # seconds skipped on each side of it (the changeover walk itself)
+PERIOD_MIN_WIN_S = 30.0       # min usable seconds on each side
+PERIOD_SPLIT = 0.55           # min same-half colour change on BOTH halves for a period boundary (changeovers
                               # scored 0.78 and 0.69 here, a warm-up hoodie coming off 0.45)
 
 
@@ -882,13 +928,20 @@ def cluster_seeds(seeds: list) -> list:
 
 def segment_periods(det, desc, clean, tid, n: int):
     """Split the match into END PERIODS without identities: stretches in which every player stays on
-    one half (between changeovers). Each LAYOUT_BIN_S bin gets the mean descriptor of its near-half
-    and of its far-half detections. At a changeover the colours on BOTH halves change (all four
-    players move, or at least one per half when partners rotate between sets); a clothing change
-    (a hoodie coming off) changes one half. A boundary is a local maximum of
-    min(near change, far change) between the PERIOD_WIN bins before and after it, above PERIOD_SPLIT;
-    boundaries closer than MIN_END_S keep the stronger. Same-half comparisons only, so the lighting
-    difference between the ends does not matter. Returns [(k0, k1)] sample ranges and info."""
+    one half (between changeovers). Each LAYOUT_BIN_S bin gets the summed descriptor of its near-half
+    and of its far-half detections. For a candidate boundary c, the PERIOD_WIN_S before and after it
+    (minus a PERIOD_GUARD_S guard for the changeover walk) are compared:
+      same  = min over halves of the colour change on that half (all four players move, or at
+              least one per half when partners rotate). Same-half comparisons, so the lighting
+              difference between the ends does not matter.
+      swap  = mean over halves of (same-half change - change against the OTHER half after c). At a
+              changeover the players who left a half reappear on the other one, so it is positive;
+              a warm-up layer coming off, people leaving the court in a set break, or lighting drift
+              change one or both halves without a swap (negative here: -0.05 to -0.3).
+    Boundaries are taken greedily, strongest first, while same >= PERIOD_SPLIT and swap > 0; each
+    accepted boundary clips the windows of its neighbours (short periods are compared only with
+    themselves) and no two boundaries are closer than MIN_END_S. Returns [(k0, k1)] sample ranges
+    and info."""
     nb = int(math.ceil(n / RATE / LAYOUT_BIN_S))
     S = np.zeros((nb, 2, DESC_DIM))
     Wt = np.zeros((nb, 2))
@@ -898,30 +951,47 @@ def segment_periods(det, desc, clean, tid, n: int):
     np.add.at(S, (b, h), desc[m] * det[m, 5:6])
     np.add.at(Wt, (b, h), det[m, 5])
     valid = (Wt >= LAYOUT_MIN_W).all(1)
+    win, guard = int(round(PERIOD_WIN_S / LAYOUT_BIN_S)), int(round(PERIOD_GUARD_S / LAYOUT_BIN_S))
+    min_win = max(2, int(round(PERIOD_MIN_WIN_S / LAYOUT_BIN_S)))
+    sep = int(math.ceil(MIN_END_S / LAYOUT_BIN_S))
 
     def mean(bins, hh):
         return S[bins, hh].sum(0) / max(Wt[bins, hh].sum(), 1e-9)
 
-    score = np.zeros(nb)
-    for c in range(1, nb):
-        lo = [i for i in range(max(0, c - PERIOD_WIN), c) if valid[i]]
-        hi = [i for i in range(c, min(nb, c + PERIOD_WIN)) if valid[i]]
-        if len(lo) >= 2 and len(hi) >= 2:
-            score[c] = min(float(hellinger(mean(lo, hh), mean(hi, hh))) for hh in (0, 1))
-    sep = int(math.ceil(MIN_END_S / LAYOUT_BIN_S))
-    cuts = []
-    for c in np.argsort(-score):
-        if score[c] < PERIOD_SPLIT:
+    def score(c, cuts):
+        prev = max([x for x in cuts if x < c], default=0)
+        nxt = min([x for x in cuts if x > c], default=nb)
+        lo = [i for i in range(max(prev + (guard if prev else 0), c - guard - win), c - guard) if valid[i]]
+        hi = [i for i in range(c + guard, min(nxt - (guard if nxt < nb else 0), c + guard + win)) if valid[i]]
+        if len(lo) < min_win or len(hi) < min_win:
+            return 0.0, 0.0
+        same = [float(hellinger(mean(lo, hh), mean(hi, hh))) for hh in (0, 1)]
+        cross = [float(hellinger(mean(lo, hh), mean(hi, 1 - hh))) for hh in (0, 1)]
+        return min(same), float(np.mean(same) - np.mean(cross))
+
+    cuts, scores = [], []
+    while True:
+        best = (0.0, 0.0, None)
+        for c in range(1, nb):
+            if any(abs(c - x) < sep for x in cuts):
+                continue
+            same, swap = score(c, cuts)
+            if swap > 0 and same > best[0]:
+                best = (same, swap, c)
+        if best[2] is None or best[0] < PERIOD_SPLIT:
             break
-        if all(abs(c - x) > sep for x in cuts):
-            cuts.append(int(c))
-    cuts.sort()
+        cuts.append(best[2])
+        scores.append(best[:2])
+    order = np.argsort(cuts)
+    cuts = [cuts[i] for i in order]
+    scores = [scores[i] for i in order]
     edges = [0] + cuts + [nb]
     periods = [(int(a_ * LAYOUT_BIN_S * RATE), min(int(b_ * LAYOUT_BIN_S * RATE), n))
                for a_, b_ in zip(edges, edges[1:])]
-    info = {"valid_bins": int(valid.sum()),
+    info = {"valid_bins": int(valid.sum()), "bin_s": LAYOUT_BIN_S,
             "boundaries_s": [round(c * LAYOUT_BIN_S, 1) for c in cuts],
-            "boundary_scores": [round(float(score[c]), 3) for c in cuts]}
+            "boundary_scores": [round(sc[0], 3) for sc in scores],
+            "boundary_swap": [round(sc[1], 3) for sc in scores]}
     return periods, info
 
 
@@ -1158,8 +1228,10 @@ def lineups_and_changeovers(sides: np.ndarray, periods: list) -> tuple[list, lis
     """Per end period: which pair is on the near half and which on the far half (partners share a
     half), from the final identities. Consecutive periods with the same line-up are merged. A
     changeover is the switch between two line-ups; its interval runs from the last sample with the
-    old near pair both on the near half to the first sample with the new near pair both there
-    (searched within 3 min of the boundary)."""
+    old near pair both on the near half to the first sample with the new near pair both there,
+    searched between the midpoints to the neighbouring boundaries (periods can be short). Line-up
+    boundaries are then moved to the changeover END (t_to): the old line-up holds until the new
+    one is in place."""
     lineups = []
     for k0, k1 in periods:
         (p1, p2), sc = best_pairing(sides[:, k0:k1])
@@ -1173,10 +1245,9 @@ def lineups_and_changeovers(sides: np.ndarray, periods: list) -> tuple[list, lis
         else:
             lineups.append(lu)
     changes = []
-    w = int(180 * RATE)
     for a_, b_ in zip(lineups, lineups[1:]):
         bnd = b_["k0"]
-        lo, hi = max(bnd - w, a_["k0"]), min(bnd + w, b_["k1"])
+        lo, hi = (a_["k0"] + bnd) // 2, (bnd + b_["k1"]) // 2
         old_ok = np.flatnonzero((sides[a_["near"], lo:hi] < 0).all(0)) + lo
         old_ok = old_ok[old_ok <= bnd + int(30 * RATE)]
         t_from = int(old_ok.max()) if len(old_ok) else bnd
@@ -1185,9 +1256,8 @@ def lineups_and_changeovers(sides: np.ndarray, periods: list) -> tuple[list, lis
         t_to = int(new_ok.min()) if len(new_ok) else bnd
         changes.append({"t_from": round(t_from / RATE, 1), "t_to": round(t_to / RATE, 1),
                         "near_before": a_["near"], "near_after": b_["near"]})
+        a_["k1"] = b_["k0"] = t_to
     return lineups, changes
-
-
 
 
 def median_lab(lab, clean, det, mine) -> list:
@@ -1237,7 +1307,7 @@ def stage_identify(ctx: Ctx, force=False):
 # Stage 4: export (dense 5 Hz series per player)
 # ---------------------------------------------------------------------------
 
-WARMUP_S = 600.0              # naming: "start of play" is taken from here (warm-up ends ~540 s here)
+NAME_WIN_S = 120.0            # naming: median x over this long after the warm-up (Astra overview)
 INTERP_MAX = int(1.0 * RATE)  # interpolate gaps of at most this many samples
 SMOOTH = 3                    # centred moving-average window (samples) on court x, y; 1 = off
 
@@ -1310,20 +1380,7 @@ def stage_export(ctx: Ctx, force=False):
                         seg = v[a:b]
                         pad = np.pad(seg, SMOOTH // 2, mode="edge")
                         v[a:b] = np.convolve(pad, np.ones(SMOOTH) / SMOOTH, mode="valid")
-    # Naming (matches the Astra overview's P1..P4 for fusion): P1, P2 = the near pair of the first
-    # line-up, P3, P4 = its far pair; within each pair the player further left (camera view) at the
-    # start of play comes first. Play starts after the warm-up: the median x is taken over the
-    # first line-up from WARMUP_S on.
-    lus = idn["lineups"]
-    l0 = lus[0]
-    s0 = min(max(l0["k0"], int(WARMUP_S * RATE)), l0["k1"] - 1)
-    e0 = min(s0 + int(120 * RATE), l0["k1"])
-
-    def by_x(pair):
-        return sorted(pair, key=lambda i: np.nanmedian(cols["x"][i, s0:e0]) if observed[i, s0:e0].any() else 0)
-
-    order = by_x(l0["near"]) + by_x(l0["far"])
-    names = ["P1", "P2", "P3", "P4"]
+    names, order, naming = name_players(ctx, idn, cols, observed)
     pid_of = {i: pid for pid, i in zip(names, order)}
     players = {}
     for pid, i in zip(names, order):
@@ -1332,7 +1389,7 @@ def stage_export(ctx: Ctx, force=False):
         torso, legs = colour_name(near_proto[:REG_DIM]), colour_name(near_proto[REG_DIM:])
         torso_hex, legs_hex = lab_hex(lab[:3]), lab_hex(lab[3:])
         players[pid] = {
-            "team": "A" if pid in ("P1", "P2") else "B",       # at the start; see "lineups"
+            "team": "A" if pid in near_or_far(idn["lineups"][0], pid_of, "P1") else "B",  # at the start; see "lineups"
             "appearance": f"{torso} top, {legs} shorts",
             "colours": {"torso": torso_hex, "legs": legs_hex},
             "descriptor": [round(v, 4) for v in idn["prototypes"][i]],
@@ -1343,9 +1400,10 @@ def stage_export(ctx: Ctx, force=False):
             "conf": _q(cols["conf"][i], 2),
             "interpolated": interp[i].astype(int).tolist(),
         }
-    # Line-ups: team A is always the pair with P1 (partnerships can change between sets)
+    # Line-ups: team A is always the pair with P1 (partnerships can change between sets). Boundaries
+    # are the changeover ends (t_to), see lineups_and_changeovers.
     lineups = []
-    for lu in lus:
+    for lu in idn["lineups"]:
         near = sorted(pid_of[i] for i in lu["near"])
         far = sorted(pid_of[i] for i in lu["far"])
         a_pair, b_pair = (near, far) if "P1" in near else (far, near)
@@ -1371,15 +1429,103 @@ def stage_export(ctx: Ctx, force=False):
         "on_court_count": on_count.tolist(),
         "tracked_count": tracked.tolist(),
         "metrics": metrics,
-        "params": {"tiles": TILES, "det_conf": DET_CONF, "court_margin_m": COURT_MARGIN,
+        "naming": naming,
+        "params": {"tiles": ctx.tiles, "crop_y0": ctx.crop_y0, "det_conf": DET_CONF, "court_margin_m": COURT_MARGIN,
                    "gate_m": GATE_M, "close_m": CLOSE_M, "seed_s": SEED_S, "merge_max": MERGE_MAX,
                    "assign_max": ASSIGN_MAX, "interp_max_samples": INTERP_MAX, "smooth": SMOOTH},
         "provenance": {"stage": "players", "model": MODEL.name, "ran_at": time.strftime("%Y-%m-%dT%H:%M:%S"),
-                       "video": str(ctx.video.relative_to(ROOT))},
+                       "video": str(ctx.video.relative_to(ROOT)),
+                       "calibration_sha256": hashlib.sha256(ctx.cal_path.read_bytes()).hexdigest()[:16],
+                       "code": code_version()},
     }
     ctx.out.write_text(json.dumps(out, separators=(",", ":")))
     print(f"export: {ctx.out} ({ctx.out.stat().st_size / 1e6:.1f} MB)")
     print(json.dumps(metrics, indent=1))
+
+
+def code_version() -> str:
+    """git HEAD of the repo, with '+dirty' when pipeline/players.py has uncommitted changes."""
+    try:
+        head = subprocess.run(["git", "rev-parse", "--short", "HEAD"], cwd=ROOT, capture_output=True,
+                              text=True, check=True).stdout.strip()
+        dirty = subprocess.run(["git", "status", "--porcelain", "pipeline/players.py", "pipeline/model.py"],
+                               cwd=ROOT, capture_output=True, text=True).stdout.strip()
+        return head + ("+dirty" if dirty else "")
+    except (OSError, subprocess.CalledProcessError):
+        return "unknown"
+
+
+def near_or_far(lu: dict, pid_of: dict, anchor: str) -> list:
+    """Player ids of the pair (in line-up `lu`, identity indices) that contains `anchor`."""
+    for pair in (lu["near"], lu["far"]):
+        ids = [pid_of[j] for j in pair]
+        if anchor in ids:
+            return ids
+    return []
+
+
+# Lightness / hue words in free-text clothing descriptors (Astra overview), for the naming check.
+LIGHT_WORDS = {"white": 9, "off-white": 9, "pale": 8, "cream": 8, "light": 7, "yellow": 7, "orange": 6,
+               "red": 5, "grey": 5, "gray": 5, "blue": 4, "green": 4, "olive": 3, "charcoal": 3,
+               "navy": 2, "dark": 2, "black": 1}
+RED_WORDS = ("orange", "red", "pink", "coral")
+
+
+def _first_clause(desc: str) -> str:
+    return desc.lower().split(",")[0]
+
+
+def name_players(ctx: Ctx, idn: dict, cols: dict, observed: np.ndarray):
+    """P1..P4 for the 4 identities. With an Astra overview, its own facts decide: each overview
+    player has start_end (near/far) and start_position (left/right, camera view) at the start of
+    play; the identity in that place over NAME_WIN_S after the overview's warm-up end gets that id.
+    Without one: P1, P2 = near pair, P3, P4 = far pair, each left to right. Either way the names are
+    then checked against the overview's clothing words (lightest, darkest, reddest top) and the
+    result is reported, not silently trusted. Returns (names, identity order, naming info)."""
+    lus = idn["lineups"]
+    l0 = lus[0]
+    warm = C.warmup_end_s(ctx.match)
+    s0 = min(max(l0["k0"], int((warm or 0.0) * RATE)), l0["k1"] - 1)
+    e0 = min(s0 + int(NAME_WIN_S * RATE), l0["k1"])
+
+    def by_x(pair):
+        return sorted(pair, key=lambda i: np.nanmedian(cols["x"][i, s0:e0]) if observed[i, s0:e0].any() else 0)
+
+    slots = {("near", "left"): None, ("near", "right"): None, ("far", "left"): None, ("far", "right"): None}
+    (slots[("near", "left")], slots[("near", "right")]) = by_x(l0["near"])
+    (slots[("far", "left")], slots[("far", "right")]) = by_x(l0["far"])
+    ov = C.overview(ctx.match)
+    ov_players = (ov or {}).get("players") or []
+    keyed = {(p.get("start_end"), p.get("start_position")): p["id"] for p in ov_players}
+    if set(keyed) == set(slots) and len(set(keyed.values())) == 4:
+        method = "Astra overview start_end/start_position"
+        pairs = sorted((keyed[k], i) for k, i in slots.items())
+    else:
+        method = "convention (no usable overview): near pair left-right, then far pair"
+        pairs = list(zip(["P1", "P2", "P3", "P4"], slots.values()))
+    names, order = [p for p, _ in pairs], [i for _, i in pairs]
+    # appearance check against the overview descriptors
+    checks = {}
+    if ov_players:
+        L = {pid: idn["labs"][i][0] for pid, i in pairs}        # torso Lab L (0-255)
+        A = {pid: idn["labs"][i][1] for pid, i in pairs}        # torso Lab a (red-green)
+        light = {p["id"]: next((v for w, v in sorted(LIGHT_WORDS.items(), key=lambda x: -len(x[0]))
+                                if w in _first_clause(p["descriptor"])), None) for p in ov_players}
+        if all(v is not None for v in light.values()):
+            for kind, pick in (("lightest", max), ("darkest", min)):
+                best = pick(light.values())
+                said = [p for p, v in light.items() if v == best]
+                if len(said) == 1:
+                    checks[kind] = {"overview": said[0], "tracked": pick(L, key=L.get)}
+        red = [p["id"] for p in ov_players if any(w in _first_clause(p["descriptor"]) for w in RED_WORDS)]
+        if len(red) == 1:
+            checks["reddest"] = {"overview": red[0], "tracked": max(A, key=A.get)}
+    agrees = all(c["overview"] == c["tracked"] for c in checks.values()) if checks else None
+    if agrees is False:
+        print(f"  WARNING naming: tracked colours disagree with the overview descriptors: {checks}")
+    info = {"method": method, "window_s": [round(s0 / RATE, 1), round(e0 / RATE, 1)],
+            "warmup_end_s": warm, "appearance_checks": checks, "appearance_agrees": agrees}
+    return names, order, info
 
 
 def _q(v: np.ndarray, nd: int):
@@ -1469,10 +1615,10 @@ def identity_consistency(det, desc, clean, owner, protos: "LocalPrototypes", win
 PCOL = {"P1": (60, 80, 230), "P2": (40, 200, 250), "P3": (230, 120, 40), "P4": (200, 60, 200)}  # BGR
 
 
-def grab(video: Path, t: float) -> np.ndarray:
+def grab(video: Path, t: float, size) -> np.ndarray:
     out = subprocess.run(["ffmpeg", "-v", "error", "-ss", f"{t:.3f}", "-i", str(video), "-frames:v", "1",
                           "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], capture_output=True, check=True).stdout
-    return np.frombuffer(out, np.uint8).reshape(1080, 1920, 3).copy()
+    return np.frombuffer(out, np.uint8).reshape(size[1], size[0], 3).copy()
 
 
 def minimap(data: dict, k: int, scale=22, trail=25) -> np.ndarray:
@@ -1496,7 +1642,7 @@ def minimap(data: dict, k: int, scale=22, trail=25) -> np.ndarray:
 
 
 def render_check(ctx: Ctx, data: dict, t: float, label: str) -> Path:
-    img = grab(ctx.video, t)
+    img = grab(ctx.video, t, ctx.size)
     k = int(round(t * RATE))
     for pid, d in data["players"].items():
         if d["bx"][k] is None:
@@ -1508,7 +1654,8 @@ def render_check(ctx: Ctx, data: dict, t: float, label: str) -> Path:
         cv2.putText(img, txt, (x, max(12, y - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, (0, 0, 0), 3)
         cv2.putText(img, txt, (x, max(12, y - 6)), cv2.FONT_HERSHEY_SIMPLEX, 0.55, col, 1)
     mm = minimap(data, k)
-    img[10:10 + mm.shape[0], 1920 - mm.shape[1] - 10:1910] = mm
+    W = img.shape[1]
+    img[10:10 + mm.shape[0], W - mm.shape[1] - 10:W - 10] = mm
     lu = next((x for x in data["lineups"] if x["t0"] <= t < x["t1"]), None)
     lu_txt = f"A={'+'.join(lu['teams']['A'])} {'near' if lu['near'] == 'A' else 'far'}" if lu else "A=?"
     head = f"t={t:.1f}s {label} on_court={data['on_court_count'][k]} {lu_txt}"
@@ -1544,7 +1691,7 @@ def stage_check(ctx: Ctx, times=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("stage", choices=["detect", "appearance", "tracklets", "identify", "export", "check", "all"])
-    ap.add_argument("--match", default="court7_2026-12-16")
+    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--start", type=float, help="detect: first second (benchmark slices)")
@@ -1553,7 +1700,7 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true", help="recompute this stage even if cached")
     ap.add_argument("--partial", action="store_true", help="tracklets: use only chunks with appearance")
     a = ap.parse_args(argv)
-    ctx = Ctx(a.match)
+    ctx = Ctx(a.match or C.default_match())
     st = a.stage
     if st in ("detect", "all"):
         stage_detect(ctx, a.workers, a.threads, a.start, a.dur, a.force and st == "detect")

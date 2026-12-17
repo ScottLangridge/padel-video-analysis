@@ -10,7 +10,9 @@
 .venv/bin/python pipeline/players.py check --times 1500,3000        # check images at given seconds
 ```
 
-Naming a stage always reruns it. `all` reruns a stage only when its input is newer than its output.
+`--match` defaults to the only `data/<m>/match_config.json` (or `$PADEL_MATCH`); per-match paths
+and overrides are read through `pipeline/config.py`. Naming a stage always reruns it. `all` reruns a
+stage only when its input is newer than its output (`tracklets` also when `calibration.json` is).
 Detection and appearance write one file per 60 s chunk, so an interrupted run resumes where it
 stopped.
 
@@ -21,18 +23,23 @@ stopped.
 | `detect` | source video | `det/c<start>_<dur>.npz`: boxes, confidence, foot point in court metres | 97 min wall, 2 workers x 2 threads on a machine shared with other jobs (load 15 to 20), 4.6 frames/s |
 | `appearance` | source video + `det/` | `app/*.npz`: colour descriptor per box; `background.png` | ran alongside `detect`, finished 2 min after it |
 | `tracklets` | `det/`, `app/` | `tracklets.npz` | a few seconds |
-| `identify` | `tracklets.npz` | `identities.json`: owner per detection, line-ups, changeovers | ~15 s |
+| `identify` | `tracklets.npz` | `identities.json`: owner per detection, line-ups, changeovers | ~1 min |
 | `export` | all of the above | `../players.json` | seconds |
 | `check` | `players.json` | `check/check_*.jpg` | seconds |
 
 ### 1. Detection (5 Hz)
 
-* `ffmpeg -ss <chunk> -i <source> -vf fps=5,crop=1920:980:0:100` piped as raw BGR, so there is no
-  OpenCV seeking. The crop drops the rows above the court volume mask (`calibration.ext.court_volume_mask_px`
-  starts at y = 130).
-* **Two tiles**, because the far players are 50 to 90 px tall and the near ones are 100 to 500 px:
+* `ffmpeg -ss <chunk> -i <source> -vf fps=5,crop=W:H-crop_y0:0:crop_y0` piped as raw BGR, so there
+  is no OpenCV seeking. The crop drops the rows above both tiles.
+* **Two tiles**, because the far players are 50 to 90 px tall and the near ones are 100 to 500 px.
+  `derive_tiles` computes them from the calibrated camera: `far` = the image box of the far half
+  (court + 0.6 m, ground to 2.3 m) at native resolution; `near` = the full width from the head of a
+  player at the net down to the frame bottom, scaled by 0.4. `data/<match>/match_config.json`
+  `detect` can pin them; this match pins the values its cached detections were made with:
   * `far`: x 560..1360, y 100..420 at native resolution (imgsz 800);
-  * `near`: x 0..1920, y 250..1080 scaled by 0.4 (imgsz 768).
+  * `near`: x 0..1920, y 250..1080 scaled by 0.4 (imgsz 768); crop_y0 100.
+  (Derived for this camera: far 537..1363 x 145..421, near from y 208, crop_y0 145.) New detection
+  chunks record their tiles, and loading refuses chunks made with other tiles.
   A box touching an inner tile edge is dropped (the other tile sees the whole person). Duplicates
   across tiles are removed by NMS (IoU 0.5, or 80 % of the smaller box inside the other), and the
   far tile wins.
@@ -107,14 +114,24 @@ tracking, which this is not, and their pixel IoU gates do not fit the 6x scale c
 
 1. Each tracklet's colour descriptor is the weighted mean over its clean detections (weight =
    confidence x box-size factor).
-2. **End periods** (no identities needed). Between changeovers every player stays on one half. Each
-   30 s bin gets the mean descriptor of its near-half and of its far-half detections. A period
-   boundary is where the colours of **both** halves change: the score is min(near change, far
-   change) between the 6 bins before and the 6 after a candidate point. Boundaries are the local
-   maxima above 0.55, at least 90 s apart. Same-half comparisons only, so the lighting difference
-   between the ends does not matter. A clothing change (a hoodie coming off) changes one half and
-   scores lower (0.45 here); the two changeovers scored 0.78 and 0.69. A partner rotation at a
-   changeover also changes both halves, so it is caught as well.
+2. **End periods** (no identities needed). Between changeovers every player stays on one half.
+   Nothing assumes how often that happens: the standard rule changes ends after every odd game
+   (periods of 1-2 games, ~2-8 min); this group changed only at set breaks. Each 10 s bin gets the
+   summed descriptor of its near-half and of its far-half detections. A candidate boundary compares
+   the 90 s before it with the 90 s after it, skipping 20 s on each side (the changeover walk):
+   * `same` = min(near change, far change): the colours of **both** halves change (all four
+     players move, or one per half when partners rotate). Same-half comparisons only, so the
+     lighting difference between the ends does not matter.
+   * `swap` = mean over halves of (same-half change − change against the *other* half after the
+     boundary). At a changeover the players who left a half reappear on the other one, so `swap`
+     is positive (0.38 and 0.25 here). A warm-up layer coming off (`same` 0.49 at 550 s) or people
+     leaving the court in a set break (0.45 at 3830 s) changes the halves without a swap: `swap`
+     −0.27 and −0.05.
+   Boundaries are taken greedily, strongest first, while `same` ≥ 0.55 and `swap` > 0, at least
+   90 s apart; each accepted boundary clips the windows of its neighbours, so a short period is
+   compared only with itself. Here: 1840 s (0.76) and 3930 s (0.82). `tests/pipeline/test_periods.py`
+   interleaves set-1 and set-2 footage in ~2 and ~4.5 min blocks: all 9 joins are found within 20 s
+   and nothing else (the earlier fixed 3-min-window version found 2 of the 9).
 3. **Seeds**. Within a period each half holds exactly 2 players. The tracklets ≥ 3 s of that half are
    clustered agglomeratively (average linkage, sum of the Hellinger distances of the two regions).
    Hard constraints: tracklets that coexist cannot be the same person, and consecutive tracklets of a
@@ -148,11 +165,19 @@ tracking, which this is not, and their pixel IoU gates do not fit the 6x scale c
 5. **Line-ups and changeovers**: per end period, the pairing whose partners share a half (and whose
    opponents do not) and which pair is near. Consecutive periods with the same line-up merge. A
    changeover is the switch between two line-ups. Its interval runs from the last sample with the old
-   near pair both on the near half to the first sample with the new near pair both there.
-6. **Naming**, chosen to match the Astra overview (`data/<match>/astra/overview.json`) so fusion with
-   its hitter labels needs no mapping: P1 and P2 are the near pair of the first line-up, P3 and P4 its
-   far pair. In each pair the player further left (camera view) during the first 2 min of play (from
-   600 s, after the warm-up) comes first. Team membership is **per line-up**, never fixed per player:
+   near pair both on the near half to the first sample with the new near pair both there, searched
+   between the midpoints to the neighbouring boundaries. **Line-up boundaries are the changeover
+   ends** (`t_to`), not the 10 s bins: the old line-up holds until the new near pair is in place.
+   `pipeline/config.py sync-changeovers` records these changeovers in `match_config.json`; that
+   record is the one changeover time every stage uses (`config.changeovers`, `config.lineups`).
+6. **Naming** uses the Astra overview's own facts (`data/<match>/astra/overview.json`), so fusion
+   with its hitter labels needs no mapping: each overview player has `start_end` (near/far) and
+   `start_position` (left/right, camera view). The identity in that place during the 2 min after
+   the overview's warm-up end (`warmup_end_s`, 537.5 s here) gets that id. Without an overview: P1,
+   P2 = near pair, P3, P4 = far pair, each left to right. The names are then checked against the
+   overview's clothing words: the lightest, darkest and reddest tops by description vs by the tracked
+   torso Lab colour. The result is in `naming.appearance_checks` (all 3 agree here); a disagreement
+   prints a warning. Team membership is **per line-up**, never fixed per player:
    in each line-up, team A is the pair that contains P1. `appearance` names the dominant histogram bin
    of the player's near-half prototype ("red-orange top", "very dark top", ...). Under the blue cast
    dark clothes are named by brightness only. `colours` are hex values from the median Lab of clean
@@ -182,16 +207,18 @@ Over the global 5 Hz grid (`t = i / 5`, `i = 0..n-1`, matching the schema's `rat
             "conf": [..], "interpolated": [0, 1, ...] },
     "P2": {...}, "P3": {...}, "P4": {...}
   },
-  "lineups": [                               // team membership per end period (sets here)
-    {"t0": 0.0, "t1": 1830.0, "teams": {"A": ["P1", "P2"], "B": ["P3", "P4"]}, "near": "A",
+  "lineups": [                               // team membership per end period; boundaries = changeover t_to
+    {"t0": 0.0, "t1": 1857.4, "teams": {"A": ["P1", "P2"], "B": ["P3", "P4"]}, "near": "A",
      "pairing_score": 0.998},
-    {"t0": 1830.0, "t1": 3930.0, "teams": {...}, "near": "B", ...},
-    {"t0": 3930.0, "t1": 5354.2, "teams": {"A": ["P1", "P4"], "B": ["P2", "P3"]}, "near": "A", ...}
+    {"t0": 1857.4, "t1": 3917.2, "teams": {...}, "near": "B", ...},
+    {"t0": 3917.2, "t1": 5354.2, "teams": {"A": ["P1", "P4"], "B": ["P2", "P3"]}, "near": "A", ...}
   ],
   "changeovers": [ {"t_from": 1822.4, "t_to": 1857.4, "near_before": ["P1", "P2"], "near_after": ["P3", "P4"]}, ... ],
   "on_court_count": [4, 4, 3, ...],          // plausible people on court per sample (after filters)
   "tracked_count":  [4, 4, 4, ...],          // players with a value per sample (incl. interpolated)
-  "metrics": {...}, "params": {...}, "provenance": {...}
+  "naming": {"method": ..., "window_s": [537.4, 657.4], "appearance_checks": {...}, "appearance_agrees": true},
+  "metrics": {...}, "params": {..., "tiles", "crop_y0"},
+  "provenance": {..., "calibration_sha256": "...", "code": "<git short hash>[+dirty]"}
 }
 ```
 
@@ -249,5 +276,6 @@ crops were players hidden or not detected (2 of 96).
   `on_court_count` drops and the series have gaps; that is correct, not a tracking failure.
 * **Period segmentation needs colour changes on both halves.** A changeover in which only one player
   per half changes (a rotation without an end change) is caught only if both halves change by ≥ 0.55.
-  A real end change always moves all four players.
+  A real end change always moves all four players. Periods shorter than ~70 s (window minimum 30 s
+  per side plus the guard) cannot be found; a padel game is longer.
 * **Refinement can oscillate.** Rounds 3 and 4 still move ~60 tracklets; the final round is used as is.

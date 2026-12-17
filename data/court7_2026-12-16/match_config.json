@@ -1,0 +1,86 @@
+{
+ "match_id": "court7_2026-12-16",
+ "video": "assets/Court7___16-12-2026___20-00-46___21-30-17__000__2L_1L_192.168.194.7__04a0b816.mp4",
+ "activity_csv": "work/activity.csv",
+ "astra": {
+  "source": "work/proxy/match_360p10.mp4",
+  "overview_parts": [
+   "overview_1",
+   "overview_2"
+  ]
+ },
+ "players": {
+  "P1": {
+   "short": "orange",
+   "prompt": "P1 = bright orange-red shirt, dark navy shorts, dark hair"
+  },
+  "P2": {
+   "short": "charcoal",
+   "prompt": "P2 = charcoal / dark olive-grey shirt, black shorts, brown hair, dark headband"
+  },
+  "P3": {
+   "short": "pale/cap",
+   "prompt": "P3 = very pale grey / off-white shirt and light shorts, cream cap"
+  },
+  "P4": {
+   "short": "black",
+   "prompt": "P4 = black / very dark long-sleeved top, dark shorts, short brown hair"
+  }
+ },
+ "detect": {
+  "tiles": [
+   [
+    "far",
+    560,
+    100,
+    1360,
+    420,
+    1.0,
+    800
+   ],
+   [
+    "near",
+    0,
+    250,
+    1920,
+    1080,
+    0.4,
+    768
+   ]
+  ],
+  "crop_y0": 100,
+  "note": "the values the cached detections were made with (players.py derives [537,145,1363,421] / [0,208,...] / crop 145 from the calibration); remove to use the derived tiles after a re-detection"
+ },
+ "changeovers": [
+  {
+   "t_from": 1822.4,
+   "t_to": 1857.4,
+   "near_before": [
+    "P1",
+    "P2"
+   ],
+   "near_after": [
+    "P3",
+    "P4"
+   ],
+   "set_break": true,
+   "source": "players.json changeovers (sync-changeovers)",
+   "note": "set break: confirmed by the Astra overview (changeovers at 1837.5 / 3911.25 s, +-12.5 s) and stills; ends changed only at set breaks in this match"
+  },
+  {
+   "t_from": 3872.2,
+   "t_to": 3917.2,
+   "near_before": [
+    "P3",
+    "P4"
+   ],
+   "near_after": [
+    "P1",
+    "P4"
+   ],
+   "set_break": true,
+   "source": "players.json changeovers (sync-changeovers)",
+   "note": "set break: confirmed by the Astra overview (changeovers at 1837.5 / 3911.25 s, +-12.5 s) and stills; ends changed only at set breaks in this match"
+  }
+ ]
+}
