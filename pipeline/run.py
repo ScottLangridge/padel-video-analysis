@@ -62,6 +62,22 @@ API_PRICE = {"in": 8e-6, "cached": 0.4e-6, "out": 40e-6}   # $/token, gpt-6.3-as
 
 
 # ============================================================================ stage table
+# Modules that now hold code which used to live in a stage's listed script, so that a change to it
+# still makes the stage stale (the tidy-up split ball.py, model.py, players.py and the readers).
+# Not a full dependency list: ball_flight.py, ball_verify.py, its weights and players.json were never
+# ball inputs, and still are not (meta/reviews/2026-12-17-tidy/PLAN.md, deferred P-17).
+MOVED_CODE = {
+    "rallies_local": ["pipeline/player_tracks.py", "pipeline/jsonio.py"],
+    "ball": ["pipeline/ball_camera.py", "pipeline/ball_cache.py", "pipeline/ball_detect.py",
+             "pipeline/ball_seeds.py", "pipeline/ball_rally.py", "pipeline/ball_export.py",
+             "pipeline/ball_params.py", "pipeline/court.py", "pipeline/media.py", "pipeline/player_tracks.py",
+             "pipeline/jsonio.py"],
+    "shots": ["pipeline/media.py", "pipeline/player_tracks.py", "pipeline/jsonio.py"],
+    "fuse": ["pipeline/schema.py", "pipeline/geometry.py", "pipeline/overrides.py", "pipeline/validation.py",
+             "pipeline/player_tracks.py", "pipeline/end_types.py", "pipeline/jsonio.py"],
+}
+
+
 def rel(p) -> str:
     p = Path(p)
     try:
@@ -99,7 +115,8 @@ def stages(m: str) -> list[dict]:
         {"name": "players", "kind": "local", "inputs": [src, a("calibration")],
          "outputs": [a("players")], "cmds": [[PY, "pipeline/players.py", "all", "--match", m]]},
         {"name": "rallies_local", "kind": "local",
-         "inputs": [act, a("players"), "pipeline/rallies_local.py", "pipeline/rallies_local_model.json"],
+         "inputs": [act, a("players"), "pipeline/rallies_local.py", "pipeline/rallies_local_model.json",
+                    *MOVED_CODE["rallies_local"]],
          "outputs": [a("rallies_local")], "cmds": [[PY, "pipeline/rallies_local.py", "--match", m]]},
         {"name": "astra_annotate", "kind": "astra", "inputs": [act, a("overview"), a("players")],
          "outputs": [a("chunks")], "check": chunks_complete,
@@ -111,13 +128,14 @@ def stages(m: str) -> list[dict]:
          "outputs": [ann], "cmds": [[PY, "pipeline/astra_merge.py", "all", "--match", m]]},
         {"name": "ball", "kind": "needs_astra",
          "inputs": [src, md["p720"], a("calibration"), ann, "pipeline/ball.py",
-                    "pipeline/ball_image.py", "pipeline/ball_sync.py"],
+                    "pipeline/ball_image.py", "pipeline/ball_sync.py", *MOVED_CODE["ball"]],
          "outputs": [a("ball")],
          "cmds": [[PY, "pipeline/ball.py", "track", "--match", m], [PY, "pipeline/ball.py", "export", "--match", m]]},
         # pose (yolo11n-pose, per-rally cache, redone only for hits the ball stage moved), then the rules
         {"name": "shots", "kind": "needs_astra",
          "inputs": [a("ball"), a("players"), a("calibration"), "pipeline/shots.py",
-                    f"{w}/shots/pose/*.json"],   # the pose cache (also written by its own pose step)
+                    f"{w}/shots/pose/*.json",   # the pose cache (also written by its own pose step)
+                    *MOVED_CODE["shots"]],
          "outputs": [a("shots")],
          "cmds": [[PY, "pipeline/shots.py", "pose", "--match", m], [PY, "pipeline/shots.py", "run", "--match", m]]},
         {"name": "astra_endings", "kind": "astra", "inputs": [ann], "outputs": [a("endings")],
@@ -130,7 +148,7 @@ def stages(m: str) -> list[dict]:
          "inputs": (astra_inputs if have_ann else [a("rallies_local")]) + [
              a("calibration"), f"{d}/match_config.json", a("players"), a("ball"),
              a("shots"), "pipeline/fuse.py", "pipeline/fusion/*.py", "pipeline/score_model.py",
-             "pipeline/score.py", "pipeline/model.py"],
+             "pipeline/score.py", "pipeline/model.py", *MOVED_CODE["fuse"]],
          "outputs": [a("match"), a("tracks"), a("fuse_report")],
          "cmds": [[SYS, "pipeline/fuse.py", "--match", m]]},
     ]
@@ -183,7 +201,14 @@ def _answers(m: str, prefix: str) -> list[dict]:
 
 def unanswered_chunks(m: str) -> list[dict] | None:
     """Planned chunks without an answer for their window (any version), or None without a plan.
-    Window match as in astra_annotate.answer_path (start and duration)."""
+    Window match as in astra_annotate.answer_path (start and duration).
+
+    Deliberately NOT astra_annotate's rule (answer_path / answer_status over astra_job.AnswerIndex):
+    that one matches the window within 1e-6 s per prompt version, checks the recorded near team and
+    the delivery (frames seen), while this one rounds to 1 ms, accepts any version, and counts any
+    answer whose status is "ok" (or absent). The two can disagree on an incomplete or rejected
+    answer; `status` and the cost estimate have always used this one. Kept as is (standard library
+    only: astra_annotate needs pandas)."""
     p = C.artefact(m, "chunks")
     if not p.exists():
         return None
