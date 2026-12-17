@@ -10,8 +10,10 @@ import heatmapsView from "./heatmaps.js";
 import shotsView from "./shots.js";
 import ralliesView from "./rallies.js";
 import momentumView from "./momentum.js";
+import highlightsView from "./highlights.js";
+import playerCardView from "./playercard.js";
 
-export const views = [insightsView(), statsView(), servesView(), heatmapsView(), shotsView(), ralliesView(), momentumView()];
+export const views = [insightsView(), statsView(), servesView(), heatmapsView(), shotsView(), ralliesView(), momentumView(), highlightsView(), playerCardView()];
 export const viewsById = Object.fromEntries(views.map((v) => [v.id, v]));
 
 // The shell links only app.css; load the views' stylesheet once, in the browser.

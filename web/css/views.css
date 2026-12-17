@@ -208,3 +208,87 @@ tr.pv-play { text-decoration: none; }
   border: 1px dashed var(--pv-muted); color: var(--pv-muted); font-size: 10px; font-weight: 700; }
 .pv-point.pv-point-unsure { stroke: currentColor; stroke-width: 1.5; }
 .pv-na-dash { color: var(--pv-faint); }
+
+/* ------------------------------------------------------------ export bar (CSV) */
+.pv-export { display: inline-flex; flex-wrap: wrap; align-items: center; gap: 6px; }
+.pv-export-label { font-size: 12px; color: var(--pv-muted); }
+.pv-btn-sm { padding: 3px 10px; font-size: 12px; }
+
+/* ------------------------------------------------------------ highlights */
+.pv-hl-grid { display: grid; grid-template-columns: repeat(auto-fill, minmax(300px, 1fr)); gap: 12px; align-items: start; }
+.pv-hl-head { display: flex; justify-content: space-between; align-items: baseline; gap: 10px; }
+.pv-hl-title { display: inline-flex; align-items: center; gap: 8px; font-size: 15px; font-weight: 600; }
+.pv-hl-meta { font-size: 12px; color: var(--pv-muted); white-space: nowrap; }
+.pv-hl-actions { display: flex; align-items: center; gap: 10px; flex-wrap: wrap; }
+.pv-hl-play { font-weight: 600; }
+.pv-hl-link, .pv-hl-toggle {
+  background: none; border: 0; padding: 2px 0; font-size: 12px; color: var(--pv-muted);
+  text-decoration: underline; text-underline-offset: 2px;
+}
+.pv-hl-link:hover:not([disabled]), .pv-hl-toggle:hover { color: var(--pv-text); }
+.pv-hl-link[disabled] { opacity: .4; cursor: default; }
+.pv-hl-list { list-style: none; margin: 0; padding: 0; display: flex; flex-direction: column; max-height: 320px; overflow: auto; border-top: 1px solid var(--pv-line); }
+.pv-hl-item { display: grid; grid-template-columns: 22px 74px 52px 1fr; gap: 6px; align-items: baseline; padding: 5px 4px; font-size: 12.5px; border-bottom: 1px solid var(--pv-line); }
+.pv-hl-item.pv-play:hover, .pv-hl-item.pv-play:focus-visible { background: var(--pv-surface-2); }
+.pv-hl-item.pv-current { box-shadow: inset 3px 0 0 var(--pv-accent); background: var(--pv-surface-2); }
+.pv-hl-rank { color: var(--pv-faint); text-align: right; }
+.pv-hl-rally { font-weight: 600; }
+.pv-hl-note { color: var(--pv-muted); }
+.pv-hl-none { font-size: 12px; color: var(--pv-faint); }
+
+/* ------------------------------------------------------------ player card */
+.pv-pc-card {
+  background: var(--pv-surface); border: 1px solid var(--pv-line); border-top: 4px solid var(--pc, var(--pv-line-2));
+  border-radius: var(--pv-r-md); padding: 18px 20px; display: flex; flex-direction: column; gap: 18px;
+}
+.pv-pc-head { display: flex; align-items: center; gap: 16px; }
+.pv-pc-avatar { width: 64px; height: 64px; flex: none; }
+.pv-pc-initials { font-size: 22px; font-weight: 700; fill: #0d171b; font-family: var(--font-ui, sans-serif); }
+.pv-pc-id h2 { margin: 0; font-size: 24px; line-height: 1.1; }
+.pv-pc-sub { font-size: 12px; color: var(--pv-muted); }
+.pv-pc-pairs { margin-top: 4px; font-size: 13px; color: var(--pv-text); }
+.pv-pc-cols { display: grid; grid-template-columns: minmax(320px, 1.1fr) minmax(300px, 1fr); gap: 22px; align-items: start; }
+.pv-pc-thumbs { display: grid; grid-template-columns: repeat(3, minmax(0, 1fr)); gap: 16px; align-items: start; }
+@media (max-width: 1050px) { .pv-pc-cols, .pv-pc-thumbs { grid-template-columns: 1fr; } }
+.pv-pc-block { display: flex; flex-direction: column; gap: 8px; min-width: 0; }
+.pv-pc-stats { display: flex; flex-direction: column; }
+.pv-pc-stat { display: grid; grid-template-columns: minmax(130px, 1.4fr) minmax(86px, auto) minmax(80px, 1fr) 70px; gap: 10px; align-items: center; padding: 4px 0; border-bottom: 1px solid var(--pv-line); font-size: 13px; }
+.pv-pc-label { color: var(--pv-text); }
+.pv-pc-vals { text-align: right; font-weight: 600; white-space: nowrap; }
+.pv-pc-avg { font-size: 11.5px; text-align: right; white-space: nowrap; }
+.pv-pc-diff { position: relative; height: 10px; background: var(--pv-surface-2); border-radius: 3px; }
+.pv-pc-mid { position: absolute; left: 50%; top: -2px; bottom: -2px; width: 1px; background: var(--pv-muted); }
+.pv-pc-bar { position: absolute; top: 1px; bottom: 1px; border-radius: 2px; background: var(--pv-o-in); }
+.pv-pc-bar.good { background: var(--pv-o-win); }
+.pv-pc-bar.bad { background: var(--pv-o-out); }
+.pv-pc-list { display: flex; flex-direction: column; gap: 4px; }
+.pv-pc-list-title { font-size: 13px; font-weight: 600; }
+.pv-pc-list.good .pv-pc-list-title { color: var(--pv-o-win); }
+.pv-pc-list.bad .pv-pc-list-title { color: var(--pv-o-out); }
+.pv-pc-list ul { list-style: none; margin: 0 0 8px; padding: 0; display: flex; flex-direction: column; gap: 6px; }
+.pv-pc-list li { display: flex; gap: 8px; align-items: flex-start; font-size: 13px; line-height: 1.35; }
+.pv-pc-list li .pv-ins-play { flex: none; }
+.pv-pc-thumb { display: flex; flex-direction: column; gap: 6px; }
+.pv-pc-thumb .pv-court { width: 100%; max-height: 360px; }
+.pv-pc-contact.fault { stroke-width: 0.06; }
+.pv-pc-avgdot { stroke: #0d171b; stroke-width: 0.06; }
+
+/* ------------------------------------------------------------ print: only the player card */
+@media print {
+  @page { margin: 12mm; }
+  body:has(#pane-playercard:not([hidden])) { background: #fff; color: #111; height: auto; }
+  body:has(#pane-playercard:not([hidden])) .app-head,
+  body:has(#pane-playercard:not([hidden])) .pane:not(#pane-playercard),
+  body:has(#pane-playercard:not([hidden])) .toasts,
+  body:has(#pane-playercard:not([hidden])) .pv-tip,
+  .pv-playercard .pv-noprint, .pv-playercard .pv-ins-play { display: none !important; }
+  body:has(#pane-playercard:not([hidden])) .app-main,
+  body:has(#pane-playercard:not([hidden])) #pane-playercard { display: block; overflow: visible; height: auto; padding: 0; position: static; }
+  .pv-playercard { --pv-text: #111; --pv-muted: #555; --pv-faint: #777; --pv-surface: #fff; --pv-surface-2: #eee; --pv-line: #ccc; --pv-line-2: #bbb; max-width: none; }
+  .pv-playercard .pv-pc-card { border-color: #ccc; break-inside: avoid; padding: 0; border-width: 0 0 0 0; border-top: 4px solid var(--pc); }
+  .pv-playercard .pv-pc-cols { grid-template-columns: 1.1fr 1fr; }
+  .pv-playercard .pv-pc-thumbs { grid-template-columns: repeat(3, 1fr); }
+  .pv-playercard .pv-pc-block { break-inside: avoid; }
+  .pv-playercard .pv-court, .pv-playercard .pv-pc-avatar, .pv-playercard .pv-pc-diff { print-color-adjust: exact; -webkit-print-color-adjust: exact; }
+  .pv-playercard .pv-play { text-decoration: none; }
+}
