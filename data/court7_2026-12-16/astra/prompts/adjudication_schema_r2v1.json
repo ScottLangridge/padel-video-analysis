@@ -1,0 +1,87 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": [
+  "segments",
+  "frames_complete",
+  "notes"
+ ],
+ "properties": {
+  "segments": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": [
+     "label",
+     "is_real_point",
+     "winner_end",
+     "last_hitter",
+     "how",
+     "error_type",
+     "t_end",
+     "evidence",
+     "confidence"
+    ],
+    "properties": {
+     "label": {
+      "type": "string"
+     },
+     "is_real_point": {
+      "type": "string",
+      "enum": [
+       "yes",
+       "no",
+       "unclear"
+      ]
+     },
+     "winner_end": {
+      "type": "string",
+      "enum": [
+       "near",
+       "far",
+       "unclear"
+      ]
+     },
+     "last_hitter": {
+      "type": "string",
+      "enum": [
+       "P1",
+       "P2",
+       "P3",
+       "P4",
+       "unclear"
+      ]
+     },
+     "how": {
+      "type": "string"
+     },
+     "error_type": {
+      "type": "string",
+      "enum": [
+       "winner",
+       "forced",
+       "unforced",
+       "unclear"
+      ]
+     },
+     "t_end": {
+      "type": "number"
+     },
+     "evidence": {
+      "type": "string"
+     },
+     "confidence": {
+      "type": "number"
+     }
+    }
+   }
+  },
+  "frames_complete": {
+   "type": "boolean"
+  },
+  "notes": {
+   "type": "string"
+  }
+ }
+}

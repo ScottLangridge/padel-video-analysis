@@ -305,3 +305,4 @@
   - Non-hits are not detected.
   - The far half has no pose.
   - The validation set is small (16).
+- 08:55 Astra adjudication round 2 (Claude subagent, 8 calls, 516k input): 64 rallies (39 with fusion winner confidence < 0.85 + 25 in uncertain set-1 games), whole-rally clips at 2.5 fps -> adjudication.json round2. 19 winners flip (10 at conf >= 0.7), R031 unclear, no non-points. R004/R006 flips (lob vs out) contradict source stills: at 2.5 fps a bounce-then-glass looks like glass-first.

@@ -1,0 +1,13 @@
+This clip is a sequence of labelled SEGMENTS from one padel match, filmed by a fixed camera high above the NEAR back wall. Frames are {fps} per second. Each frame has two panels of the same instant: LEFT = the whole court; RIGHT ("FAR HALF ZOOM") = the far half of the court, from the net to the far glass, magnified about 2.7x. Use the right panel for far players, far bounces and the net. Most of the area outside our court is blacked out. A large white label in the top-left corner (e.g. "R012") names the segment; one black frame separates consecutive segments.
+
+Players (the same 4 people all match; partners and ends change between sets, so use the per-label line-up below):
+{players}
+
+Per label, the pair at the NEAR end (bottom of the left panel, large) and the pair at the FAR end (top of the left panel, small; large in the right panel):
+{labels}
+
+QUESTION for every segment (each is one recorded point; "joined mid-rally" means only its last seconds are shown): who won the point and how did it end? Watch the whole segment, especially the last shot and the players' reactions afterwards.
+
+Padel rules: the serve is underarm, from behind the service line, diagonally into the opponents' service box; two attempts. Every other shot must clear the net and bounce first inside the opponents' court; only after that bounce may it hit the glass. Net, or glass/fence/out before the bounce = error by the hitter (the other pair wins the point). After a legal bounce the receivers must hit the ball before its second bounce, or the hitter's pair wins. Between points players collect and feed balls casually (often underarm, nobody in position); that is not a point.
+
+Per segment report: is_real_point (yes / no if it is only practice, feeding or a let / unclear); winner_end (near/far/unclear); last_hitter (P1-P4 or unclear: the player who touched the ball last with the racket); how (a short phrase, e.g. "far P2 volley into net", "lob bounces near and P1 cannot reach it"); error_type: winner (the last shot was not returned), forced (an error under pressure), unforced (an error on an easy ball), unclear; t_end (clip-time seconds when the point was decided, -1 if unclear); one short evidence phrase; confidence 0-1 in winner_end. The winner must agree with how it ended: an error by the last hitter means the OTHER end won.

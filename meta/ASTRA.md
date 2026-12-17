@@ -292,3 +292,9 @@ Code: `pipeline/astra_adjudicate.py` (questions in `QUESTIONS`, fusion rally ids
 - Set 1, game 2: R009 A (0.77), R010 A (0.97), R011 B (0.82), R012 A (0.94). R009 agrees with the endings pass (far P4's ball lands behind the near pair).
 - Missing points: **none** in any gap (R126: both pieces around the set-2/3 changeover; R132, R140, R178; confidence 0.98–0.99). The gaps show ball collecting and feeding.
 - Non-points: R121, R134, R141 and R153 are **not points** (0.88–0.98): a lone fault or a feed. R001 **is** a real point (0.85), but its winner (B: P2's forehand hit the far glass, 0.68) contradicts the endings pass (A: P3 into the net, 0.96). That one is unsettled.
+
+### Adjudication round 2 (whole-rally re-check)
+- Targets (frozen in `work/<m>/astra/adjudication/round2_targets.json`): 39 real points with fusion winner confidence < 0.85, plus the 25 other points of the uncertain set-1 games, minus round 1. Total 64.
+- Clips: 2.5 fps; long rallies show only their last 7 s, plus 2 s after the end; 8 rallies (~180 frames) per call. **8 calls, 515,890 input / 9,238 output.**
+- Results (`adjudication.json` → `round2`): 63/64 have a winner (R031 unclear), and none is called a non-point. **19 flip fusion's winner**: 13 of the 39 low-confidence points and 6 of the 25 confident set-1 points. 10 of the flips have confidence ≥ 0.7. error_type: winner 24, forced 22, unforced 16, unclear 2.
+- **Caution:** R004 and R006 flip A→B ("deep lob beats the near pair", 0.65/0.72). For R004, my own source stills (endings validation) show the near pair standing still and collecting the ball off the back glass, consistent with the lob going **out** (A). At 2.5 fps "bounced in, then glass" and "glass first" look alike. Weight round 2 below the 4 fps endings for lob/back-glass endings rather than above them.
