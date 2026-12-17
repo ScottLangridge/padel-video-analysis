@@ -40,6 +40,7 @@ import datetime as dt
 import json
 import math
 import os
+import re
 import sys
 from collections import Counter
 from pathlib import Path
@@ -82,6 +83,12 @@ SERVER_PARTNER = 0.12   # prior P(observed server = the real server's partner)
 OBS_PRIOR_N = 20.0      # pseudo-counts for the server / side accuracies
 P_FORMAT_SWITCH = 0.1   # prior that the scoring format (advantage / golden point) changes between sets
 BALL_MIN_CONF = 0.5     # ball events below this confidence are not used (docs/BALL.md accuracy)
+# adjudication round 2 (whole-rally re-checks at 2.5 fps): an ordinary winner source, calibrated by EM
+# like astra/endings/ball (round 1 keeps its stated confidence). A lob / glass ending stated below
+# 0.75 is shrunk towards 0.5: at 2.5 fps a bounce-then-glass and a glass-first ending look the same.
+ADJ_R2_WEAK_CONF = 0.75
+ADJ_R2_WEAK_HOW = re.compile(r"\blob|glass", re.I)
+ADJ_R2_WEAK_SHRINK = 0.5
 SHOTS_MIN_CONF = 0.3    # default: shots.py types at/above this confidence replace Astra's (shots.json config.accept_conf wins)
 
 
@@ -957,6 +964,20 @@ class Fuser:
             answer(k, a, "q1")
         for k, a in sorted((self.adj.get("q3_real_points") or {}).items()):
             answer(k, a, "q3")
+        r2 = (self.adj.get("round2") or {}).get("rallies") or {}
+        for k, a in sorted(r2.items()):
+            r = match(k, a.get("window_s"))
+            if r is None or a.get("is_real_point") != "yes" or a.get("winner_team") not in ("A", "B"):
+                continue
+            c = float(a.get("confidence") or 0.5)
+            weak = c < ADJ_R2_WEAK_CONF and bool(ADJ_R2_WEAK_HOW.search(a.get("how") or ""))
+            if weak:                           # bounce-then-glass and glass-first look alike at 2.5 fps
+                c = 0.5 + (c - 0.5) * ADJ_R2_WEAK_SHRINK
+            d = out.setdefault(r["id"], {"winner": None, "real": None, "no_missed_before": None, "note": []})
+            d["round2"] = {"winner": a["winner_team"], "confidence": r3(c), "stated": a.get("confidence"),
+                           "weak_glass_or_lob": weak, "flipped": bool(a.get("flipped")),
+                           "winner_before": a.get("winner_before"), "how": a.get("how")}
+            d["note"].append(f"round2 {k}")
         for k, a in sorted((self.adj.get("q2_missing_points") or {}).items()):
             r = match(k, None)
             if r is None or a.get("missing_point_played") is not False:
@@ -1000,6 +1021,13 @@ class Fuser:
                     st["adjudicated_winner_against_all_sources"] += 1
                 elif len(others) > 1:
                     st["adjudicated_winner_settles_conflict"] += 1
+            if d.get("round2") and (d["real"] is None or d["real"][0]):
+                a2 = d["round2"]
+                r["ext"]["adjudication"]["round2"] = a2
+                r["_src"] = [x for x in r["_src"] if x[0] != "adj_r2"] + [("adj_r2", a2["winner"], a2["confidence"])]
+                r["prov"]["winner_team"]["candidates"]["adj_r2"] = a2["winner"]
+                st["round2_winners"] += 1
+                st["round2_weak_glass_or_lob"] += a2["weak_glass_or_lob"]
             if d["no_missed_before"] is not None:
                 r["_missed_scale"] = 1 - d["no_missed_before"]
                 st["adjudicated_no_missed_gaps"] += 1
@@ -1684,6 +1712,29 @@ class Fuser:
             link.unlink()
         link.symlink_to(os.path.relpath(target, link.parent))
 
+    @staticmethod
+    def round2_report(R):
+        """Adjudication round 2 lines: agreement with the final winners, and per answer that flipped
+        the winner it was asked about, whether the posterior took the flip."""
+        a2s = [(r, r["ext"]["adjudication"]["round2"]) for r in R
+               if (r["ext"].get("adjudication") or {}).get("round2")]
+        if not a2s:
+            return []
+        agree = sum(r["winner_team"] == a["winner"] for r, a in a2s)
+        flips = [(r, a) for r, a in a2s if a["flipped"]]
+        acc = [r["id"] for r, a in flips if r["winner_team"] == a["winner"]]
+        out = [f"- adjudication round 2 (source `adj_r2`, EM-calibrated): {len(a2s)} winners, final winner agrees "
+               f"with {agree}; {sum(a['weak_glass_or_lob'] for _, a in a2s)} lob/glass answers stated < "
+               f"{ADJ_R2_WEAK_CONF} shrunk towards 0.5; flips of the winner asked about: {len(flips)}, accepted "
+               f"by the posterior {len(acc)} ({', '.join(acc) or 'none'})"]
+        for r, a in flips:
+            pa = r["prov"]["winner_team"]["candidates"].get("posterior_p_a")
+            out.append(f"  - {r['id']}: round 2 says {a['winner']} (stated {a['stated']}, used {a['confidence']}"
+                       f"{', weak lob/glass' if a['weak_glass_or_lob'] else ''}), before {a['winner_before']}; "
+                       f"final {r['winner_team']} (confidence {r['confidence']}, P(A) {pa}) -> "
+                       f"{'ACCEPTED' if r['winner_team'] == a['winner'] else 'rejected'}; {a['how']}")
+        return out
+
     def score_report(self, R):
         """The winner and score-model sections of fuse_report.md."""
         si, ss, es = self.score_info, self.serve_stats, self.evidence_stats
@@ -1700,6 +1751,7 @@ class Fuser:
                  "stated-confidence bin is calibrated against the score model (EM, shrunk to the stated value).", "",
                  f"- endings.json: {'present, ' + str(es.get('endings_matched', 0)) + ' rallies matched, ' + str(es.get('endings_with_winner', 0)) + ' with a winner, ' + str(es.get('endings_disagree_astra', 0)) + ' disagree with the chunk answer' if self.endings else 'not present'}",
                  f"- adjudication.json: {dict(getattr(self, 'adj_stats', {})) or 'not present'}",
+                 *self.round2_report(R),
                  f"- ball tracker last-flight outcome: {es.get('ball_endings', 0)} rallies, "
                  f"{es.get('ball_disagree_astra', 0)} disagree with the chunk answer",
                  "- reliability (prior -> fitted, n): " + "; ".join(

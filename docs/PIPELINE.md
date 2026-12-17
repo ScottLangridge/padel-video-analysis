@@ -322,6 +322,16 @@ disagreed. Fuse v2 without endings (after the review fixes):
   conf) and drops the winner sources; "real point" sets q_skip = 0.01 (1 - conf); "no point missed
   in this gap" scales the gap's missed-point prior by 1 - conf. Answers are matched to rallies by
   window overlap.
+* Adjudication round 2 (`adjudication.json` `round2`: whole-rally re-checks at 2.5 fps of the
+  uncertain points) is an ordinary winner source `adj_r2`, calibrated by EM per stated-confidence
+  bin like `astra`, `endings` and `ball` (round 1 keeps its stated confidence). An answer whose
+  `how` is a lob or glass ending stated below 0.75 is shrunk halfway to 0.5 first (at 2.5 fps a
+  bounce-then-glass and a glass-first ending look the same). `fuse_report.md` lists every round-2
+  answer that flipped the winner it was asked about and whether the posterior took the flip.
+  First run (court7): 63 winners, the final winner agrees with 49; of 19 flips 7 accepted (R008,
+  R034, R051, R112, R165, R175, R181); R004 (known wrong: A won) and R006 (suspect) are rejected.
+  Fitted reliability: hi 0.94, mid 0.61, lo 0.52. Set 1 is now 4-4 on the Viterbi path and not
+  settled (P(won) 0.14 / 0.06).
 * `winner_team` is the winner on the MAP score path (`ext.score.map_winner`), so winner, score
   path, `score_before` and `pipeline/score.py`'s tally agree (checked: 0 mismatches);
   `confidence` is the posterior P(point won by that team); the per-rally argmax is in
