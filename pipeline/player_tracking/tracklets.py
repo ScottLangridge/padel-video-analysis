@@ -29,7 +29,6 @@ HEIGHT_RATIO = (0.45, 2.5)    # observed / expected box height (expected from th
                               # is up to ~1.7x the vertical extent of a 1.75 m pole at the feet
 
 
-
 def expected_height_px(geo: Geometry, xy: np.ndarray) -> np.ndarray:
     """Pixel height of a PLAYER_HEIGHT-tall person standing at court xy."""
     n = len(xy)

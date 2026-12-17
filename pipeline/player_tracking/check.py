@@ -17,7 +17,6 @@ def grab(video: Path, t: float, size) -> np.ndarray:
     return np.frombuffer(out, np.uint8).reshape(size[1], size[0], 3).copy()
 
 
-
 def minimap(data: dict, k: int, scale=22, trail=25) -> np.ndarray:
     W, H = int(10 * scale) + 40, int(20 * scale) + 40
     img = np.full((H, W, 3), 40, np.uint8)

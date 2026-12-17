@@ -50,7 +50,6 @@ def background(ctx: Ctx) -> np.ndarray:
     return bg
 
 
-
 def colour_descriptor(img: np.ndarray, bg: np.ndarray, box) -> tuple[np.ndarray, np.ndarray, float]:
     """img, bg: BGR arrays in the same pixel frame as box (x0, y0, x1, y1).
     Returns descriptor (DESC_DIM), mean Lab per region (6, NaN if empty), foreground fraction."""

@@ -40,6 +40,20 @@ import model  # noqa: E402
 
 PROXY_W, PROXY_H = 640, 360    # the region is given in these coordinates (scaled to the video)
 MARGIN_M = 0.6                 # court floor + this margin (players' feet and bodies at the lines)
+# audio onsets: positive spectral flux in a bright band, peaks above a local median + MAD threshold
+ONSET_BAND_HZ = (1500, 6000)   # ball pops are sharp and bright; voices and HVAC hum sit lower
+ONSET_HOP, ONSET_NFFT = 160, 512   # samples (10 ms hop at 16 kHz)
+AUDIO_CHUNK_S = 600            # process 10 min at a time to bound memory
+ONSET_WIN_S = 3                # local median / MAD window
+ONSET_K_MAD = 6                # threshold = median + this x MAD ...
+ONSET_K_GLOBAL = 3             # ... and at least this x the global median flux
+ONSET_MIN_GAP_S = 0.12         # min distance between two onsets
+# motion: fraction of court pixels whose blurred grey level changed by more than this between frames
+MOTION_DIFF = 18
+PROGRESS_FRAMES = 6000         # progress line every this many frames (stderr)
+# candidate rally bursts (summary): seconds with onsets and above-median motion
+BURST_GAP_S = 3                # a gap longer than this ends a burst
+BURST_MIN_S, BURST_MIN_HITS = 4, 3
 
 
 def court_region(match: str) -> tuple[np.ndarray, int]:
@@ -76,13 +90,13 @@ def audio_features(wav: Path) -> pd.DataFrame:
     rms = np.sqrt(np.mean(frames**2, axis=1) + 1e-12)
     rms_db = 20 * np.log10(rms)
 
-    # Onsets: positive spectral flux in 1.5-6 kHz band (ball pops are sharp,
+    # Onsets: positive spectral flux in ONSET_BAND_HZ (ball pops are sharp,
     # broadband, bright; voices and HVAC hum sit lower), 10 ms hop.
-    hop, nfft = 160, 512
-    sos = signal.butter(4, 1500, "highpass", fs=sr, output="sos")
+    hop, nfft = ONSET_HOP, ONSET_NFFT
+    sos = signal.butter(4, ONSET_BAND_HZ[0], "highpass", fs=sr, output="sos")
     yh = signal.sosfilt(sos, y).astype(np.float32)
     flux_parts = []
-    chunk = sr * 600  # process 10 min at a time to bound memory
+    chunk = sr * AUDIO_CHUNK_S
     prev_mag = None
     for start in range(0, len(yh), chunk):
         seg = yh[start : start + chunk + nfft]
@@ -90,7 +104,7 @@ def audio_features(wav: Path) -> pd.DataFrame:
                               boundary=None, padded=False)
         mag = np.log1p(100 * np.abs(Z))
         freqs = np.fft.rfftfreq(nfft, 1 / sr)
-        band = (freqs >= 1500) & (freqs <= 6000)
+        band = (freqs >= ONSET_BAND_HZ[0]) & (freqs <= ONSET_BAND_HZ[1])
         mag = mag[band]
         n_keep = min(mag.shape[1], chunk // hop)
         mag = mag[:, :n_keep]
@@ -104,13 +118,13 @@ def audio_features(wav: Path) -> pd.DataFrame:
     fps_env = sr / hop  # 100 Hz envelope
 
     # Adaptive threshold: local median + k * local MAD over ~3 s
-    win = int(3 * fps_env) | 1
+    win = int(ONSET_WIN_S * fps_env) | 1
     med = pd.Series(flux).rolling(win, center=True, min_periods=1).median().to_numpy()
     mad = pd.Series(np.abs(flux - med)).rolling(win, center=True, min_periods=1).median().to_numpy()
     glob = np.median(flux)
-    thresh = med + 6 * (mad + 1e-6)
-    thresh = np.maximum(thresh, glob * 3)
-    peaks, _ = signal.find_peaks(flux, height=thresh, distance=int(0.12 * fps_env))
+    thresh = med + ONSET_K_MAD * (mad + 1e-6)
+    thresh = np.maximum(thresh, glob * ONSET_K_GLOBAL)
+    peaks, _ = signal.find_peaks(flux, height=thresh, distance=int(ONSET_MIN_GAP_S * fps_env))
     norm = np.percentile(flux, 99.9)
     onsets = np.zeros(n_sec, int)
     onset_peak = np.zeros(n_sec)
@@ -148,13 +162,13 @@ def motion_features(video: Path, n_sec: int, court_poly: np.ndarray, net_y_proxy
             break
         g = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
         if prev is not None:
-            d = cv2.absdiff(g, prev) > 18
+            d = cv2.absdiff(g, prev) > MOTION_DIFF
             s = int(i / fps)
             if s < n_sec:
                 acc[s] += (d[m_all].mean(), d[m_near].mean(), d[m_far].mean())
                 cnt[s] += 1
         prev = g; i += 1
-        if i % 6000 == 0:
+        if i % PROGRESS_FRAMES == 0:
             print(f"  motion: {i / fps / 60:.0f} min", file=sys.stderr)
     cap.release()
     acc /= np.maximum(cnt, 1)[:, None]
@@ -174,7 +188,7 @@ def find_bursts(df: pd.DataFrame) -> pd.DataFrame:
     if len(idx):
         start = prev = idx[0]
         for t in idx[1:]:
-            if t - prev > 3:  # gap > 3 s ends the burst
+            if t - prev > BURST_GAP_S:
                 bursts.append((start, prev)); start = t
             prev = t
         bursts.append((start, prev))
@@ -183,7 +197,7 @@ def find_bursts(df: pd.DataFrame) -> pd.DataFrame:
         seg = df.iloc[a : b + 1]
         hits = int(seg["onsets"].sum())
         dur = b - a + 1
-        if dur >= 4 and hits >= 3:
+        if dur >= BURST_MIN_S and hits >= BURST_MIN_HITS:
             rows.append({"start": a, "end": b + 1, "dur": dur, "hits": hits,
                          "mean_motion": round(seg["motion"].mean(), 4)})
     return pd.DataFrame(rows)
@@ -211,11 +225,11 @@ def summarise(df: pd.DataFrame, rallies_csv: Path) -> None:
     print(f"Wrote {rallies_csv}")
 
 
-def main() -> None:
+def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
     ap.add_argument("--summary", action="store_true", help="only summarise existing CSV")
-    args = ap.parse_args()
+    args = ap.parse_args(argv)
     match = args.match or C.default_match()
     out, rallies_csv = C.activity_paths(match)
     if not args.summary:
@@ -231,7 +245,8 @@ def main() -> None:
         print(f"Wrote {out} ({len(df)} rows)", file=sys.stderr)
     df = pd.read_csv(out)
     summarise(df, rallies_csv)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

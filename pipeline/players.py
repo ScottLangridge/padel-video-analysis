@@ -68,7 +68,8 @@ def main(argv=None):
     if st in ("check", "all"):
         times = [(float(x), "t") for x in a.times.split(",")] if a.times else None
         stage_check(ctx, times)
+    return 0
 
 
 if __name__ == "__main__":
-    main()
+    sys.exit(main())

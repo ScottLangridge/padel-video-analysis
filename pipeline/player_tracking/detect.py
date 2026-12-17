@@ -73,7 +73,6 @@ def frames(video: Path, start: float, dur: float, size, crop_y0: int):
         yield round(start + k * DT, 3), np.frombuffer(buf, np.uint8).reshape(h, W, 3)
 
 
-
 def _init_worker(counter, workers: int):
     """Pin each pool worker to its own slice of the logical CPUs (OpenVINO sizes its thread pool to
     the affinity mask, so unpinned workers oversubscribe the machine)."""
