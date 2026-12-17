@@ -209,6 +209,8 @@ export class Player extends Emitter {
       },
       clearPlaylist: () => p.clearPlaylist(),
       rallyNow: () => p.rallyNow(),
+      /** The video the clock plays: { url, offset (match time of its first frame) }, or null (simulated clock). */
+      videoSource: () => (p.clock.hasVideo ? { url: p.clock.video.currentSrc || p.clock.video.src, offset: p.clock.offset ?? 0 } : null),
     };
   }
 }

@@ -377,3 +377,17 @@ tr.pv-play { text-decoration: none; }
 .pv-small-n .pv-ci-range { opacity: .25; }
 .pv-lowconf .pv-val { text-decoration-style: dotted; }
 .pv-lowconf .pv-ci-range { background: repeating-linear-gradient(90deg, var(--pv-muted) 0 3px, transparent 3px 5px); }
+
+/* ------------------------------------------------------------ video inset in the Rally replay (videoinset.js) */
+.pv-inset {
+  position: absolute; width: clamp(180px, 28%, 380px); aspect-ratio: 16 / 9; z-index: 2;
+  border: 1px solid var(--pv-line-2); border-radius: var(--pv-r-sm); overflow: hidden; background: #000;
+  box-shadow: 0 6px 18px rgba(0, 0, 0, .45); cursor: grab; touch-action: none; user-select: none;
+}
+.pv-inset.dragging { cursor: grabbing; opacity: .9; }
+.pv-inset-video { display: block; width: 100%; height: 100%; object-fit: contain; pointer-events: none; }
+.pv-inset-label { position: absolute; left: 6px; bottom: 4px; font-size: 11px; color: var(--pv-text);
+  background: rgba(9, 18, 22, .65); padding: 1px 6px; border-radius: 99px; pointer-events: none; }
+.pv-inset-close { position: absolute; top: 3px; right: 3px; width: 22px; height: 22px; padding: 0; line-height: 20px;
+  border: 0; border-radius: 99px; background: rgba(9, 18, 22, .7); color: var(--pv-text); cursor: pointer; font-size: 15px; }
+.pv-inset-close:hover, .pv-inset-close:focus-visible { background: rgba(9, 18, 22, .95); }

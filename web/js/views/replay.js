@@ -7,7 +7,7 @@
 //
 // Camera: drag to orbit, shift-drag (or right-drag) to pan, wheel to zoom, double-click to reset
 // to the preset. Keys while this tab is open: Space/K play-pause, N/P next/previous rally,
-// ←/→ ±2 s, , / . ±1 frame, 1-4 camera presets, ↑/↓ speed, S slow motion (0.25×).
+// ←/→ ±2 s, , / . ±1 frame, 1-4 camera presets, ↑/↓ speed, S slow motion (0.25×), V video inset.
 
 import { h, clear, empty, chips, listen, fmtTime, playerName } from "./common.js";
 import { makeCamera, viewFromCalibration, clampPitch } from "./camera3d.js";
@@ -17,6 +17,7 @@ import { rodrigues } from "../geometry.js";
 import { isTyping } from "../ui/dom.js";
 import { helpOpen } from "../ui/help.js";
 import { SPEEDS, stepSpeed, toggleSlowMo } from "../viewer/controls.js";
+import { createVideoInset } from "./videoinset.js";
 
 const DEG = Math.PI / 180;
 /** Camera presets. "camera" (the video's own viewpoint) needs a calibrated 3D camera. */
@@ -34,7 +35,7 @@ export function presetView(id, match) {
 
 export default function replayView() {
   // Kept between mounts.
-  const opts = { preset: null, fullPath: true, labels: true };
+  const opts = { preset: null, fullPath: true, labels: true, inset: true, insetPos: { x: 1, y: 1 } };
   let teardown = null;
 
   function mount(el, ctx) {
@@ -61,6 +62,8 @@ export default function replayView() {
     let presetEl = presetChips();
     const toggle = (label, key, title) => h("label.pv-check", { title }, h("input", { type: "checkbox", checked: opts[key] || null,
       on: { change: (e) => { opts[key] = e.target.checked; dirty = true; } } }), label);
+    const insetBox = h("input", { type: "checkbox", checked: opts.inset || null });
+    const insetToggle = h("label.pv-check", { title: "A small picture of the real footage, in sync with the replay (V)" }, insetBox, "Video inset");
     const speedEl = chips("Speed", SPEEDS.map((s) => ({ id: String(s), label: `${s}×` })), String(ctx.state?.get?.("rate") ?? 1),
       (v) => ctx.state?.set?.("rate", Number(v)));
 
@@ -88,8 +91,27 @@ export default function replayView() {
     root.append(
       h("div.pv-toolbar", h("div.pv-replay-rally", prevBtn, rallySel, nextBtn), presetEl,
         toggle("Whole path", "fullPath", "Show the rest of the rally's ball path, faint"),
-        toggle("Names", "labels", "Player name labels"), speedEl),
+        toggle("Names", "labels", "Player name labels"), insetToggle, speedEl),
       stage, transport, legendEl, note);
+
+    // --- video inset (videoinset.js): a muted second <video> on the proxy, following the Player
+    const inset = createVideoInset(stage, ctx, {
+      pos: opts.insetPos,
+      onMove: (p) => { opts.insetPos = p; },
+      onClose: () => setInset(false),
+    });
+    function setInset(on) {
+      opts.inset = on; insetBox.checked = on;
+      inset.setVisible(on);
+    }
+    insetBox.addEventListener("change", () => setInset(insetBox.checked));
+    const syncInsetAvailability = () => {
+      const ok = !!ctx.player?.videoSource?.();
+      insetBox.disabled = !ok;
+      insetToggle.title = ok ? "A small picture of the real footage, in sync with the replay (V)" : "No video loaded (simulated clock), so there is no footage to show";
+    };
+    syncInsetAvailability();
+    inset.setVisible(opts.inset);
 
     // --- state --------------------------------------------------------------------
     let scene = null, lastT = NaN, dirty = true, raf = 0, size = { w: 1, h: 1, dpr: 1 };
@@ -300,6 +322,7 @@ export default function replayView() {
         " ": () => p?.toggle?.(), k: () => p?.toggle?.(),
         n: () => step(1), p: () => step(-1),
         ArrowLeft: () => seek(t - 2), ArrowRight: () => seek(t + 2),
+        v: () => setInset(!opts.inset),
         ",": () => { p?.pause?.(); seek(t - 0.04); }, ".": () => { p?.pause?.(); seek(t + 0.04); },
         ...(ctx.state ? { ArrowUp: () => stepSpeed(ctx.state, 1), ArrowDown: () => stepSpeed(ctx.state, -1), s: () => toggleSlowMo(ctx.state) } : {}),
       };
@@ -313,7 +336,8 @@ export default function replayView() {
     function rebuildPresetChips() { const next = presetChips(); presetEl.replaceWith(next); presetEl = next; }
 
     const offs = [
-      listen(ctx, "frame", (t) => { const r = resolveRally(t); if (r) setRally(r); draw(t); }),
+      listen(ctx, "frame", (t) => { const r = resolveRally(t); if (r) setRally(r); draw(t); inset.sync(t); }),
+      listen(ctx, "source", syncInsetAvailability),
       listen(ctx, "play", () => { dirty = true; kick(); }),
       listen(ctx, "pause", () => { dirty = true; kick(); }),
     ];
@@ -341,6 +365,7 @@ export default function replayView() {
 
     teardown = () => {
       for (const off of offs) off();
+      inset.destroy();
       window.removeEventListener("keydown", onKey);
       ro?.disconnect();
       if (raf) cancelAnimationFrame(raf);
