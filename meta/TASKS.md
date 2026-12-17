@@ -51,10 +51,10 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [ ] Review: fusion
 
 ## Next (orchestrator queue, 04:00)
-- [ ] Re-run fuse after the annotations re-merge (fixer)
-- [ ] Fusion v2 score model: game boundaries from server changes; serve-side (deuce/ad) parity from player x at serve → detect missing/extra points; feed Viterbi
-- [ ] Astra rally-endings pass (winner + end reason): concatenated labelled end clips, fps≈4, res 360, ~20 endings/call; validate on 10 first
-- [ ] Re-fuse with full ball v2 data
+- [x] Re-run fuse after the annotations re-merge (fixer)
+- [x] Fusion v2 score model (median winner conf 0.96; 23/30 games explained): game boundaries from server changes; serve-side (deuce/ad) parity from player x at serve → detect missing/extra points; feed Viterbi
+- [x] Astra rally-endings pass (25 calls, 1.51M in) (winner + end reason): concatenated labelled end clips, fps≈4, res 360, ~20 endings/call; validate on 10 first
+- [x] Re-fuse with full ball v2 data
 - [ ] Review: ball v2 + fusion
 - [ ] Astra QA of the app via record_localhost (sparingly, once real ball data is in)
 - [~] Web QA + polish on real data; winner-correction UI; per-line-up team stats
@@ -63,3 +63,8 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [ ] Client-side score recompute after manual winner corrections (port the deterministic tally; posterior stays from fuse)
 - [ ] New feature ideas backlog → meta/IDEAS.md (orchestrator to curate)
 - [ ] Validate top speed (1.5–2.2 m/s seems low; check smoothing vs 5 Hz sampling; use raw 0.2 s displacements with outlier rejection)
+- [~] Astra adjudication: set-1 game 2, 4 missing-point gaps, 5 not-a-point rallies
+- [~] Ball v3 verifier
+- [~] Rally replay 3D + shot explorer
+- [ ] Review: ball v2/v3 + fuse v2 (after ball v3)
+- [ ] Astra QA of the app (record_localhost) once features settle
