@@ -1,20 +1,20 @@
 # F6 (analyses + insights + score.js) resume note
 
 Branch: worktree-agent-a79e5b58be5994eaa (based on 761f098, tidy/sturdy-base).
-Last gate-passing commit: 2dc9dbb (scripts/test.sh 35/35, golden web,model 127/127 identical;
-UI snapshot check passed, exit 0).
+Last gate-passing commit: 6fa3188 (scripts/test.sh 35/35, golden web,model 127/127 identical).
+UI snapshot check last passed at 2dc9dbb (6fa3188 does not touch worker/client/jobs/prewarm).
 
 ## Done
 - N-15 dead exports in F6 files: clientOf, BASIS_LABELS, addCounts, rallyPairId, LOW_CONFIDENCE,
   fracOf, plural, rulesById removed; prewarmTasks un-exported.
 - N-19 always-true `recompute` flag dropped (client.js no longer sends it; worker always
   recomputes on a "rally" message); stale `rallyChanged(match, r, change)` comment fixed.
+- N-3 servingBox / receivedPoints moved to analyses/common/serve.js (6fa3188); docs/ANALYSES.md reference updated.
 
 ## In progress
 Nothing uncommitted.
 
 ## Next steps (planned order, each its own commit, gates before each)
-1. N-3 move `servingBox` / `receivedPoints` to analyses/common/serve.js (fixes the serves<->returns cycle).
 2. N-4 move the partnerships plugin to analyses/partnerships.js; lineups.js keeps only utilities
    (views import lineups.js: keep every utility export).
 3. N-2 one stats module (analyses/common/stats.js: wilson, fisher, binomialTest, rng, seedOf,
