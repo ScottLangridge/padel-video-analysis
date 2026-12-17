@@ -67,6 +67,7 @@ Tests (all of them, plus the python suites and match validation: `scripts/test.s
 `node tests/server/run.mjs` (server), `node tests/viewer/run.mjs` (playlist logic),
 `node tests/views/camera.mjs` (replay camera maths against `geometry.js`), `node tests/views/run.mjs`
 (replay rendering and Shot Explorer records on synthetic, degraded and real data),
+`node tests/views/videoinset.mjs` (inset sync policy, simulated drift and stalls; thumbnail crop),
 `node tests/viewer/share.mjs` (URL state round trip, a named playlist through the Player and back,
 CSV), `node tests/review/run.mjs` (Review queue).
 
@@ -186,7 +187,8 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
 | `web/js/ui/*.js` | `dom` (h/svg/format helpers), `emitter`, `store`, `filters`, `scoreboard`, `players` (rename), `results` (correct a rally result), `names` (short names), `tooltip`, `toast` (with an optional action), `help`, `urlstate` (deep links), `share` (clipboard, file download), `csv` (CSV tables) |
 | `web/js/ballpath.js` | pure: ball samples, runs (break at gaps and flight changes), confidence pieces (`CONFIDENT` = 0.5), net crossing, a shot's own flight |
 | `web/js/views/camera3d.js` | pure: orbit perspective camera, near-plane clipping, the orbit view of the calibrated video camera |
-| `web/js/views/replay.js`, `replayscene.js` | Rally Replay view; scene data and the canvas renderer |
+| `web/js/views/replay.js`, `replayscene.js`, `videoinset.js` | Rally Replay view; scene data and the canvas renderer; the synced video inset |
+| `web/js/views/framegrab.js` | video frame thumbnails (hidden video + canvas, queue, memory cache; `cropRect`) for the Serves gallery |
 | `web/js/views/explorer.js`, `shotdata.js` | Shot Explorer view; per-shot records (flight, phase, contact zone, depth, net height), filter, summary |
 | `web/js/views/review.js`, `review-data.js`, `review-deck.js` | Review queue view; pure queue / answer logic; double-buffered clip player |
 | `web/js/views/*`, `web/js/analyses/*` | analysis views and pure stat functions (separate doc/owner) |
@@ -223,8 +225,15 @@ drawn on a canvas with a hand-rolled perspective camera (`camera3d.js`; no 3D li
   view, roll dropped; only with `calibration.camera`), Broadcast (behind and above the near
   baseline, the default), Side and Top-down, with a short tween between them. Drag to orbit,
   shift-drag or right-drag to pan, wheel to zoom, double-click to go back to the preset.
+* **Video inset** (`views/videoinset.js`, "Video inset" checkbox or V; on by default, off without a
+  video): a small picture of the real footage over the stage, bottom right, draggable (its position is
+  kept between mounts), × hides it. It is a second muted `<video>` on the same URL as the Player
+  (`ctx.player.videoSource()`); the Player stays the clock and the inset follows its `frame` events
+  (`syncStep`, pure: paused = pause and seek to the same frame; playing = play at the Player's rate,
+  seek when more than 0.35 s off, nudge the rate by up to 12 % between 0.06 and 0.35 s, since seeking a
+  playing video stalls it). Measured in headless Chromium on the real proxy: 0.05 s apart after 2 s of play.
 * **Keys** (only while the tab is open; the Viewer's shortcuts are off then): Space / K play-pause,
-  N / P next / previous rally, ← / → ±2 s, , / . ±1 frame (pauses), ↑ / ↓ speed, S slow motion, 1–4 presets.
+  N / P next / previous rally, ← / → ±2 s, , / . ±1 frame (pauses), ↑ / ↓ speed, S slow motion, 1–4 presets, V video inset.
 
 **Shot Explorer** (`?view=explorer`; the retired `?view=shots` opens it too) filters the shots and
 draws every matching ball flight on a top-down court. It replaced the Shots (placement) tab.
@@ -347,6 +356,7 @@ shows the active tab's title when that tab is in the menu.
 | `player.on(evt, cb)` | `frame`(t), `rally`(rally or null), `playlist`, `play`, `pause`, `seek`, `rate`, `source`; returns an unsubscribe function (call it in `unmount`) |
 | `player.playlist(items, {label, autoplay = true, showViewer = true, id?})` | play clips: rally ids (`["R003", "R017"]`, padded like condensed mode) or segments (`[{t0, t1, rally_id?}]`, played as given). Switches to the Viewer tab. `id` names the playlist for deep links (`?playlist=`); only ids that `analyses/highlights.js` resolves are restorable. |
 | `player.clearPlaylist()`, `seekRally(id)`, `nextRally()`, `prevRally()`, `rallyNow()` | |
+| `player.videoSource()` | `{ url, offset }` of the video the clock plays, or null on the simulated clock (a second element on the same file: Rally replay inset, Serves gallery frames) |
 
 The Viewer pauses when another tab opens.
 

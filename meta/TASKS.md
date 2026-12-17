@@ -96,3 +96,30 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [ ] Web: timeline phase bands (Warm-up / Set 1 / Set 2 / Practice from `match.phases[].sets`), practice rallies drawn distinct (hatched/grey) on the ribbon; condensed mode should skip practice unless the toggle is on
 - [ ] Web: Rallies table / Review queue: show the phase; keep practice out of the review queue
 - [ ] Check Highlights / Momentum / Serves on match-only data in the browser (they read `rallies()` = points, so practice is already out)
+
+## Stats uncertainty, reaction, replay inset, serves gallery, Progress (2026-12-17, web agent)
+- [x] Rate uncertainty in Stats + Player card (`analyses/uncertainty.js`, `comparison.js BASIS`, `row.unc`; docs/ANALYSES.md "Uncertainty of a rate")
+- [x] `reaction` analysis + Insights rules `reaction-delay`, `first-step`, `recovery` (tests/analyses/reaction.mjs)
+- [x] Rally replay video inset (`views/videoinset.js`, tests/views/videoinset.mjs)
+- [x] Serves: 1st/2nd filter, Play all, serve gallery with frame grabs (`views/framegrab.js`)
+- [ ] **Progress view (multi-match)**, not started in the repo. Design worked out:
+  - pure `web/js/views/progressdata.js`: `PROGRESS_KEYS = ["hits", "outcomes", "zones", "movement"]`;
+    `matchMetrics(match, results, meta)` per player: hits (`hits.players[p].hits.v`), % in
+    (`outcomes.players[p].inPct`), errors per point played (`outcomes…errors.v` / points where the
+    player is in `rallyLineup`, `util.js rallies` = match-phase points only), net time
+    (`zones.players[p].share.net`), top speed (`movement…topSpeed`), each with its n;
+    `trends(entries)` groups players by `nameKey(name)` (trimmed, lower-case) across matches in
+    `recorded_at` order (both current matches share the same timestamp: tie-break by id);
+    `isDefaultName` ("Player 3") to warn that default names link seats, not people.
+  - view `views/progress.js` (registry after Player card): fetch `/api/matches`; the open match
+    from `ctx.match` + `run`; every other match sequentially via `analyses/client.js
+    openMatch(id)` → `analyses.ready(PROGRESS_KEYS)` → read `run(m, k)` → `analyses.dispose()`,
+    cached per session; table of matches (synthetic badge, "Open" link), one small line chart per
+    metric with a line per player; "Include synthetic matches" checkbox (default off); friendly
+    empty state + this match's table when fewer than two matches share a player name.
+  - tests: synthetic + real + degraded through matchMetrics/trends; Playwright with
+    `page.route("**/data/*/overrides.json")` giving the same names in both matches (e.g. synthetic
+    P3 renamed to the real P1's name) to show trend lines, and once without for the empty state.
+- [ ] Serve gallery: far-end servers are small at the 2.5× crop; zoom by contact depth (more for the far end).
+- [ ] Uncertainty elsewhere: Insights headlines ("based on N, x% low-confidence"), Serves tables, Rallies.
+- [ ] `reaction` runs once per line-up slice for the team columns (~0.1 s each on the real match); share per-event results with the slices if it matters.

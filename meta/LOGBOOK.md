@@ -434,3 +434,24 @@
     set 1 with set 2 (rallies() = points): nothing significant. Coordination shows 2 pairings.
   - Tests: score-model end weights, match outcomes, configured result reproduced (real-data
     invariant), practice rallies never tallied (JS + parity cases), upgrade /1,/2 -> /3.
+
+## 2026-12-17 web agent: uncertainty, reaction, replay inset, serves gallery
+- **Stats uncertainty** (1deb4b5): every rate cell in the comparison table and the Player card has N, a
+  90% Wilson interval drawn as a thin 0–100 % bar under the value, and the low-confidence share of the
+  data behind it (basis per row: shots / serves / points / bounces / tracks); N < 10 greyed; time
+  shares get no interval (seconds are not independent events). Real match: 112 interval bars, 5 cells
+  greyed (2nd serves in, mostly); shot low-confidence ~4 %, points ~1 % after the phase change.
+- **Reaction** (1deb4b5): `analyses/reaction.js`. Real match (before the practice split): time to get
+  moving 0.53–0.66 s median (n 182–247 per player), 9–19 % already moving at the hit, first step towards
+  the ball 72–82 %, in position when the opponents hit back P1 95 %, P2 43–46 %, P3 71 %, P4 58 %. The 5 Hz
+  limit: speed per 0.2 s step, onset interpolated between step midpoints (±0.1 s), includes acceleration
+  to 1.2 m/s. Insights (BH q 0.1): recovery P1 strength / P2 weakness and reaction-delay P4 strength
+  pass. Recovery is confounded with style (no-man's land counts as out of position); the detail says so.
+- **Rally replay video inset** (efa121d): muted second `<video>`, follows the Player (`syncStep`:
+  seek > 0.35 s, rate nudge 0.06–0.35 s). Playwright on the proxy: inset 548.25 vs Player 548.30 after
+  2 s of play; drag and × work.
+- **Serves** (5b63b5d): 1st / 2nd filter, Play all (21 second serves on the real match), serve gallery:
+  48 frames grabbed at the contacts in ~10 s headless, cropped around the server; first version missed
+  that the proxy loads after the views mount (gallery now redraws on the Player's `source` event).
+- Not done: **Progress view** (multi-match). Stopped for the day; design in meta/TASKS.md.
+- scripts/test.sh: 26 suites green.

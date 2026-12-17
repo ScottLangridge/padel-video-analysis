@@ -10,13 +10,13 @@ Status: [ ] idea · [~] in progress · [x] shipped · [-] rejected (why)
 - [x] **Pressure points** (shipped: `pressure`; needs confident scores): performance on break points / game points / deuce (from the score model).
 - [x] **Error map** (shipped: `error-map` data + rules, drawn on a court in the Player card): where on court each player makes errors from (contact position), and what kind.
 - [x] **Return of serve** (shipped: `returns` per serve side, depth from the bounce or the next contact, errors, points won by depth; 3 Insights rules) stats: return depth, return errors, points won when returning.
-- [~] **Movement** (shipped: distance per point, top speed validated and recomputed from raw 0.4 s displacements, sprints ≥ 3 m/s; not yet reaction time / split step): sprint counts, top speed, reaction time after the opponent's hit, split-step proxy, distance per point.
+- [x] **Movement** (shipped: distance per point, top speed validated and recomputed from raw 0.4 s displacements, sprints ≥ 3 m/s; `reaction`: time to get moving after the opponents' hit, already-moving share, first-step direction, recovery to a good position, 3 Insights rules; split step itself is below what 5 Hz resolves): sprint counts, top speed, reaction time after the opponent's hit, split-step proxy, distance per point.
 - [x] **Partner coordination** (shipped: `coordination` + 4 Insights rules; middle winners wait for ball landing points): lateral spacing, "moving together" correlation, gap exposure (middle shots between partners).
 - [~] **Fatigue/trend over match** (shipped: set 1 vs last set running and error rate in Insights): per-set trends (speed, error rate, rally length).
 
 ## Views
 - [x] **Rally replay 2D/3D** (shipped: Rally replay tab, canvas 3D with presets incl. the video camera's own view, physics-filled ball dashed, synced to the video): animated top-down (or simple three-axis 3D) replay of the ball path with height, players, bounce marks; scrub synced to the video.
-  - [ ] Picture-in-picture of the video inside the replay (the `<video>` lives in the Viewer pane; needs a shared stage or a second muted element on the same clock).
+  - [x] Picture-in-picture of the video inside the replay (shipped: draggable muted second `<video>` synced to the Player, V toggles).
   - [x] 0.25× slow motion (shipped: 0.25 in `SPEEDS`, S toggles slow motion in the Viewer and the replay).
   - [ ] Ball speed readout and per-flight speed / spin estimate from the fitted chain (`flights[].chain` in ball.json is not exported to tracks.json yet).
   - [ ] Player pose / racket from the boxes (bbox height as a crouch proxy) instead of fixed capsules.
@@ -24,7 +24,7 @@ Status: [ ] idea · [~] in progress · [x] shipped · [-] rejected (why)
   - [x] Merged with the older Shots (placement) tab (shipped: Colour by outcome with landing markers, Breakdown panel; `?view=shots` redirects).
   - [ ] Filter by bounce zone (where it landed) and by rally result; lasso a court region to filter.
   - [ ] Speed and net clearance distributions per player (histograms) next to the tiles.
-- [ ] **Serve view** (exists): add per-serve video thumbnails / "play all".
+- [x] **Serve view** (shipped: 1st / 2nd filter, Play all, serve gallery with frames grabbed at the contact).
 - [ ] **Compare players**: radar chart + side-by-side table (exists in part).
 - [x] **Highlights reel** (shipped: Highlights tab, also best points, winners per player, comebacks; one-click condensed reel): auto playlist of the longest rallies, winners, best points (rally length × winner).
 - [x] **Player card** (shipped: printable, stats vs match average, heatmap / serve / error map thumbnails): per player, a one-page summary with strengths/weaknesses.
@@ -36,6 +36,7 @@ Status: [ ] idea · [~] in progress · [x] shipped · [-] rejected (why)
   - [ ] "Worst first" ordering for Points I lost (errors by the player first, then net / transition losses), and a per-player "what cost me points" summary built from the verified answers.
   - [ ] Shot-level verdicts in the queue (wrong hitter of the error shot, shot type), and a reviewer name in the override annotations when several people check one match.
 - [ ] Correction UI (shipped v1): extend to hitter fixes, shot type, end reason, bulk "confirm" mode; recompute the score client-side.
-- [ ] Confidence everywhere: stats show ± or a "based on N, X% low-confidence" note.
+- [~] Confidence everywhere (shipped in Stats and Player card: N, 90% Wilson interval bar, low-confidence share, grey below N 10; not yet in Insights headlines, Serves, Rallies).
+- [ ] **Multi-match Progress view**: list /api/matches, per-player trend lines (hits, % in, errors per point, net time, top speed) matched by name; see TASKS.md (started, not shipped).
 - [ ] One-command pipeline for a new video: `python3 pipeline/run.py --video <file>`, including calibration guidance and the Astra budget estimate before spending.
 - [ ] Progress/status page in the app showing pipeline stage status and data coverage.
