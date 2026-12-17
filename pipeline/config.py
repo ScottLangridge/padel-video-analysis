@@ -16,7 +16,7 @@ Usage from a stage:
     import config as C
     cfg = C.load(match)                       # dict, {} parts when absent
     C.lineups(match) -> [{"from_s", "to_s", "teams", "near", "evidence"}]
-    C.lineup_at(lus, t), C.team_of(lus, "P2", t)
+    C.lineup_at(lus, t), C.team_of(lus, "P2", t), C.team_in(teams, "P2")
     C.phases(match) -> [{"kind", "t0", "t1", ...}] | None;  C.phase_at(phs, t)
 
 CLI:
@@ -227,8 +227,13 @@ def lineup_at(lus: list[dict], t: float) -> dict:
     return [x for x in lus if t >= x["from_s"]][-1] if t >= lus[0]["from_s"] else lus[0]
 
 
+def team_in(teams: dict, player: str | None) -> str | None:
+    """The team of a line-up {"A": [pid, pid], "B": [...]} that holds player, or None."""
+    return next((k for k, ps in teams.items() if player in ps), None)
+
+
 def team_of(lus: list[dict], player: str, t: float) -> str:
-    return next((k for k, ps in lineup_at(lus, t)["teams"].items() if player in ps), "unknown")
+    return team_in(lineup_at(lus, t)["teams"], player) or "unknown"
 
 
 def straddles(lus: list[dict], t0: float, t1: float, cos: list[dict] | None = None) -> bool:

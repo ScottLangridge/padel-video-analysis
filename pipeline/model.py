@@ -61,7 +61,6 @@ COURT = {
 ZONES = [("net", 4.5), ("mid", 7.0), ("back", math.inf)]   # |y| upper bounds; rationale in web/js/config.js ZONES
 
 TEAMS = ("A", "B")
-SIDES = ("near", "far")
 SOURCES = ("astra", "cv", "audio", "fused", "manual", "synthetic")
 END_REASONS = ("winner", "error", "out_left", "out_right", "out_back", "net",
                "double_fault", "let", "unknown")
@@ -80,8 +79,6 @@ WALLS = ("back_glass", "side_glass", "side_mesh", "unknown")
 SEGMENT_KINDS = ("warmup", "play", "dead", "changeover", "break", "unknown")
 # Session phases (SCHEMA.md §3.3): only rallies in a "match" phase (or without a phase) are points.
 PHASE_KINDS = ("warmup", "match", "practice")
-
-Vec2 = list  # [x, y]
 
 
 # ---------------------------------------------------------------------------
