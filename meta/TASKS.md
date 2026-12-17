@@ -30,10 +30,12 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [ ] Fusion → data/<m>/match.json
 
 ## Phase 6–7: Web app + analyses
-- [ ] Viewer: condensed playback, rally timeline, skip controls
-- [ ] Overlays: ball trail, bounces, players
-- [ ] Minimap
-- [ ] Stats + comparison table
-- [ ] Serve view, heatmaps, shot placement, momentum
+- [x] Viewer: condensed playback, rally timeline, skip controls (synthetic data)
+- [x] Overlays: ball trail, bounces, players
+- [x] Minimap
+- [x] Stats + comparison table (13 analyses, 6 views)
+- [x] Serve view, heatmaps, shot placement, momentum
+- [ ] /api/matches must only list dirs with match.json; default to the real match once built
+- [ ] Verify real H.264 proxy playback (headless Chromium lacks H.264; Astra record_localhost QA)
 
 ## Phase 8–9: QA + polish
