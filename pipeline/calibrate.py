@@ -39,6 +39,9 @@ import sys
 import cv2
 import numpy as np
 
+sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import model as M  # noqa: E402  (the canonical projection code: lens, homography, 3D camera)
+
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION = "1.0"
 
@@ -199,19 +202,17 @@ def landmarks_from_lines(lines: dict, guides: dict) -> dict:
 # ---------------------------------------------------------------------------
 
 def undistort_px(pts, K, dist):
-    """Raw px -> ideal pinhole px (same K)."""
-    pts = np.asarray(pts, np.float64).reshape(-1, 1, 2)
-    return cv2.undistortPoints(pts, K, dist, P=K).reshape(-1, 2)
+    """Raw px (N x 2) -> ideal pinhole px (same K). The lens model itself lives in pipeline/model.py."""
+    pts = np.asarray(pts, np.float64).reshape(-1, 2)
+    u, v = M.undistort_px(pts[:, 0], pts[:, 1], K, dist)
+    return np.c_[u, v]
 
 
 def distort_px(pts, K, dist):
-    """Ideal pinhole px -> raw px."""
+    """Ideal pinhole px (N x 2) -> raw px. The lens model itself lives in pipeline/model.py."""
     pts = np.asarray(pts, np.float64).reshape(-1, 2)
-    Ki = np.linalg.inv(K)
-    nrm = (np.c_[pts, np.ones(len(pts))] @ Ki.T)
-    obj = np.c_[nrm[:, :2], np.ones(len(pts))]
-    out, _ = cv2.projectPoints(obj, np.zeros(3), np.zeros(3), K, dist)
-    return out.reshape(-1, 2)
+    u, v = M.distort_px(pts[:, 0], pts[:, 1], K, dist)
+    return np.c_[u, v]
 
 
 def fit_lens(samples: dict, K: np.ndarray):
@@ -317,11 +318,7 @@ class CameraModel:
 
     def __init__(self, P, K, dist, size):
         self.P, self.K, self.dist, self.size = P, K, dist, size
-        k1, k2, k3 = dist[0], dist[1], dist[4]
-        rr = np.linspace(0, 5, 2001)
-        dr = 1 + 3 * k1 * rr ** 2 + 5 * k2 * rr ** 4 + 7 * k3 * rr ** 6
-        bad = np.nonzero(dr < 0.2)[0]
-        self.r_fold = float(rr[bad[0]]) if len(bad) else 5.0   # normalised radius where it stops being monotone
+        self.r_fold = M.lens_fold_radius(dist)   # normalised radius where the lens stops being monotone
 
     def ideal(self, pts3):
         return project3d(self.P, np.asarray(pts3, float))
@@ -498,29 +495,6 @@ def pose_dict(K, rvec, tvec):
 
 
 # ---------------------------------------------------------------------------
-# Helpers for consumers of calibration.json (need opencv; pipeline/model.py has the stdlib H helpers)
-# ---------------------------------------------------------------------------
-
-def court_from_px_precise(cal: dict, px) -> np.ndarray:
-    """Raw source px (N x 2) -> court metres on the ground, with the lens model. Falls back to the
-    plain homography if the calibration has no lens model."""
-    lens = cal.get("ext", {}).get("lens")
-    px = np.asarray(px, float).reshape(-1, 2)
-    if not lens:
-        return cv2.perspectiveTransform(px[None], np.array(cal["H_px_to_court"]))[0]
-    u = undistort_px(px, np.array(lens["K"]), np.array(lens["dist"]))
-    return cv2.perspectiveTransform(u[None], np.array(lens["H_undistorted_px_to_court"]))[0]
-
-
-def px_from_court3d(cal: dict, xyz) -> np.ndarray:
-    """Court metres (N x 3, z up) -> raw source px, with the lens model (e.g. a ball at height z)."""
-    cam, lens = cal["ext"]["camera"], cal["ext"]["lens"]
-    out, _ = cv2.projectPoints(np.asarray(xyz, float).reshape(-1, 3), np.array(cam["rvec"]),
-                               np.array(cam["tvec"]), np.array(lens["K"]), np.array(lens["dist"]))
-    return out.reshape(-1, 2)
-
-
-# ---------------------------------------------------------------------------
 # Main
 # ---------------------------------------------------------------------------
 
@@ -669,30 +643,31 @@ def main(argv=None):
         ext["lens"] = {
             "model": "OpenCV radial [k1, k2, p1, p2, k3] (p1 = p2 = 0) with the camera K, "
                      "fitted so that every court line is straight (plumb-line)",
+            # DEPRECATED duplicates of calibration.distortion / calibration.camera, kept only until
+            # pipeline/players.py reads the schema fields through pipeline/model.py. Do not use.
             "K": r(K, 3), "dist": r(dist, 6), "fold_radius_normalised": round(cam.r_fold, 3),
-            "line_straightness": lens_stats,
-            "H_raw_vs_lens_model": H_vs_lens,
             "H_undistorted_px_to_court": r(Hu_p2c, 10),
             "H_court_to_undistorted_px": r(Hu_c2p, 8),
-            "usage": "precise px->court: cv2.undistortPoints(px, K, dist, P=K) then H_undistorted_px_to_court. "
-                     "The top-level H (raw px) is within H_raw_vs_lens_model of this everywhere visible; "
-                     "the error concentrates at the bottom corners of the frame (near half, by the side walls).",
+            "line_straightness": lens_stats,
+            "H_raw_vs_lens_model": H_vs_lens,
+            "usage": "the lens model is calibration.distortion (schema); use pipeline/model.py court_from_px / "
+                     "px_from_court / px_from_court3d. The top-level H (raw px) is within H_raw_vs_lens_model of it "
+                     "everywhere visible; the error concentrates at the bottom corners of the frame.",
         }
         ext["camera"] = {
             "model": "pinhole on undistorted px, square pixels, zero skew. f, principal point and pose "
                      "fitted to the 10 ground landmarks plus the net tape top (0.88 m centre, 0.92 m posts), "
                      "alternating with the lens fit",
             "fit": cam_fit,
-            "K": r(K, 3),
+            "K": r(K, 3), "rvec": r(pose["rvec"].ravel(), 6), "tvec": r(pose["tvec"].ravel(), 4),  # DEPRECATED dup
             "focal_px": round(f, 1),
             "hfov_deg_pinhole": round(float(np.degrees(2 * np.arctan(size[0] / 2 / f))), 1),
-            "rvec": r(pose["rvec"].ravel(), 6), "tvec": r(pose["tvec"].ravel(), 4),
             "position_m": r(pose["C"], 3),
             "height_m": round(float(pose["C"][2]), 2),
             "tilt_below_horizontal_deg": round(pose["tilt_deg"], 1),
             "P": r(pose["P"], 6),
             "P_note": "3x4, court metres (x, y, z up) -> UNDISTORTED px: [u v w] = P [x y z 1]. "
-                      "For raw video px apply the lens: cv2.projectPoints(X, rvec, tvec, K, dist).",
+                      "For raw video px use pipeline/model.py px_from_court3d (calibration.camera + distortion).",
             "pnp_reprojection_error_px_rms": round(float(np.sqrt(np.mean(pose["err"] ** 2))), 3),
             "pnp_reprojection_error_px": {k: round(float(e), 2) for k, e in zip(names, pose["err"])},
         }
@@ -702,7 +677,11 @@ def main(argv=None):
         "H_court_to_px": r(H_c2p, 8),
         "keypoints": keypoints,
         "reprojection_error_px": round(rms, 2),
-        "distortion": None,
+        "distortion": ({"model": "opencv5", "K": r(K, 3), "dist": r(dist, 6),
+                        "fold_radius": round(cam.r_fold, 3),
+                        "H_undistorted_px_to_court": r(Hu_p2c, 10),
+                        "H_court_to_undistorted_px": r(Hu_c2p, 8)} if cam else None),
+        "camera": ({"rvec": r(pose["rvec"].ravel(), 6), "tvec": r(pose["tvec"].ravel(), 4)} if cam else None),
         "source": "cv",
         "confidence": conf,
         "ext": ext,

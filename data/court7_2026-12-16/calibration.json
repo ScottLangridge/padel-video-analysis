@@ -220,7 +220,80 @@
   }
  ],
  "reprojection_error_px": 1.03,
- "distortion": null,
+ "distortion": {
+  "model": "opencv5",
+  "K": [
+   [
+    590.509,
+    0.0,
+    942.344
+   ],
+   [
+    0.0,
+    590.509,
+    598.569
+   ],
+   [
+    0.0,
+    0.0,
+    1.0
+   ]
+  ],
+  "dist": [
+   0.049012,
+   -0.046578,
+   0.0,
+   0.0,
+   0.00853
+  ],
+  "fold_radius": 5.0,
+  "H_undistorted_px_to_court": [
+   [
+    -0.0660943091,
+    -0.0013371566,
+    63.1016690549
+   ],
+   [
+    -0.0033398396,
+    0.1679580828,
+    -64.2448942401
+   ],
+   [
+    0.0002518349,
+    -0.012877901,
+    1.0
+   ]
+  ],
+  "H_court_to_undistorted_px": [
+   [
+    59.37409121,
+    73.05182276,
+    946.60237278
+   ],
+   [
+    1.15611387,
+    7.38239812,
+    401.32867182
+   ],
+   [
+    -6.415e-05,
+    0.07667279,
+    1.0
+   ]
+  ]
+ },
+ "camera": {
+  "rvec": [
+   2.275677,
+   0.023369,
+   0.01055
+  ],
+  "tvec": [
+   0.0728,
+   -3.3184,
+   9.9333
+  ]
+ },
  "source": "cv",
  "confidence": 0.9,
  "ext": {
@@ -885,31 +958,6 @@
   ],
   "lens": {
    "model": "OpenCV radial [k1, k2, p1, p2, k3] (p1 = p2 = 0) with the camera K, fitted so that every court line is straight (plumb-line)",
-   "K": [
-    [
-     590.509,
-     0.0,
-     942.344
-    ],
-    [
-     0.0,
-     590.509,
-     598.569
-    ],
-    [
-     0.0,
-     0.0,
-     1.0
-    ]
-   ],
-   "dist": [
-    0.049012,
-    -0.046578,
-    0.0,
-    0.0,
-    0.00853
-   ],
-   "fold_radius_normalised": 5.0,
    "line_straightness": {
     "far_back": {
      "median_px": 0.14,
@@ -962,6 +1010,32 @@
      -9.0
     ]
    },
+   "usage": "the lens model is calibration.distortion (schema); use pipeline/model.py court_from_px / px_from_court / px_from_court3d. The top-level H (raw px) is within H_raw_vs_lens_model of it everywhere visible; the error concentrates at the bottom corners of the frame.",
+   "K": [
+    [
+     590.509,
+     0.0,
+     942.344
+    ],
+    [
+     0.0,
+     590.509,
+     598.569
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "dist": [
+    0.049012,
+    -0.046578,
+    0.0,
+    0.0,
+    0.00853
+   ],
+   "fold_radius_normalised": 5.0,
    "H_undistorted_px_to_court": [
     [
      -0.0660943091,
@@ -996,7 +1070,7 @@
      1.0
     ]
    ],
-   "usage": "precise px->court: cv2.undistortPoints(px, K, dist, P=K) then H_undistorted_px_to_court. The top-level H (raw px) is within H_raw_vs_lens_model of this everywhere visible; the error concentrates at the bottom corners of the frame (near half, by the side walls)."
+   "deprecated": "K/dist/H/rvec/tvec here duplicate calibration.distortion and calibration.camera; kept until pipeline/players.py uses pipeline/model.py"
   },
   "camera": {
    "model": "pinhole on undistorted px, square pixels, zero skew. f, principal point and pose fitted to the 10 ground landmarks plus the net tape top (0.88 m centre, 0.92 m posts), alternating with the lens fit",
@@ -1005,35 +1079,8 @@
     "net_tape_rms_px": 0.724,
     "net_tape_points": 44
    },
-   "K": [
-    [
-     590.509,
-     0.0,
-     942.344
-    ],
-    [
-     0.0,
-     590.509,
-     598.569
-    ],
-    [
-     0.0,
-     0.0,
-     1.0
-    ]
-   ],
    "focal_px": 590.5,
    "hfov_deg_pinhole": 116.8,
-   "rvec": [
-    2.275677,
-    0.023369,
-    0.01055
-   ],
-   "tvec": [
-    0.0728,
-    -3.3184,
-    9.9333
-   ],
    "position_m": [
     -0.003,
     -9.716,
@@ -1061,7 +1108,7 @@
      9.933292
     ]
    ],
-   "P_note": "3x4, court metres (x, y, z up) -> UNDISTORTED px: [u v w] = P [x y z 1]. For raw video px apply the lens: cv2.projectPoints(X, rvec, tvec, K, dist).",
+   "P_note": "3x4, court metres (x, y, z up) -> UNDISTORTED px: [u v w] = P [x y z 1]. For raw video px use pipeline/model.py px_from_court3d (calibration.camera + distortion).",
    "pnp_reprojection_error_px_rms": 0.951,
    "pnp_reprojection_error_px": {
     "far_left_corner": 0.39,
@@ -1074,7 +1121,35 @@
     "near_service_left": 0.4,
     "near_service_right": 0.23,
     "near_T": 0.18
-   }
+   },
+   "K": [
+    [
+     590.509,
+     0.0,
+     942.344
+    ],
+    [
+     0.0,
+     590.509,
+     598.569
+    ],
+    [
+     0.0,
+     0.0,
+     1.0
+    ]
+   ],
+   "rvec": [
+    2.275677,
+    0.023369,
+    0.01055
+   ],
+   "tvec": [
+    0.0728,
+    -3.3184,
+    9.9333
+   ],
+   "deprecated": "K/dist/H/rvec/tvec here duplicate calibration.distortion and calibration.camera; kept until pipeline/players.py uses pipeline/model.py"
   },
   "provenance": {
    "name": "calibrate",

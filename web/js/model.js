@@ -9,6 +9,7 @@
 // works in Node too (handy for tests and analysis scripts).
 
 import { zoneOf, courtHalf, DATA_BASE, PLAYER_COLOURS, TEAM_NAMES } from "./config.js";
+import * as geo from "./geometry.js";
 
 const COLLECTIONS = ["players", "rallies", "shots", "events", "segments"];
 const LOCAL_KEY = (id) => `padel.overrides.${id}`;
@@ -381,28 +382,23 @@ export function sideOf(match, rally, playerId) {
 }
 
 // ---------------------------------------------------------------------------
-// Homography helpers (SCHEMA.md §3.2)
+// Projection (SCHEMA.md §3.2). The implementation is web/js/geometry.js (a port of
+// pipeline/model.py, checked by tests/geometry); these take the match for convenience.
 // ---------------------------------------------------------------------------
 
-function applyH(H, x, y) {
-  const w = H[2][0] * x + H[2][1] * y + H[2][2];
-  return [(H[0][0] * x + H[0][1] * y + H[0][2]) / w, (H[1][0] * x + H[1][1] * y + H[1][2]) / w];
+/** Image px [u, v] -> court [x, y] on the ground, lens-aware. imageSize: size px refers to, if not calibration's. */
+export function courtFromPx(match, px, imageSize = null) {
+  return geo.courtFromPx(match.calibration, px, imageSize);
 }
 
-/** Image px [u, v] -> court [x, y]. imageSize: size of the image px refers to (if not calibration's). */
-export function courtFromPx(match, [u, v], imageSize = null) {
-  const c = match.calibration;
-  if (!c) return null;
-  if (imageSize) { u *= c.image_size[0] / imageSize[0]; v *= c.image_size[1] / imageSize[1]; }
-  return applyH(c.H_px_to_court, u, v);
+/** Court [x, y] -> image px [u, v] (in calibration space, or scaled to imageSize), lens-aware. */
+export function pxFromCourt(match, court, imageSize = null) {
+  return geo.pxFromCourt(match.calibration, court, imageSize);
 }
 
-/** Court [x, y] -> image px [u, v] (in calibration space, or scaled to imageSize). */
-export function pxFromCourt(match, [x, y], imageSize = null) {
-  const c = match.calibration;
-  if (!c) return null;
-  const [u, v] = applyH(c.H_court_to_px, x, y);
-  return imageSize ? [u * imageSize[0] / c.image_size[0], v * imageSize[1] / c.image_size[1]] : [u, v];
+/** Court [x, y, z] (z up) -> image px through the 3D camera; null without a camera (unless z = 0). */
+export function pxFromCourt3d(match, xyz, imageSize = null) {
+  return geo.pxFromCourt3d(match.calibration, xyz, imageSize);
 }
 
 /** Source-video px -> displayed element px (for overlays on a scaled <video>). */
