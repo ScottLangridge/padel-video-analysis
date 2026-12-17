@@ -22,9 +22,8 @@ What is recomputed (deterministic, no Astra, no network, no detector):
              then scripts/ball-bench.mjs on the shadow's fused match / tracks.json in every label
              mode (default, --validation, --random, --random --split test; each with and without
              --errors) and on its fresh ball.json (pipeline/bench/*.txt). The 720p proxy must be
-             linked (ball_sync.align would skip the sync silently): checked. `ball.py track` is NOT
-             covered (multi-hour, and contact_grid's shared default-argument RNG makes it depend on
-             which worker ran which rally).
+             linked (ball_sync.align would skip the sync, with only a warning): checked. `ball.py
+             track` is NOT covered (multi-hour).
   model      pipeline/model.py on every match.json (committed snapshot and recomputed), with and
              without overrides.json: validate() issues, load_match_dict (normalised) and the
              Match.from_dict().to_dict() round trip
@@ -294,13 +293,13 @@ def section_bench(out: Path, root: Path, log: list) -> None:
 
 
 def require_p720(root: Path) -> None:
-    """ball.py export -> ball_sync.align skips the proxy sync SILENTLY when the 720p proxy is
-    missing: refuse to run without it (it is linked from the real file)."""
+    """ball.py export -> ball_sync.align skips the proxy sync (export only warns) when the 720p
+    proxy is missing: refuse to run without it (it is linked from the real file)."""
     cfg = json.loads((root / "data" / M / "match_config.json").read_text())
     rel = ((cfg.get("video") or {}).get("proxy") or {}).get("path") or f"work/{M}/proxy/match_720p25.mp4"
     p = root / rel
     if not p.is_file():
-        raise RuntimeError(f"shadow has no 720p proxy {rel} (ball_sync.align would skip the sync silently)")
+        raise RuntimeError(f"shadow has no 720p proxy {rel} (ball_sync.align would skip the sync)")
     links = json.loads((INPUTS / "links.json").read_text())
     if rel not in links or not Path(links[rel]["target"]).samefile(p.resolve()):
         raise RuntimeError(f"shadow 720p proxy {rel} is not the one recorded in inputs/links.json")

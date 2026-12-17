@@ -8,6 +8,8 @@ from __future__ import annotations
 
 import json
 import os
+import sys
+from collections import Counter
 
 import numpy as np
 
@@ -186,20 +188,24 @@ def load_scored_candidates(cache: BallCache, rec: dict) -> np.ndarray | None:
     return np.column_stack((candidates[:, :3], scores))
 
 
-def overlay_samples(match: str, rec: dict, cam: Camera, sm: dict):
+NO_IMAGE_TRACK = "no candidate/verifier cache: image columns are the 3D projection"
+
+
+def overlay_samples(match: str, rec: dict, cam: Camera, sm: dict) -> str | None:
     """Set the image-space columns of the rally samples sm (u, v, image_conf, image_run) from the
-    image track, leaving the 3D estimates and events untouched."""
+    image track, leaving the 3D estimates and events untouched. Returns None when the image track
+    was built and synced to the proxy, else why not (NO_IMAGE_TRACK or a ball_sync.SKIP_*)."""
     # Without the candidate and verifier caches (e.g. `track --skip-verifier`) the image columns
     # keep the 3D projection and its confidence, with one run per physics flight.
     sm["image_conf"] = sm["conf"]
     sm["image_run"] = np.where(sm["flight"] < 0, np.nan, sm["flight"])
     rows = load_scored_candidates(BallCache(match), rec)
     if rows is None:
-        return
+        return NO_IMAGE_TRACK
     fps = rec["fps"]
     frames = np.arange(round(rec["t0"] * fps), round(rec["t1"] * fps))
     if not len(frames):
-        return
+        return NO_IMAGE_TRACK
 
     def side(uv):
         # Floor point beyond SIDE_X of the centre line, in front of the camera.
@@ -209,10 +215,22 @@ def overlay_samples(match: str, rec: dict, cam: Camera, sm: dict):
     image = ball_image.image_samples(rows, frames, cam.size[1] / ball_image.DECODER_REF_HEIGHT, fps,
                                      size=cam.size, side=side)
     image["t"] = frames / fps
-    ball_sync.align(match, image, rec)
+    skipped = ball_sync.align(match, image, rec)
     idx = np.clip(np.rint(sm["t"] * fps).astype(int) - frames[0], 0, len(frames)-1)
     for k in ("u", "v", "image_conf", "image_run"):
         sm[k] = image[k][idx]
+    return skipped
+
+
+def report_overlay_skips(skips: Counter, n_rallies: int, out=sys.stderr) -> None:
+    """Say how many rallies' image columns were not synced to the proxy, and why (B-12: this used
+    to happen silently). A match-wide reason (no proxy, fps ratio) or a missing image track is a
+    WARNING: the overlay of that ball.json is off by up to a frame from the proxy pictures. A few
+    short or peak-less windows are normal and only noted."""
+    for why, n in sorted(skips.items()):
+        loud = why in ball_sync.MATCH_WIDE_SKIPS or why == NO_IMAGE_TRACK
+        print(f"[ball] {'WARNING: ' if loud else ''}proxy sync skipped for {n} of {n_rallies} rallies: {why}",
+              file=out, flush=True)
 
 
 # ---------------------------------------------------------------------------
@@ -322,9 +340,12 @@ def export(match: str, rate_hz: float = 25.0) -> str:
              "spans": [], "source": "cv"}
     events, flights, rallies = [], [], []
     last_t1 = -1e9
+    skips = Counter()
     for r in good:
         sm = rally_samples(r, cam, rate_hz)
-        overlay_samples(match, r, cam, sm)
+        why = overlay_samples(match, r, cam, sm)
+        if why:
+            skips[why] += 1
         span, last_t1 = track_span(sm, r["id"], last_t1, rate_hz)
         if span is not None:
             group["spans"].append(span)
@@ -344,4 +365,5 @@ def export(match: str, rate_hz: float = 25.0) -> str:
            "flights": flights, "rallies": sorted(rallies, key=lambda r: r.get("t0", 0)),
            "windows": [{"t0": r["t0"], "t1": r["t1"]} for r in good]}
     jsonio.write_json(cache.out, doc, indent=None, separators=(",", ":"))
+    report_overlay_skips(skips, len(good))
     return cache.out

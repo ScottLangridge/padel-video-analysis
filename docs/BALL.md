@@ -88,7 +88,11 @@ Still or slow blobs are not removed. On the labelled frames most of them were ou
 `ball_sync.py` compares the source track with motion peaks in the playback proxy before
 sampling the result at 25 Hz. Without a proxy, export uses the source clock. Without the
 candidate or verifier cache for a window, export retains its 3D projection and flight
-confidence. The camera may also see balls on neighbouring courts. Simultaneous balls,
+confidence. Export prints how many rallies were not synced and why
+(`[ball] WARNING: proxy sync skipped for N of M rallies: <reason>`): a missing proxy, a proxy
+fps that is not half the source fps, or a missing image track is a warning (the overlay is then
+up to a frame off the proxy pictures; ball.json is still written), while a window that is too
+short or has no motion peaks is only noted. The camera may also see balls on neighbouring courts. Simultaneous balls,
 occlusions against players and long intervals outside the frame remain ambiguous.
 
 ### Measured accuracy and known failure classes
