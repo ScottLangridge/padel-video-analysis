@@ -89,7 +89,16 @@ BALL_MIN_CONF = 0.5     # ball events below this confidence are not used (docs/B
 ADJ_R2_WEAK_CONF = 0.75
 ADJ_R2_WEAK_HOW = re.compile(r"\blob|glass", re.I)
 ADJ_R2_WEAK_SHRINK = 0.5
-SHOTS_MIN_CONF = 0.3    # default: shots.py types at/above this confidence replace Astra's (shots.json config.accept_conf wins)
+SHOTS_MIN_CONF = 0.3
+# phantom hits (filter_phantoms; fitted on data/<m>/labels/hits_audit.json by pipeline/hits_audit.py fit)
+PHANTOM_MODEL = {"mu": {"astra_conf": -2.315, "ball_quality": 0.734, "to_end_s": 4.797, "post_endings": 0.317},
+                 "sd": {"astra_conf": 0.813, "ball_quality": 0.272, "to_end_s": 3.499, "post_endings": 0.465},
+                 "w": {"astra_conf": 0.682, "ball_quality": -0.599, "to_end_s": -0.534, "post_endings": 0.314},
+                 "bias": -2.446}   # hits_audit.py fit: 82 labels, 28 phantoms, leave-one-out AUC 0.82
+PHANTOM_DROP_SCORE = 1.01  # the score alone never drops a hit (no threshold beats 50 % precision on the audit)
+PHANTOM_POST_S = 1.3       # a hit this long after the endings pass's last hit is dropped...
+PHANTOM_POST_CONF = 0.6    # ...when endings is at least this sure
+HIT_TIME_MIN_Q = 0.3       # ball flight quality needed to use its refined hit time    # default: shots.py types at/above this confidence replace Astra's (shots.json config.accept_conf wins)
 
 
 def other(t):
@@ -492,10 +501,18 @@ class Fuser:
             if dead_hits:
                 flags.append("dead_ball_hits_dropped")
             keep, et, trimmed, trim_note = self.trim_tail(ar, keep, st, et, lineup)
+            keep, phantoms = self.filter_phantoms(ar, keep)
+            if phantoms:
+                flags.append("phantom_hits_dropped")
+            # phantoms after the last kept hit: Astra's last hitter and end reason described them
+            tail_ph = bool(keep) and any(h["t"] > keep[-1]["t"] for h in phantoms)
+            if tail_ph:
+                flags.append("phantom_tail_dropped")
             er_astra = ar["end_reason"]
             er_src = None
-            if trimmed:
-                flags.append("post_point_hits_trimmed")
+            if trimmed or tail_ph:
+                if trimmed:
+                    flags.append("post_point_hits_trimmed")
                 # Astra's end reason described the post-point hits: take the endings pass's, else
                 # the ball's outcome of the new last flight, else unknown
                 E = self.endings_by_id.get(ar["id"])
@@ -540,20 +557,24 @@ class Fuser:
                     self.shot_type_stats["astra" if cv else "astra_no_cv"] += 1
                     if cv:
                         prov_type["candidates"] = {"cv": {"type": cv["type"], "confidence": cv["confidence"]}}
+                ph = h.get("_phantom")
                 shot = {"id": sid, "rally_id": rid, "index": k, "type": stype, "outcome": outcome,
                         "attempt": None, "fault_reason": "unknown" if outcome == "fault" else None,
                         "confidence": r3(h["confidence"]), "source": "astra",
-                        "prov": {"type": prov_type},
+                        "prov": {"type": prov_type, **({"phantom_score": ph["score"]} if ph else {})},
                         "ext": {"astra_type": h["shot_type"]} if stype != h["shot_type"] else {}}
+                if ph:
+                    shot["ext"]["phantom"] = ph
                 if h.get("_fixed"):
                     shot["ext"]["serve_result_astra"] = "in"
                     shot["prov"]["outcome"] = {"source": "fused", "confidence": 0.6,
                                                "note": "Astra said in, but the server served again"}
                 rshots.append(shot)
-                revents.append({"type": "hit", "t": r3(h["t"]), "px": None, "court": None, "z": None,
+                t_hit, prov_time = self.hit_time(ar["id"], h)
+                revents.append({"type": "hit", "t": t_hit, "px": None, "court": None, "z": None,
                                 "rally_id": rid, "shot_id": sid, "player": h["player"], "in": None,
                                 "pre_serve": None, "wall": None, "confidence": r3(h["confidence"]),
-                                "source": "astra", "prov": {}, "ext": {}})
+                                "source": "astra", "prov": {"time": prov_time}, "ext": {}})
             er = er_astra
             end_reason = ("error" if er in ("forced_error", "unforced_error") else er
                           if er in model.END_REASONS else "unknown")
@@ -568,7 +589,7 @@ class Fuser:
                 "score_before": None, "confidence": None, "source": "fused",
                 "prov": {"end_reason": {"source": "astra", "confidence": r3(ar.get("end_confidence"))} if not er_src else
                          {"source": "cv" if er_src == "ball" else "astra" if er_src == "endings" else "fused",
-                          "confidence": 0.6, "note": f"post-point hits cut; from {er_src} (Astra said {ar['end_reason']})"},
+                          "confidence": 0.6, "note": f"post-point or phantom hits cut; from {er_src} (Astra said {ar['end_reason']})"},
                          "sides": {"source": side_src, "confidence": 0.9 if side_src == "cv" else 0.8,
                                    "note": "player tracks" if side_src == "cv" else f"overview ({why})"},
                          "teams": {"source": "astra", "note": "line-up from the overview + stills (astra_merge)"},
@@ -580,6 +601,9 @@ class Fuser:
                         "end_confidence": ar.get("end_confidence"), "notes": ar.get("notes"),
                         "chunks": ar.get("chunks"), "flags": flags,
                         "dead_ball_hits": [{"t": h["t"], "player": h["player"]} for h in dead_hits],
+                        "dropped_hits": [{"t": h["t"], "player": h["player"], "type": h["shot_type"],
+                                          "astra_confidence": h["confidence"], **h["_phantom"]}
+                                         for h in phantoms],
                         "end_trim": {"astra_end_t": r3(float(ar["end_s"])), "note": trim_note,
                                      "hits": [{"t": h["t"], "player": h["player"], "type": h["shot_type"]}
                                               for h in trimmed]} if trim_note else None},
@@ -588,6 +612,74 @@ class Fuser:
             }
             rallies.append(rally)
         self.rallies = rallies
+
+    # --- 1c. phantom hits (docs/PIPELINE.md "Phantom hits"; audit: data/<m>/labels/hits_audit.json)
+    def filter_phantoms(self, ar, keep):
+        """Score every non-serve hit for being a phantom (no racket contact at all near Astra's
+        time) and drop the ones the evidence condemns. Returns (kept hits, dropped hits); every
+        scored hit gets h["_phantom"] = {score, terms, reason}.
+
+        score: a logistic over four features, fitted on the hand audit (PHANTOM_MODEL; leave-one-out
+        AUC ~0.85) and shifted to the audit's uniform phantom rate:
+          astra_conf   log(1.02 - Astra's confidence): Astra is less sure of phantoms
+          ball_quality the ball flight that starts at the hit (docs/BALL.md quality; 0.5 without one)
+          to_end_s     seconds to Astra's rally end (capped at 10): phantoms crowd the end
+          post_endings 1 when the hit is > 0.4 s after the endings pass's last hit
+        The score is a weight for analyses, not a verdict: on the audit no threshold drops more
+        phantoms than real hits, so the score alone drops nothing (PHANTOM_DROP_SCORE = 1).
+        Drop rule (the one the audit supports): a hit at least PHANTOM_POST_S after the endings
+        pass's last hit (endings confidence >= PHANTOM_POST_CONF, the point ended inside its clip).
+        trim_tail already cuts such hits when they are > 1.5 s after it at confidence >= 0.7 and on
+        the right team; this catches the rest (lower confidence, a team mismatch, 1.3-1.5 s)."""
+        ts = self.trim_stats
+        aid = ar["id"]
+        E = self.endings_by_id.get(aid)
+        ok = bool(E) and not E.get("already_over") and E.get("ended_in_clip") is not False
+        e_last = E.get("t_last_hit") if ok and isinstance(E.get("t_last_hit"), (int, float)) else None
+        e_conf = (E.get("confidence") or 0) if e_last is not None else 0
+        fl = {round(float(f["t_astra"]), 2): f for f in self.bt.flights.get(aid, [])}
+        M = PHANTOM_MODEL
+        out, dropped = [], []
+        for h in keep:
+            if h["shot_type"] == "serve":
+                out.append(h)
+                continue
+            f = fl.get(round(float(h["t"]), 2))
+            after = h["t"] - e_last if e_last is not None else None
+            x = {"astra_conf": math.log(max(1e-3, 1.02 - float(h.get("confidence") or 0.5))),
+                 "ball_quality": float(f["quality"]) if f and f.get("quality") is not None else 0.5,
+                 "to_end_s": min(10.0, float(ar["end_s"]) - h["t"]),
+                 "post_endings": 1.0 if after is not None and after > 0.4 else 0.0}
+            z = M["bias"] + sum(M["w"][k] * (x[k] - M["mu"][k]) / M["sd"][k] for k in x)
+            score = 1 / (1 + math.exp(-z))
+            reason = None
+            if after is not None and after >= PHANTOM_POST_S and e_conf >= PHANTOM_POST_CONF:
+                reason = f"{after:.2f} s after the endings pass's last hit ({e_last} s, confidence {e_conf})"
+            elif score >= PHANTOM_DROP_SCORE:
+                reason = f"phantom score {score:.2f}"
+            h["_phantom"] = {"score": r3(score), "terms": {k: r3(v) for k, v in x.items()}, "reason": reason}
+            ts["phantom_scored"] += 1
+            ts["phantom_score_ge_0.5"] += score >= 0.5
+            if reason:
+                dropped.append(h)
+                ts["phantom_dropped"] += 1
+            else:
+                out.append(h)
+        return out, dropped
+
+    def hit_time(self, aid, h):
+        """The best hit time: the ball tracker's refined time (the start of the flight from this
+        hit, docs/BALL.md) when that flight's quality is >= HIT_TIME_MIN_Q, else Astra's. On the
+        audit the ball time is within 0.1 s of the visible contact for 59 % of real hits (Astra 35 %),
+        median error 0.06 s (Astra 0.2 s). Returns (t, prov.time)."""
+        f = next((f for f in self.bt.flights.get(aid, []) if abs(float(f["t_astra"]) - h["t"]) <= 0.01), None)
+        if f and (f.get("quality") or 0) >= HIT_TIME_MIN_Q and abs(f["t0"] - h["t"]) <= 0.55:
+            self.trim_stats["hit_time_ball"] += 1
+            return r3(f["t0"]), {"source": "cv", "confidence": r3(f["quality"]), "astra_t": r3(h["t"]),
+                                 "note": f"ball flight {f['id']} start ({f['t0'] - h['t']:+.2f} s from Astra)"}
+        self.trim_stats["hit_time_astra"] += 1
+        return r3(h["t"]), {"source": "astra", "confidence": 0.5, "astra_t": r3(h["t"]),
+                            "note": "Astra's time (no ball flight of quality >= %.1f)" % HIT_TIME_MIN_Q}
 
     # --- 1b. post-point hits and the rally end
     def trim_tail(self, ar, keep, st, et, lineup):
@@ -871,7 +963,7 @@ class Fuser:
             lineup, flags = r["teams"], r["ext"]["flags"]
             # the chunk answer's own last hitter (the endings pass may have changed the player)
             astra_last = r["_events"][-1]["prov"].get("player", {}).get("astra_player") if r["_events"] else None
-            post_point = "post_point_hits_trimmed" in flags
+            post_point = "post_point_hits_trimmed" in flags or "phantom_tail_dropped" in flags
             # after cutting post-point hits Astra's last hitter and end reason describe those hits:
             # only its winner_team is kept, with less weight
             rule = None if post_point else self.rule_winner(
@@ -1849,6 +1941,12 @@ class Fuser:
                   f"mid-rally flights disputed by endings {tsx.get('ball_net_out_mid_rally_disputed_by_endings', 0)}, "
                   f"without endings {tsx.get('ball_net_out_mid_rally_no_endings', 0)}; endings team mismatch "
                   f"{tsx.get('endings_cut_team_mismatch', 0)}"]
+        lines += [f"- phantom hits (docs/PIPELINE.md 'Phantom hits'): {tsx.get('phantom_scored', 0)} non-serve hits "
+                  f"scored, {tsx.get('phantom_score_ge_0.5', 0)} with phantom_score >= 0.5; dropped "
+                  f"{tsx.get('phantom_dropped', 0)} (>= {PHANTOM_POST_S} s after the endings pass's last hit, endings "
+                  f"confidence >= {PHANTOM_POST_CONF}; listed in rally.ext.dropped_hits)",
+                  f"- hit times: ball-refined {tsx.get('hit_time_ball', 0)} (flight quality >= {HIT_TIME_MIN_Q}), "
+                  f"Astra {tsx.get('hit_time_astra', 0)}"]
         sts = self.shot_type_stats
         lines += [f"- shot types (non-serve): shots.py {sts.get('cv', 0) + sts.get('cv_agrees', 0)} "
                   f"(conf >= {self.shots_min_conf}; {sts.get('cv', 0)} changed from Astra), Astra {sts.get('astra', 0)} "

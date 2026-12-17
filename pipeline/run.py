@@ -112,7 +112,8 @@ def stages(m: str) -> list[dict]:
          "cmds": [[PY, "pipeline/ball.py", "track", "--match", m], [PY, "pipeline/ball.py", "export", "--match", m]]},
         # pose (yolo11n-pose, per-rally cache, redone only for hits the ball stage moved), then the rules
         {"name": "shots", "kind": "needs_astra",
-         "inputs": [f"{w}/ball.json", f"{w}/players.json", f"{d}/calibration.json", "pipeline/shots.py"],
+         "inputs": [f"{w}/ball.json", f"{w}/players.json", f"{d}/calibration.json", "pipeline/shots.py",
+                    f"{w}/shots/pose/*.json"],   # the pose cache (also written by its own pose step)
          "outputs": [f"{w}/shots.json"],
          "cmds": [[PY, "pipeline/shots.py", "pose", "--match", m], [PY, "pipeline/shots.py", "run", "--match", m]]},
         {"name": "astra_endings", "kind": "astra", "inputs": [ann], "outputs": [f"{d}/astra/endings.json"],

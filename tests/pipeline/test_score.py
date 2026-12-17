@@ -94,15 +94,15 @@ def test_reproduces_fuse():
 
 
 def test_correction_through_loader():
-    """R008 (set 1, game 1, 40-40 golden point) corrected to A: the game and the set change."""
+    """R008 (set 1, game 1, 40-40 golden point; fuse: A) corrected to B: the game and the set change."""
     with tempfile.TemporaryDirectory() as d:
         ov = os.path.join(d, "overrides.json")
         with open(ov, "w") as fh:
-            json.dump({"schema": "padel-overrides/1", "rallies": {"R008": {"winner_team": "A"}}}, fh)
+            json.dump({"schema": "padel-overrides/1", "rallies": {"R008": {"winner_team": "B"}}}, fh)
         m = M.load_match_dict(str(REAL), overrides=ov, tracks=False)
     by = {r["id"]: r for r in m["rallies"]}
-    assert by["R009"]["score_before"]["games"] == [1, 0]
-    assert by["R052"]["score_before"]["sets"] == [[4, 5]]
+    assert by["R009"]["score_before"]["games"] == [0, 1]
+    assert by["R052"]["score_before"]["sets"] == [[3, 5]]
     assert by["R008"]["prov"]["score_before"]["source"] == "recomputed"
     assert by["R008"]["prov"]["score_before"]["confidence"] >= S.MANUAL_GAME_CONFIDENCE
     plain = M.load_match_dict(str(REAL), overrides=False, tracks=False)

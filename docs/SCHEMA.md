@@ -345,6 +345,12 @@ After loading, each shot is hydrated as follows. These are derived fields. Do no
   "events": [ ...all events whose shot_id is this shot, by time... ] }
 ```
 
+`shot.prov.phantom_score` (pipeline output, non-serve shots; a number, not a provenance object) is
+P(the hit is a phantom: no racket contact near its time), with its inputs in `shot.ext.phantom`
+(`score`, `terms`, `reason`). Analyses may weight a shot by `1 - phantom_score`. Hits the pipeline
+dropped as phantoms are not shots; they are listed in `rally.ext.dropped_hits` (`t` = Astra's time,
+`player`, `type`, `astra_confidence`, `score`, `terms`, `reason`). docs/PIPELINE.md "Phantom hits".
+
 `bounce` is the **first** bounce after the hit, or null if there was none. `bounce`, `wall_contacts`
 and `net_event` are taken only from the shot's events with `t >= hit.t` (never from a pre-serve
 bounce, §7). Later bounces (for example the second bounce that ends a point) are in `events`. The JS
@@ -395,6 +401,9 @@ for time, position and hitter. Shots and rallies only reference them.
 | `net` | ball touches the net | none |
 | `out` | ball leaves the court (over a wall, through a door gap) or hits something that is not part of the court (ceiling, lights) | none |
 
+* `hit.t` is the best contact time; `hit.prov.time` = {`source` (`cv`: the ball tracker's refined
+  time, `astra`), `confidence`, `astra_t` (the annotator's time, the join key of the pipeline's own
+  inputs), `note`}.
 * `bounce.in`: for the first bounce after a serve, true when it is inside the correct service box. For
   any other first bounce, true when it is on the floor of the opponents' half. `false` otherwise, `null`
   when unknown. Later bounces of a shot are usually `null`.

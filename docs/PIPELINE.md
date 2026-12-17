@@ -155,17 +155,26 @@ least `config.accept_conf` (0.3). Otherwise it keeps Astra's type. The record is
 `{id, type, also_ok, sure, note, split}`. Each was labelled by eye on source frames around the hit.
 The `tuning` split has 39 typed labels picked to cover the types; the rules were tuned on these.
 The `validation` split comes from a uniform random sample (seed 2026), with 16 typed labels. There
-are 23 `unclear` labels (no hit visible in the window). So about a third of sampled Astra hits are
-not visible hits at the given time (hit or timing errors, or a hidden hitter). shots.py does not
-detect these; it types them like real hits.
+are 23 `unclear` labels (no hit visible in the -0.36..+0.26 s window). They overstate the phantom
+rate: the hit audit (fuse, "Phantom hits") re-checked them over ±0.8 s and found 12 of 21 phantoms;
+in a uniform sample about 1 hit in 10 is a phantom. shots.py types every hit; fuse scores and
+drops phantoms.
 
-Accuracy on the labels (court7, ball v3 tracker in progress):
+Accuracy on the labels (court7, ball.json of 05:13 (v3, part of the rallies re-tracked since),
+pose cache complete: 109/109 rallies):
 
 | split | shots.py | Astra | coarse shots.py / Astra |
 |---|---|---|---|
-| tuning (39) | 33 | 23 | 36 / 24 |
-| validation (16) | 13 | 5 | 14 / 7 |
-| all (55) | 46 | 28 | 50 / 31 |
+| tuning (39) | 32 | 23 | 35 / 24 |
+| validation (16) | 11 | 5 | 14 / 7 |
+| all (55) | 43 | 28 | 49 / 31 |
+
+With the pose cache at 34/109 rallies the same rules scored 46 (33 + 13). The full cache cost 3
+labels (2 validation, all forehand/backhand side calls: the wrist side disagrees with the ball
+side). That is within the noise of 16 validation labels, but pose is not helping the side call;
+the `pose_lat` weight is the first thing to revisit. run.py lists the pose cache
+(`work/<m>/shots/pose/*.json`) as an input of the stage, so a pose run in the background makes
+shots stale.
 
 "Coarse" groups forehand/backhand as groundstroke and smash/bandeja as overhead. The validation set
 is small (95 % interval roughly 55-95 %). The remaining misses: rebound-only flights, smashes from
@@ -221,6 +230,51 @@ set `warmup_end_s` in match_config.json to drop windows before it.
    alternatives. `contact_court`/`px` = the hitter's feet from the tracks at the hit time.
    **Sanity checks** (flags in `rally.ext.flags`, lower hit confidence): hitter on the wrong half
    for its team, same team hitting twice in a row, server in front of |y| = 5 m.
+   **Phantom hits** (`filter_phantoms`, after the post-point trim; audit in
+   `data/<m>/labels/hits_audit.json`, tool `pipeline/hits_audit.py`). Every non-serve hit gets
+   `shot.prov.phantom_score` = P(no racket contact near Astra's time), a logistic over four terms
+   (`shot.ext.phantom.terms`): Astra's confidence (log(1.02 - c)), the ball flight's quality, the
+   seconds to Astra's rally end, and "more than 0.4 s after the endings pass's last hit". The
+   weights come from `hits_audit.py fit` (PHANTOM_MODEL in fuse.py; leave-one-out AUC 0.82), with
+   the intercept moved to the uniform phantom rate (10 %), so the scores sum to the expected
+   number of phantoms (mean 0.07 over 1093 hits). The score alone drops nothing: no threshold
+   drops more phantoms than real hits on the audit (in-sample, >= 0.3: 6 phantoms, 5 real). Use
+   it as a weight. **Dropped**: hits >= 1.3 s after the endings pass's last hit when endings is
+   >= 0.6 sure and the point ended inside its clip (trim_tail already cuts those > 1.5 s after it
+   at >= 0.7 on the right team; this catches the rest). They go to `rally.ext.dropped_hits` with
+   score, terms and reason; when they were the rally's last hits the end reason is replaced as for
+   trimmed rallies (flag `phantom_tail_dropped`). On the audit labels the drops (with the trim)
+   remove 13 phantoms and 3 real hits (precision 0.81, recall 0.41; the 3: a new point's serve
+   merged into the rally, two hits where endings named an earlier hit at 0.65-0.68). court7: 17
+   hits dropped, 1323 -> 1306.
+   **Hit time**: `event.t` is the ball tracker's refined time (the start of the flight from the
+   hit) when that flight has quality >= 0.3 and is within 0.55 s of Astra's (1212 of 1306 hits),
+   else Astra's; `event.prov.time` = {source, confidence, astra_t, note}. Rallies, shots.json and
+   the hitter choice still join on Astra's time.
+   **The audit** (court7, 109 hits labelled by eye on contact sheets: source frames -0.8..+0.8 s
+   around Astra's time every 0.1 s, crops of the claimed hitter and partner, full frames):
+   * uniform sample of 60: 53 by the named player, 1 by the partner, 6 phantoms (10 %, 95 %
+     5-20 %). Hitter right 53/54.
+   * the shot-type labeller's 23 "no hit visible" hits: 12 phantoms, 7 real with the contact
+     0.3-0.55 s from Astra's time (outside that labeller's window), 2 by the partner, 2 unclear.
+   * 26 hits after the endings pass's last hit (picked to test the rule): 14 phantoms, 8 real, 4
+     unclear; >= 1.3 s after it, 13 phantoms and 3 real.
+   * what phantoms are: 21 of the 32 happen in dead ball (after the point: players walking,
+     catching or scooping the ball, knocking it back; before a serve: ball bouncing), 6 in play (a
+     net player who does not swing, a ball passing the player into the glass), 5 unclear. The
+     targeted sets over-represent the dead-ball kind: in the uniform sample it is 2 dead, 2 in
+     play, 2 unclear. None is a duplicate a few hundred ms from another hit (closest gap 0.7 s).
+   * evidence: Astra's confidence separates best (AUC 0.86 alone; phantoms median 0.83, real
+     0.97), then ball flight quality (phantoms 0.76, real 0.98) and nearness to the rally end.
+     Weak or useless (AUC 0.55-0.7): the gap between the incoming and outgoing flight at the hit,
+     the turn angle there, the hitter's distance to the fitted contact, outgoing speed, verified
+     detections within 0.15 s, the in-play score of rallies_local, player speeds. The flight
+     model always splits at an Astra hit and pulls both ends to the hitter, so ball.json cannot
+     say "no direction change here". A detection-level test (does one ballistic path explain the
+     detections across the claimed hit?) in ball.py is the next step.
+   * timing (real hits): |truth - Astra| median 0.20 s, p90 0.45 s, within 0.1 s 24/71; ball
+     refined median 0.07 s, p90 0.49 s, within 0.1 s 42/71. The ball time is better in about 2 of 3
+     hits and worse mostly where Astra is >= 0.4 s off.
 4. **Serve geometry** (`rally.ext.score.serve_geometry`). At the serve (median over the 0.8 s
    before it) the serving team's deeper player is the server when one teammate is >= 1 m deeper
    (the server stands behind the baseline, the partner at the net). The serve side follows from
@@ -363,7 +417,11 @@ disagreed. Fuse v2 without endings (after the review fixes):
   two line-ups. Per-rally values (`shot.team`, `serving_team`, sides) use `rally.teams`.
 * Rally ids are `R` + chronological index. A re-run that adds or removes rallies shifts ids, and
   overrides keyed by the old ids then show up as warnings (SCHEMA §9).
-* Hit times are Astra's (median 0.16 s from the ball tracker's); they are not snapped yet.
+* Hit times are the ball tracker's refined times where its flight has quality >= 0.3 (median
+  error 0.07 s on the audit, Astra's 0.2 s), but about 1 in 6 is still 0.25-0.75 s off (the
+  tracker's ±0.5 s search follows Astra when Astra is far off).
+* About 1 fused hit in 10 is a phantom (hit audit); fuse drops only the post-point ones it can
+  prove, so hit counts and per-player shot totals are still inflated by roughly 5-8 %.
 * The score model treats every gap as independent and the service order as fixed per set; a
   rally split into two by Astra costs one "not a point". Set results hinge on a few game
   winners: with near-coin-flip winner evidence, one changed source (e.g. 9 endings in game 1)

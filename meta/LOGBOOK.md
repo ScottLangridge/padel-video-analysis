@@ -306,3 +306,28 @@
   - The far half has no pose.
   - The validation set is small (16).
 - 08:55 Astra adjudication round 2 (Claude subagent, 8 calls, 516k input): 64 rallies (39 with fusion winner confidence < 0.85 + 25 in uncertain set-1 games), whole-rally clips at 2.5 fps -> adjudication.json round2. 19 winners flip (10 at conf >= 0.7), R031 unclear, no non-points. R004/R006 flips (lob vs out) contradict source stills: at 2.5 fps a bounce-then-glass looks like glass-first.
+
+## 2026-12-17 10:30 Hit audit, phantom hits, refined hit times, adjudication round 2 in fuse (Claude subagent)
+
+- Hit audit (`pipeline/hits_audit.py`: sample / sheets / collect / fit / eval; labels
+  `data/court7_2026-12-16/labels/hits_audit.json`, 109 hits): contact sheets -0.8..+0.8 s around
+  Astra's time (claimed hitter, partner, full frames), labelled blind by independent passes.
+  - Uniform 60: 6 phantoms (10 %, 95 % 5-20 %), hitter right 53/54. The "a third are phantoms"
+    alarm came from a short window around the ball time on a biased sample: of its 23 "no hit
+    visible", 12 are phantoms, 7 real hits 0.3-0.55 s off, 2 by the partner.
+  - Timing (71 real hits): Astra median 0.20 s (24/71 within 0.1 s); ball refined 0.07 s (42/71).
+  - Phantoms: 21/32 dead ball (post-point, pre-serve), none a near-duplicate. Astra confidence
+    separates best (AUC 0.86); ball.json flight features barely (gap, turn, contact distance,
+    speed, support: AUC 0.55-0.7).
+- fuse: `shot.prov.phantom_score` (logistic, LOO AUC 0.82, calibrated to the 10 % rate) on every
+  non-serve hit; drops hits >= 1.3 s after the endings pass's last hit (endings >= 0.6) into
+  `rally.ext.dropped_hits`: 17 dropped, 1323 -> 1306 hits; on the labels precision 0.81, recall
+  0.41 (with the existing trim). The score alone drops nothing (no threshold beats 50 % precision).
+  `event.t` = ball-refined time where the flight quality >= 0.3 (1212/1306), `prov.time.astra_t`.
+- fuse: adjudication round 2 as source `adj_r2`, EM-calibrated per bin (hi 0.94, mid 0.61, lo
+  0.52); lob/glass answers < 0.75 shrunk halfway to 0.5. 7 of 19 flips accepted; R004, R006
+  rejected. Set 1 is 4-4 unfinished on the Viterbi path. Score tests re-pinned (R008 now A).
+- shots: pose cache complete (109/109); re-run: 43/55 (validation 11/16) vs 46/55 with a third of
+  the cache: the wrist side hurts the forehand/backhand call. Pose cache is now a declared input.
+- Left: a detection-level hit test in ball.py (one ballistic path across the claimed hit?) to catch
+  in-play phantoms; ball v3 re-track still running at the time of the last fuse run.

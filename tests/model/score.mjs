@@ -124,31 +124,32 @@ console.log("corrections");
 const withLayer = (m, layer) => buildModel({ ...m, tracks: null }, { overrides: [layer] });
 const R = (m, id) => m.rallies.find((r) => r.id === id);
 {
-  // R008: set 1, game 1 at 40-40 (golden point), fuse gave it to B. A won it instead.
-  const m = withLayer(real, { rallies: { R008: { winner_team: "A" } } });
-  check(eq(R(m, "R009").score_before.games, [1, 0]), `game result flips: R009 at 1-0 (${JSON.stringify(R(m, "R009").score_before.games)})`);
+  // R008: set 1, game 1 at 40-40 (golden point), fuse gave it to A. B won it instead.
+  check(R(real, "R008").winner_team === "A" && eq(R(real, "R008").score_before.points, ["40", "40"]), "fixture: R008 at 40-40, A won it");
+  const m = withLayer(real, { rallies: { R008: { winner_team: "B" } } });
+  check(eq(R(m, "R009").score_before.games, [0, 1]), `game result flips: R009 at 0-1 (${JSON.stringify(R(m, "R009").score_before.games)})`);
   check(eq(R(m, "R009").score_before.points, ["0", "0"]) && R(m, "R009").score_before.serving_team === "B", "next game keeps its boundary and server");
-  check(eq(R(m, "R020").score_before.games, [2, 1]), `later games shift (R020 ${JSON.stringify(R(m, "R020").score_before.games)})`);
-  check(eq(R(m, "R052").score_before.sets, [[4, 5]]), `set 1 result follows (${JSON.stringify(R(m, "R052").score_before.sets)})`);
+  check(eq(R(m, "R020").score_before.games, [1, 2]), `later games shift (R020 ${JSON.stringify(R(m, "R020").score_before.games)})`);
+  check(eq(R(m, "R052").score_before.sets, [[3, 5]]), `set 1 result follows (${JSON.stringify(R(m, "R052").score_before.sets)})`);
   check(["R002", "R005", "R008"].every((id) => R(m, id).prov.score_before.source === "recomputed" && R(m, id).prov.score_before.confidence >= S.MANUAL_GAME_CONFIDENCE), "the corrected game's score is high confidence");
   check(R(m, "R020").prov.score_before.confidence === real.rallies.find((r) => r.id === "R020").prov.score_before.confidence, "other changed games keep the pipeline's confidence");
   const r126 = R(m, "R126"), f126 = R(real, "R126");
-  check(eq(r126.score_before.sets[0], [4, 5]) && eq(r126.score_before.points, f126.score_before.points) && eq(r126.score_before.games, f126.score_before.games)
+  check(eq(r126.score_before.sets[0], [3, 5]) && eq(r126.score_before.points, f126.score_before.points) && eq(r126.score_before.games, f126.score_before.games)
     && r126.prov.score_before.confidence === f126.prov.score_before.confidence, "a later set: the completed sets change, its games and points do not");
   // revert in place (the UI path): the pipeline's values come back
   revertResult(m, R(m, "R008"));
   S.rescore(m, m.pipelineScore);
   check(m.rallies.every((r) => eq(r.score_before, R(real, r.id).score_before) && eq(r.prov.score_before, R(real, r.id).prov.score_before)), "revert restores the pipeline's score");
   // and applying in place gives the same as loading with the override
-  applyResult(R(m, "R008"), { winner_team: "A" });
+  applyResult(R(m, "R008"), { winner_team: "B" });
   S.rescore(m, m.pipelineScore);
-  const m2 = withLayer(real, { rallies: { R008: { winner_team: "A" } } });
+  const m2 = withLayer(real, { rallies: { R008: { winner_team: "B" } } });
   check(m.rallies.every((r) => eq(r.score_before, R(m2, r.id).score_before)), "in-place correction = reload with the override");
 }
 {
   // R012: 40-0 game point won by A; B instead -> 40-15 when the next game starts: reconciled to A
   const m = withLayer(real, { rallies: { R012: { winner_team: "B" } } });
-  check(eq(R(m, "R013").score_before.games, [1, 1]), "unfinished game goes to the pair ahead (games unchanged)");
+  check(eq(R(m, "R013").score_before.games, R(real, "R013").score_before.games), "unfinished game goes to the pair ahead (games unchanged)");
   check(R(m, "R012").prov.score_before.confidence <= S.RECONCILED_CONFIDENCE && R(m, "R009").prov.score_before.confidence <= S.RECONCILED_CONFIDENCE, "reconciled game is low confidence");
   check(R(m, "R013").prov.score_before.source === "fused", "the next game is untouched");
 }
@@ -172,7 +173,7 @@ const R = (m, id) => m.rallies.find((r) => r.id === id);
 {
   // not a point / let, deleted and added rallies
   const let_ = withLayer(real, { rallies: { R019: { winner_team: null, end_reason: "let" } } });
-  check(eq(R(let_, "R020").score_before.games, [1, 2]) && R(let_, "R019").prov.score_before.confidence <= S.RECONCILED_CONFIDENCE, "a manual let removes the point (40-40 left: the game stays fuse's, reconciled)");
+  check(eq(R(let_, "R020").score_before.games, R(real, "R020").score_before.games) && R(let_, "R019").prov.score_before.confidence <= S.RECONCILED_CONFIDENCE, "a manual let removes the point (40-40 left: the game stays fuse's, reconciled)");
   const del = withLayer(real, { rallies: { R002: null } });
   check(eq(R(del, "R003").score_before.points, ["0", "0"]) && del.rallies.length === real.rallies.length - 1, "a deleted rally's point is gone");
   const add = withLayer(real, { rallies: { R900: { start_t: R(real, "R002").end_t + 0.5, end_t: R(real, "R002").end_t + 1, winner_team: "B", end_reason: "winner" } } });
@@ -187,7 +188,7 @@ console.log("parity: python vs js");
 {
   const cases = [
     { name: "real, no overrides", match: REAL, layers: [] },
-    { name: "real, game flip", match: REAL, layers: [{ rallies: { R008: { winner_team: "A" } } }] },
+    { name: "real, game flip", match: REAL, layers: [{ rallies: { R008: { winner_team: "B" } } }] },
     { name: "real, reconciled", match: REAL, layers: [{ rallies: { R012: { winner_team: "B" } } }] },
     { name: "real, confirm map-differing winner", match: REAL, layers: [{ rallies: { R051: { winner_team: "A" } } }] },
     { name: "real, set 3 non-points and flips", match: REAL, layers: [{ rallies: { R126: { winner_team: "A" }, R134: { winner_team: "A" }, R139: { winner_team: "B" } } }] },
