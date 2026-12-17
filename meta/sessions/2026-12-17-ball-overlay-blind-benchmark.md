@@ -122,7 +122,7 @@ Caveats:
 
 ## Closing decision (user, 2026-12-17)
 
-- Per-frame accuracy work stops here: we are in diminishing returns. The user agreed that per-frame
+- Per-frame accuracy work stops here: the user explicitly accepted that another 24 hours would not reach 99% and closed the goal at 97.8%. The user agreed that per-frame
   99% was a stricter bar than usability needs.
 - Next, as separate tasks (meta/TASKS.md, "Ball overlay after the blind benchmark"):
   - a continuity check of the ball track. It should remove the most visible glitches (jumps to the
