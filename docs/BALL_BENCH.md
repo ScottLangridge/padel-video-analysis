@@ -142,6 +142,39 @@ ball and another none, when positions are more than 6 proxy px apart, or when on
 ambiguous. Agreeing positions are averaged. u, v are source px (proxy × 1.5). Statuses are
 `ball`, `none`, `ambiguous` and `unlabelled`.
 
+**Human audit (overrides every agent).** The user is the ground truth. `answers/human_audit.json`
+is a JSON object (`labeller: "human"`, `method`, `frames`, `extra`); answer files that are not a
+list of entries with an `answer` (this file, `audit_none_marker.json` and other notes) are not read
+as agent answers. The user watched ±1 s proxy clips with the tracker marker of `tracks.json` at
+commit `7c984ff` drawn as a ring and judged the ring at frame k. Merge recomputes that marker at
+t = k/25 with `scripts/ball-marker.mjs` (current `match.json`, which differs from 7c984ff only in
+its provenance timestamp; `tracks.json` from `git show 7c984ff:...`, cached in
+`balllab/ref/`). A human answer replaces the agent result for its sample, and the agent labels
+stay in `labels` next to a `human:...` entry:
+
+- `yes` → `ball` at the audited marker position (`how: "human_marker"`). These samples measure
+  presence: the human verified the ball is there, but the position is the marker's, accepted as
+  within about one ball width. They cannot fail the ≤24 px test for a marker identical to
+  7c984ff's.
+- `elsewhere_at` → `ball` at the clicked `xy`, proxy px (`how: "human_click"`, about ±5 px).
+- `none` → `none`; `unclear` → `ambiguous`.
+- `extra` entries with `answer: "ball"` → `ball` at the audited marker (`how: "human_marker"`).
+  `frames` entries win over `extra` for the same id. A `yes` without a marker stays `unlabelled`.
+
+`human.changed_from_agents` in `ball_random.json` lists each sample whose status the human changed
+(`ball moved`: a ball more than 6 proxy px from the agent position).
+
+**Adjudication strips (tracker-assisted).** To calibrate agent adjudicators against the human,
+`ball_labels.py strips [--ids ...] [--tracks <sidecar>] [--out <dir>]` writes one PNG per sample
+(1204×952 px, 1.15 MP). Each PNG shows a 3×3 grid of proxy frames k−20, −15, …, +20 (0.2 s apart).
+Each crop is a 200×140 proxy px window centred on the frame-k marker (the frame centre without
+one) at ×2. The tracker marker is a thin ring (orange; red at k, whose crop has a red border).
+"marker off crop" marks a ring outside the window. A header shows a full-frame thumbnail of k with
+the crop window and ring. Without `--ids`, it renders the human audit's frames. The default tracks
+are those of 7c984ff, which the human saw. A marker in the wrong place puts the real ball outside
+the crops, so only the thumbnail shows it. These strips show the tracker, so they are not blind:
+use them to adjudicate or audit only, never to make blind labels.
+
 **Metric** (`--random`, per split). On `ball` samples, the marker is within 24 source px
 (primary) or 12 px; a missing marker is a miss. A marker more than 24 px away (wrong place) is
 counted separately from a missing marker. On `none` samples, the false marker rate is the share
@@ -154,11 +187,12 @@ reported separately, along with the ambiguous and unlabelled counts, which are n
 .venv/bin/python pipeline/ball_labels.py refine            # after the answers
 .venv/bin/python pipeline/ball_labels.py merge
 .venv/bin/python pipeline/ball_labels.py zoom                # second pass over "none", then merge again
+.venv/bin/python pipeline/ball_labels.py strips --out work/court7_2026-12-16/balllab/strips_audit  # human-audit ids
 node scripts/ball-bench.mjs data/court7_2026-12-16 --random [--errors]
 node scripts/ball-bench.mjs data/court7_2026-12-16 --random --split test   # final check only
 ```
 
 | Split | Ball | ≤24 px | ≤12 px | None | False marker |
 |---|---:|---:|---:|---:|---:|
-| Tune | (pending) | | | | |
+| Tune | 255 | 248 (97.3%) | 246 (96.5%) | 41 | 1 (2.4%) |
 | Test | (pending) | | | | |

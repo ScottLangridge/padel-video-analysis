@@ -95,6 +95,37 @@ def _extend(edge, fps, scale):
     return np.vstack((extra, edge))
 
 
+def _hold(edge, fps, scale, frames=3, reach=12., max_speed=None):
+    """Up to `frames` of continuation where _extend gives up, e.g. a ball merging with a racket.
+
+    The last local velocity carries the marker on for at most `reach` px (1080p), so a
+    slow ball at a contact stays roughly where it vanished. Confidence .45 per frame: the
+    viewer draws it as an uncertain ring. Also covers a one-frame proxy phase shift.
+    max_speed (px per 20 ms, 1080p) optionally limits it to slow ends.
+    """
+    dt = 50. / fps
+    f, x, y, p = edge.T
+    if len(edge) < 3 or frames < 1:
+        return edge
+    k = min(4, len(edge))
+    span = abs(f[k-1] - f[0]) * dt
+    if span <= 0 or span > 8:
+        return edge
+    velocity = (edge[k-1, 1:3] - edge[0, 1:3]) / (f[k-1] - f[0])
+    if max_speed is not None and np.linalg.norm(velocity) / dt > max_speed * scale:
+        return edge
+    times = -np.sign(f[1] - f[0]) * np.arange(frames, 0, -1)
+    step = times[:, None] * velocity
+    norm = np.linalg.norm(step, axis=1)
+    limit = reach * scale
+    step *= np.minimum(1., limit / np.maximum(norm, 1e-9))[:, None]
+    extra = np.column_stack((f[0] + times, edge[0, 1:3] + step, .45**np.abs(times)))
+    return np.vstack((extra, edge))
+
+
+SIDE_RUN = 12          # observations at 50 fps (about 0.25 s)
+
+
 def _interpolate(run, t, scale):
     """Bridge short gaps. Estimate an unseen contact from the two local tangents.
 
@@ -130,21 +161,88 @@ def _interpolate(run, t, scale):
     return xy, near
 
 
-def image_samples(rows, frames, scale=1., fps=50.):
-    """Sample [frame, u, v, verifier] observations at the given source frames."""
+def _ends(run, fps, scale, hold):
+    """Continue one end of a run: _extend on a consistent tangent, else _hold."""
+    longer = _extend(run, fps, scale)
+    if len(longer) > len(run) or hold is False:
+        return longer
+    return _hold(run, fps, scale, **(hold or {}))
+
+
+def _tangent(edge):
+    """Position and per-frame velocity at the first row of `edge` (up to 4 rows)."""
+    k = min(4, len(edge))
+    df = edge[k-1, 0] - edge[0, 0]
+    return edge[0, 1:3], (edge[k-1, 1:3] - edge[0, 1:3]) / df if df else np.zeros(2)
+
+
+def contact(a, b, scale=1., gap=6, tol=4.):
+    """Where run a (earlier) and run b (later) meet, if they are one ball through a short gap.
+
+    Extend a forward and b backward at constant velocity. The contact time tc in the gap
+    minimises the distance between the two extrapolations; it is accepted only when they
+    meet within `tol` px (1080p). Returns [tc, u, v] or None. A straight continuation
+    (equal velocities) is accepted when the two lines coincide.
+    """
+    fa, fb = a[-1, 0], b[0, 0]
+    if len(a) < 3 or len(b) < 3 or not 0 < fb - fa <= gap:
+        return None
+    pa, va = _tangent(a[::-1])
+    pb, vb = _tangent(b)
+    w = va - vb
+    c = pa - pb - va*fa + vb*fb
+    tc = -(c @ w) / (w @ w) if w @ w > 1e-9 else (fa + fb) / 2
+    tc = min(max(tc, fa + .25), fb - .25)
+    if np.linalg.norm(c + w*tc) > tol * scale:
+        return None
+    return np.array([tc, *(pa + va*(tc - fa))])
+
+
+def _join(runs, scale, gap=6, tol=4.):
+    """Merge consecutive runs that meet at a consistent contact point (see contact())."""
+    runs = sorted(runs, key=lambda r: r[0, 0])
+    out = []
+    for run in runs:
+        point = contact(out[-1], run, scale, gap, tol) if out else None
+        if point is None:
+            out.append(run)
+        else:
+            out[-1] = np.vstack((out[-1], [*point, .45], run))
+    return out
+
+
+def image_samples(rows, frames, scale=1., fps=50., hold=None, size=None, join=None, side=None):
+    """Sample [frame, u, v, verifier] observations at the given source frames.
+
+    hold: kwargs for _hold, or False. size: (width, height) of the source image; samples outside it are dropped
+    (a ball above the top edge gets no marker). join: kwargs for _join, or False.
+    side: optional function (N, 2) uv -> bool, True where an observation's floor projection
+    lies far beyond our court's sidelines (see SIDE_RUN)."""
     rows = rows[rows[:, 3] >= .44]
     rows = rows[np.argsort(rows[:, 0], kind="stable")]
     out = {k: np.full(len(frames), np.nan) for k in ("u", "v", "image_conf", "image_run")}
-    for run_id, run in enumerate(_decode(rows, scale, fps)):
-        # Slow, short paths often track a hand or a shoe.
-        if np.ptp(run[:,1:3], axis=0).max() < 20 * scale and run[:,3].max() < .97:
-            continue
-        run = _extend(_extend(run, fps, scale)[::-1], fps, scale)[::-1]
+    # Slow, short paths often track a hand or a shoe.
+    runs = [run for run in _decode(rows, scale, fps)
+            if np.ptp(run[:,1:3], axis=0).max() >= 20 * scale or run[:,3].max() >= .97]
+    # A brief run seen beyond our sidelines is a ball on a neighbouring court, usually
+    # picked up while our ball is lost against the background (a lob at its apex).
+    # Long runs there are our lobs: their floor projection lies far out too.
+    if side is not None:
+        runs = [run for run in runs
+                if len(run) > SIDE_RUN * fps / 50. or np.mean(side(run[:, 1:3])) <= .5]
+    if join is not False:
+        runs = _join(runs, scale, **(join or {}))
+    for run_id, run in enumerate(runs):
+        run = _ends(_ends(run, fps, scale, hold)[::-1], fps, scale, hold)[::-1]
         f, x, y, p = run.T
         mask = (frames >= f[0]) & (frames <= f[-1])
         t = frames[mask]
         xy, near = _interpolate(run, t, scale)
         confidence = np.interp(t, f, p) * .8**near
+        if size is not None:
+            inside = ((xy >= 0) & (xy <= np.asarray(size, float) - 1)).all(axis=1)
+            t, xy, confidence = t[inside], xy[inside], confidence[inside]
+            mask[mask] = inside
         # Predictions extending into a neighbouring run may never replace
         # observations. Run ids break the trail even when these edges touch.
         keep = ~(out["image_conf"][mask] >= confidence)

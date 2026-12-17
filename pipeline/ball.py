@@ -1519,6 +1519,9 @@ def _event_conf(f: dict, t: float, fps: float) -> float:
     return round(q * (1.0 if before and after else 0.75 if before or after else 0.4), 3)
 
 
+SIDE_X = 20.0     # m: floor projections this far out are neighbouring courts (ball_image.SIDE_RUN)
+
+
 def overlay_samples(match: str, rec: dict, cam: Camera, sm: dict):
     """Update only image-space columns, leaving 3D estimates and events untouched."""
     import ball_image
@@ -1544,7 +1547,12 @@ def overlay_samples(match: str, rec: dict, cam: Camera, sm: dict):
     frames = np.arange(round(rec["t0"] * fps), round(rec["t1"] * fps))
     if not len(frames):
         return
-    image = ball_image.image_samples(rows, frames, cam.size[1]/1080., fps)
+    def side(uv):
+        # Floor point beyond SIDE_X of the centre line, in front of the camera.
+        X = cam.ground(uv)
+        return (np.abs(X[:, 0]) > SIDE_X) & (cam.depth(X) > 0)
+
+    image = ball_image.image_samples(rows, frames, cam.size[1]/1080., fps, size=cam.size, side=side)
     image["t"] = frames / fps
     ball_sync.align(match, image, rec)
     idx = np.clip(np.rint(sm["t"] * fps).astype(int) - frames[0], 0, len(frames)-1)

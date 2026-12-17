@@ -27,8 +27,8 @@ def ans(i, answer, proposal=None, approx=None, conf="high"):
     return {"id": i, "answer": answer, "proposal": proposal, "approx": approx, "confidence": conf, "note": ""}
 
 
-def run(answers, refines=()):
-    out = B.merge_labels(INFO, PROPS, answers, list(refines))
+def run(answers, refines=(), human=(), markers=None):
+    out = B.merge_labels(INFO, PROPS, answers, list(refines), human=list(human), markers=markers)
     return out, {s["id"]: s for s in out["samples"]}
 
 
@@ -145,6 +145,54 @@ class Merge(unittest.TestCase):
         self.assertEqual(out["agreement"]["agreed"], 1)
         self.assertIn("ball 2 (0 refined, 1 from the zoom pass)", B.summary(out))
 
+    def test_human_audit_overrides_agents(self):
+        # agents: tu0000 none (zoom none), tu0001 proposal, tu0002 none, tu0003 proposal, tu0004 none
+        answers = [("a1.json", [ans("tu0000", "none"), ans("tu0001", "proposal", 1), ans("tu0002", "none"),
+                                ans("tu0003", "proposal", 1), ans("tu0004", "none")])]
+        refines = [("refine_z.json", [{"id": "tu0000", "answer": "none", "xy": None}])]
+        human = [("human_audit.json", {"labeller": "human", "frames": [
+            {"id": "tu0000", "answer": "yes", "xy": None},
+            {"id": "tu0001", "answer": "elsewhere_at", "xy": [500, 40]},
+            {"id": "tu0002", "answer": "unclear", "xy": None},
+            {"id": "tu0003", "answer": "none", "xy": None},
+            {"id": "te0005", "answer": "yes", "xy": None}],          # no marker -> unlabelled
+            "extra": [{"id": "tu0004", "answer": "ball", "note": ""},
+                      {"id": "tu0000", "answer": "ball", "note": ""}]})]
+        markers = {"tu0000": (640., 120.), "tu0004": (200., 300.), "te0005": None}
+        out, s = run(answers, refines, human, markers)
+        self.assertEqual((s["tu0000"]["status"], s["tu0000"]["how"]), ("ball", "human_marker"))
+        self.assertEqual((s["tu0000"]["u"], s["tu0000"]["v"]), (960., 180.))
+        self.assertEqual(s["tu0000"]["labels"], ["a1:none", "zoom:none", "human:yes@marker(640.0,120.0)"])
+        self.assertEqual((s["tu0001"]["status"], s["tu0001"]["how"]), ("ball", "human_click"))
+        self.assertEqual((s["tu0001"]["u"], s["tu0001"]["v"]), (750., 60.))
+        self.assertEqual(s["tu0002"]["status"], "ambiguous")
+        self.assertEqual(s["tu0003"]["status"], "none")
+        self.assertNotIn("u", s["tu0003"])
+        self.assertNotIn("how", s["tu0003"])
+        self.assertEqual((s["tu0004"]["status"], s["tu0004"]["how"]), ("ball", "human_marker"))
+        self.assertEqual((s["tu0004"]["u"], s["tu0004"]["v"]), (300., 450.))
+        self.assertEqual(s["te0005"]["status"], "unlabelled")
+        self.assertIn("human:yes(no marker)", s["te0005"]["labels"])
+        self.assertEqual(s["te0006"]["status"], "unlabelled")      # untouched
+        h = out["human"]
+        self.assertEqual(h["answered"], 6)
+        self.assertEqual(h["changed_from_agents"], {"tu0000": "none->ball", "tu0001": "ball moved",
+                                                    "tu0002": "none->ambiguous", "tu0003": "ball->none",
+                                                    "tu0004": "none->ball"})
+        self.assertIn("6 samples override the agents; changed 5", B.summary(out))
+
+    def test_answer_files_skip_human_and_notes(self):
+        import json
+        import tempfile
+        with tempfile.TemporaryDirectory() as t:
+            a = Path(t) / "answers"
+            a.mkdir()
+            (a / "b1.json").write_text(json.dumps([ans("tu0000", "none")]))
+            (a / "human_audit.json").write_text(json.dumps({"labeller": "human", "frames": []}))
+            (a / "notes.json").write_text(json.dumps([{"id": "tu0000", "class": "x"}]))
+            self.assertEqual([p.name for p, _ in B.answer_files(Path(t))], ["b1.json"])
+            self.assertEqual([p.name for p, _ in B.human_files(Path(t))], ["human_audit.json"])
+
     def test_invalid_proposal_ignored(self):
         out, s = run([("a1.json", [ans("tu0000", "proposal", 4), ans("tu0001", "proposal", 0)])])
         self.assertEqual(s["tu0000"]["status"], "unlabelled")
@@ -221,6 +269,29 @@ class ZoomSheet(unittest.TestCase):
         self.assertLess(int(img[Y + 12, X + 12].max()), 60)
         near = B.zoom_sheet([a, b, c], B.NEAR, B.NEAR_ZOOM, "n")
         self.assertLessEqual(near.shape[0] * near.shape[1], 1.16e6)
+
+
+
+class Strips(unittest.TestCase):
+    def test_layout_size_and_rings(self):
+        frames = [np.full((720, 1280, 3), 60, np.uint8) for _ in B.STRIP_OFFS]
+        marks = [(640. + 4 * o, 300.) for o in B.STRIP_OFFS]
+        marks[0] = None
+        img = B.strip_sheet(frames, marks, "tu0000")
+        self.assertLessEqual(img.shape[0] * img.shape[1], 1.15e6)
+        cw, ch, G = B.STRIP_W * B.STRIP_ZOOM, B.STRIP_H * B.STRIP_ZOOM, B.STRIP_GAP
+        self.assertEqual(img.shape[1], 3 * cw + 2 * G)
+        # centre crop (k): red border; the ring of k sits at the crop centre, radius STRIP_RING x zoom
+        X0, Y0 = cw + G, B.STRIP_HEAD + G + ch + G
+        self.assertEqual(tuple(img[Y0 + ch // 2, X0]), B.RED)
+        r = B.STRIP_RING * B.STRIP_ZOOM
+        ring = img[Y0 + ch // 2 - 3:Y0 + ch // 2 + 4, X0 + cw // 2 + r - 3:X0 + cw // 2 + r + 4].reshape(-1, 3)
+        self.assertTrue(any(int(px[2]) > 200 and int(px[1]) < 80 for px in ring))
+        # crop k+5 (row 1, col 2): orange ring 20 proxy px right of centre
+        X5 = 2 * (cw + G)
+        cx = X5 + cw // 2 + 20 * B.STRIP_ZOOM + r
+        ring = img[Y0 + ch // 2 - 3:Y0 + ch // 2 + 4, cx - 3:cx + 4].reshape(-1, 3)
+        self.assertTrue(any(int(px[2]) > 200 and 100 < int(px[1]) < 200 for px in ring))
 
 
 if __name__ == "__main__":

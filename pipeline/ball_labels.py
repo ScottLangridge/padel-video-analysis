@@ -5,15 +5,19 @@
   ball_labels.py refine [--ids ...]     # zoomed sheets for "unlisted" answers -> balllab/refine/
   ball_labels.py zoom [--ids ...] [--status none]  # far/near zoom + motion sheets -> balllab/zoom/
   ball_labels.py merge                  # labeller answers -> data/<m>/labels/ball_random.json
+  ball_labels.py strips [--ids ...] [--tracks P] [--out D]  # tracker-assisted adjudication strips
 
 Frames are uniform over live play (serve_t, or start_t without a serve, to end_t) in rallies
 that no earlier label set used. Proposals come from the proxy pictures only: positive temporal
 contrast of max(G, R) against frames k-1 and k+1 (a streak gives its weighted centre) and
 yellow top-hat blobs for a slow ball, down-weighted inside the players stage's player boxes.
-The sheets never show the tracker's marker (no ball.json / tracks.json input).
+The sheets never show the tracker's marker (no ball.json / tracks.json input). Only the human
+audit (answers/human_audit.json, judged on the marker of tracks.json at AUDIT_REV) and the
+adjudication strips use the tracker.
 """
 import argparse
 import json
+import subprocess
 import sys
 from pathlib import Path
 
@@ -355,9 +359,10 @@ RZOOM = 5
 
 
 def answer_files(d):
-    """[(path, entries)] of the labeller answers (answers/*.json without refine_), oldest first.
-
-    Ordered by modification time, then name, so a later file overrides an earlier one."""
+    """[(path, entries)] of the agent labeller answers (answers/*.json, refine_ files included),
+    oldest first. Ordered by modification time, then name, so a later file overrides an earlier
+    one. Only JSON lists whose entries carry an "answer" count: a human audit file (a JSON object,
+    see human_files) and other notes in answers/ are left out."""
     out = []
     for p in sorted((d / "answers").glob("*.json"), key=lambda p: (p.stat().st_mtime, p.name)):
         try:
@@ -365,7 +370,26 @@ def answer_files(d):
         except (OSError, json.JSONDecodeError) as e:
             print(f"skipping unreadable {p.name}: {e}", file=sys.stderr)
             continue
+        if not isinstance(entries, list):
+            continue
+        if entries and not any(isinstance(e, dict) and "answer" in e for e in entries):
+            print(f"skipping {p.name}: no \"answer\" entries (not a labeller answer file)", file=sys.stderr)
+            continue
         out.append((p, entries))
+    return out
+
+
+def human_files(d):
+    """[(path, doc)] of the human audit files: answers/*.json holding a JSON object with
+    labeller "human" and a "frames" list, oldest first (a later file wins per id)."""
+    out = []
+    for p in sorted((d / "answers").glob("*.json"), key=lambda p: (p.stat().st_mtime, p.name)):
+        try:
+            doc = json.loads(p.read_text())
+        except (OSError, json.JSONDecodeError):
+            continue
+        if isinstance(doc, dict) and doc.get("labeller") == "human" and isinstance(doc.get("frames"), list):
+            out.append((p, doc))
     return out
 
 
@@ -534,6 +558,152 @@ def zoom(match, ids=None, status="none", split=None):
     print(done, "zoom sheet pairs in", out)
 
 
+# --- tracker markers (human audit and adjudication strips only) ------------------------------
+AUDIT_REV = "7c984ff"   # the human audit's rings came from tracks.json at this commit
+
+
+def ref_tracks(match, rev=AUDIT_REV):
+    """Path of data/<m>/tracks.json as committed at rev, extracted once to balllab/ref/."""
+    dest = lab_dir(match) / "ref" / f"tracks_{rev}.json"
+    if not dest.exists():
+        dest.parent.mkdir(parents=True, exist_ok=True)
+        blob = subprocess.run(["git", "show", f"{rev}:data/{match}/tracks.json"], cwd=ROOT,
+                              capture_output=True, check=True).stdout
+        dest.write_bytes(blob)
+    return dest
+
+
+def tracker_markers(match, times, tracks=None):
+    """The viewer's ball marker at each time (s) -> [(x, y) proxy px or None], by the code path
+    of scripts/ball-marker.mjs (data/<m>/match.json with the given tracks sidecar; default the
+    tracks.json of AUDIT_REV)."""
+    if not times:
+        return []
+    tracks = tracks or ref_tracks(match)
+    p = subprocess.run(["node", str(ROOT / "scripts" / "ball-marker.mjs"), str(ROOT / "data" / match), str(tracks)],
+                       input=json.dumps(list(times)), capture_output=True, text=True, check=True, cwd=ROOT)
+    return [None if r["point"] is None else (r["point"][0] / SRC, r["point"][1] / SRC) for r in json.loads(p.stdout)]
+
+
+# --- adjudication strips (tracker-assisted) --------------------------------------------------
+STRIP_OFFS = (-20, -15, -10, -5, 0, 5, 10, 15, 20)   # proxy frames around k, 3 x 3, row-major
+STRIP_W, STRIP_H = 200, 140   # crop window, proxy px, centred on the frame-k marker
+STRIP_ZOOM = 2
+STRIP_RING = 7                # ring radius, proxy px (a ring around the ball, centre visible)
+STRIP_GAP = 2
+STRIP_HEAD = 106              # header row: full-frame thumbnail of k + text
+ORANGE, RED = (0, 150, 255), (0, 0, 255)
+
+
+def read_frames(path, wanted):
+    """{n: BGR frame} for the proxy frame numbers in wanted, one seek per cluster of nearby frames
+    (a seek before the first, then reading on keeps numbering exact; see sheets)."""
+    wanted = sorted(set(wanted))
+    out = {}
+    cap = cv2.VideoCapture(str(path), cv2.CAP_FFMPEG, [cv2.CAP_PROP_N_THREADS, 4])
+    i = 0
+    while i < len(wanted):
+        j = i
+        while j + 1 < len(wanted) and wanted[j + 1] - wanted[j] <= 100:
+            j += 1
+        first, last = wanted[i], wanted[j]
+        n = max(0, first - 50)
+        cap.set(cv2.CAP_PROP_POS_FRAMES, n)
+        need = set(wanted[i:j + 1])
+        while n <= last:
+            if n in need:
+                ok, f = cap.read()
+                if not ok:
+                    break
+                out[n] = f
+            elif not cap.grab():
+                break
+            n += 1
+        i = j + 1
+    cap.release()
+    return out
+
+
+def strip_sheet(frames, marks, title):
+    """frames / marks: lists over STRIP_OFFS (BGR frame, (x, y) proxy px or None). A 3 x 3 grid of
+    STRIP_W x STRIP_H windows centred on the frame-k marker (the frame centre without one) at
+    xSTRIP_ZOOM, the marker as a thin ring in each (orange; red at k, whose crop has a red border),
+    under a header with a full-frame thumbnail of k and its ring."""
+    k = STRIP_OFFS.index(0)
+    H, W = frames[k].shape[:2]
+    cx, cy = marks[k] if marks[k] else (W / 2, H / 2)
+    x0, y0 = int(round(cx - STRIP_W / 2)), int(round(cy - STRIP_H / 2))
+    cw, ch = STRIP_W * STRIP_ZOOM, STRIP_H * STRIP_ZOOM
+    G = STRIP_GAP
+    img = np.full((STRIP_HEAD + 3 * ch + 3 * G, 3 * cw + 2 * G, 3), 30, np.uint8)
+    for j, (f, m, o) in enumerate(zip(frames, marks, STRIP_OFFS)):
+        r, c = divmod(j, 3)
+        X0, Y0 = c * (cw + G), STRIP_HEAD + G + r * (ch + G)
+        if f is None:
+            _text(img, f"{o:+d}: no frame", (X0 + 10, Y0 + 24), .5, (0, 0, 255))
+            continue
+        pad = cv2.copyMakeBorder(f, STRIP_H, STRIP_H, STRIP_W, STRIP_W, cv2.BORDER_CONSTANT)
+        crop = pad[y0 + STRIP_H:y0 + 2 * STRIP_H, x0 + STRIP_W:x0 + 2 * STRIP_W]
+        crop = cv2.resize(crop, (cw, ch), interpolation=cv2.INTER_CUBIC)
+        col = RED if o == 0 else ORANGE
+        if m is not None:
+            cv2.circle(crop, (int(round((m[0] - x0 + .5) * STRIP_ZOOM)), int(round((m[1] - y0 + .5) * STRIP_ZOOM))),
+                       STRIP_RING * STRIP_ZOOM, col, 1, cv2.LINE_AA)
+        if o == 0:
+            cv2.rectangle(crop, (0, 0), (cw - 1, ch - 1), RED, 2)
+        _text(crop, "k" if o == 0 else f"k{o:+d}", (6, 18), .55, (0, 255, 255) if o == 0 else (255, 255, 255))
+        if m is None or not (x0 <= m[0] < x0 + STRIP_W and y0 <= m[1] < y0 + STRIP_H):
+            _text(crop, "no marker" if m is None else "marker off crop ({:.0f}, {:.0f})".format(*m),
+                  (6, ch - 8), .45, (180, 180, 180))
+        img[Y0:Y0 + ch, X0:X0 + cw] = crop
+    th = STRIP_HEAD - 4
+    tw = int(round(W * th / H))
+    thumb = cv2.resize(frames[k], (tw, th), interpolation=cv2.INTER_AREA)
+    sc = th / H
+    cv2.rectangle(thumb, (int(x0 * sc), int(y0 * sc)), (int((x0 + STRIP_W) * sc), int((y0 + STRIP_H) * sc)),
+                  (255, 255, 255), 1)
+    if marks[k]:
+        cv2.circle(thumb, (int(marks[k][0] * sc), int(marks[k][1] * sc)), 5, RED, 1, cv2.LINE_AA)
+    img[2:2 + th, 2:2 + tw] = thumb
+    tx = tw + 14
+    _text(img, title, (tx, 22), .55, (0, 255, 255))
+    _text(img, f"crops: {STRIP_W}x{STRIP_H} proxy px from x {x0}, y {y0}, x{STRIP_ZOOM}; frames k-20..k+20 step 5 "
+               "(0.2 s at 25 fps)", (tx, 48), .45)
+    _text(img, "ring = tracker marker (orange; red at k); white box on the thumbnail = crop window", (tx, 72), .45)
+    mk = "marker at k: " + ("({:.0f}, {:.0f}) proxy px".format(*marks[k]) if marks[k] else "none (crops centred)")
+    _text(img, mk, (tx, 96), .45)
+    return img
+
+
+def strips(match, ids=None, tracks=None, out=None, rate=25):
+    """balllab/strips/<id>.png (or out/<id>.png) for each sample id; default ids: the frames of
+    the human audit files. Default tracks: tracks.json at AUDIT_REV (what the human saw)."""
+    d = lab_dir(match)
+    info = json.loads((d / "samples.json").read_text())
+    by = {s["id"]: s for s in info["samples"]}
+    if not ids:
+        ids = [e["id"] for _, doc in human_files(d) for e in doc.get("frames", []) if e.get("id")]
+        ids = list(dict.fromkeys(ids))
+    todo = [by[i] for i in ids if i in by]
+    for i in ids:
+        if i not in by:
+            print(f"{i}: unknown sample, skipped", file=sys.stderr)
+    out = Path(out) if out else d / "strips"
+    out.mkdir(parents=True, exist_ok=True)
+    nums = [s["k"] + o for s in todo for o in STRIP_OFFS]
+    marks = tracker_markers(match, [n / rate for n in nums], tracks)
+    mk = dict(zip(nums, marks))
+    frames = read_frames(config.media(match)["p720"], nums)
+    for s in todo:
+        fr = [frames.get(s["k"] + o) for o in STRIP_OFFS]
+        if fr[STRIP_OFFS.index(0)] is None:
+            print(f"{s['id']}: frame k not decoded, skipped", file=sys.stderr)
+            continue
+        title = f"{s['id']}  rally {s['rally']}  k {s['k']}  t {s['t']:.2f} s"
+        cv2.imwrite(str(out / f"{s['id']}.png"), strip_sheet(fr, [mk[s["k"] + o] for o in STRIP_OFFS], title))
+    print(len(todo), "strips in", out)
+
+
 # --- merge ---------------------------------------------------------------------------------
 AGREE_PX = 6        # two ball answers agree when within this many proxy px
 SRC = 1.5           # proxy px -> source px
@@ -614,14 +784,52 @@ def zoom_override(r):
     return "none", None, None
 
 
-def merge_labels(info, props, answers, refines, method=""):
+def human_answers(human, markers):
+    """Human audit docs -> {id: (status, xy proxy px or None, how, label)}.
+
+    human: [(file name, doc)] oldest first; markers: {id: (x, y) proxy px or None}, the audited
+    marker at the sample's frame k. Per doc, "extra" entries apply first and "frames" entries win;
+    a later doc wins per id. frames: yes -> ball at the marker (how human_marker), elsewhere_at
+    -> ball at xy (how human_click), none -> none, unclear -> ambiguous. extra: answer ball ->
+    ball at the marker (how human_marker). A yes or ball without a marker stays unlabelled."""
+    out = {}
+
+    def at_marker(i, tag):
+        m = markers.get(i)
+        if m is None:
+            return "unlabelled", None, None, f"human:{tag}(no marker)"
+        return "ball", tuple(m), "human_marker", f"human:{tag}@marker({m[0]:.1f},{m[1]:.1f})"
+
+    for _, doc in human:
+        for e in doc.get("extra", []):
+            if e.get("id") and e.get("answer") == "ball":
+                out[e["id"]] = at_marker(e["id"], "ball")
+        for e in doc.get("frames", []):
+            i, a = e.get("id"), e.get("answer")
+            if not i:
+                continue
+            if a == "yes":
+                out[i] = at_marker(i, "yes")
+            elif a == "elsewhere_at" and e.get("xy"):
+                xy = tuple(e["xy"])
+                out[i] = ("ball", xy, "human_click", "human:elsewhere_at({:.0f},{:.0f})".format(*xy))
+            elif a == "none":
+                out[i] = ("none", None, None, "human:none")
+            elif a == "unclear":
+                out[i] = ("ambiguous", None, None, "human:unclear")
+    return out
+
+
+def merge_labels(info, props, answers, refines, method="", human=(), markers=None):
     """Pure merge (tested on synthetic fixtures).
 
     info: samples.json; props: proposals.json; answers: [(file name, [entries])] oldest first;
     refines: [(file name, [entries])] oldest first. Later files win per (labeller, id) and per
     refine id. A refine entry for a sample whose first-pass answers are all "none" is a zoom-pass
     answer and overrides that "none" (zoom_override); it never overrides a proposal, unlisted or
-    ambiguous first pass."""
+    ambiguous first pass. human / markers: see human_answers; a human answer overrides every
+    agent answer for its sample (the agent labels stay in "labels" for the record)."""
+    hum = human_answers(human, markers or {})
     by = {}
     for path, entries in answers:
         for e in entries:
@@ -631,6 +839,7 @@ def merge_labels(info, props, answers, refines, method=""):
         for e in entries:
             ref[e["id"]] = e
     samples, double, agreed, disagreed, invalid, pending = [], 0, 0, {}, [], []
+    changed = {}
     for s in info["samples"]:
         got = by.get(s["id"], {})
         row = {k: s[k] for k in ("id", "split", "rally", "phase", "t", "k")}
@@ -666,12 +875,28 @@ def merge_labels(info, props, answers, refines, method=""):
             if status == "ball":
                 row["u"], row["v"] = round(xy[0] * SRC, 1), round(xy[1] * SRC, 1)
                 row["how"] = how
+        if s["id"] in hum:
+            status, xy, how, lab = hum[s["id"]]
+            before = row["status"]
+            if before != status:
+                changed[s["id"]] = f"{before}->{status}"
+            elif status == "ball" and _dist((row["u"] / SRC, row["v"] / SRC), xy) > AGREE_PX:
+                changed[s["id"]] = "ball moved"
+            for k in ("u", "v", "how"):
+                row.pop(k, None)
+            row["status"] = status
+            if status == "ball":
+                row["u"], row["v"] = round(xy[0] * SRC, 1), round(xy[1] * SRC, 1)
+                row["how"] = how
+            labels.append(lab)
         row["labels"] = labels
         samples.append(row)
     return {"method": method, "seed": info.get("seed"), "split": info["split"], "samples": samples,
             "agreement": {"double_labelled": double, "agreed": agreed, "disagreed": len(disagreed),
                           "disagreed_ids": disagreed, "pending_refinement": pending,
                           "tolerance_proxy_px": AGREE_PX},
+            "human": {"answered": sum(i in hum for i in (x["id"] for x in info["samples"])),
+                      "changed_from_agents": changed},
             "invalid_answers": invalid}
 
 
@@ -687,7 +912,11 @@ METHOD = ("Blind random frames for the video ball marker (pipeline/ball_labels.p
           "positions within {tol} proxy px, an unlisted position compared after refinement) or the sample "
           "becomes ambiguous; unlisted without refinement stays unlabelled. Samples all labellers called none "
           "can get a second blind zoom pass (far court x1.5 and near court x1, each over a motion map); its "
-          "point overrides none (how zoom). u, v in source px (proxy x 1.5).")
+          "point overrides none (how zoom). Human audit answers (answers/human_audit.json; the user judged "
+          "the tracker ring of tracks.json at {rev} on +-1 s clips) override every agent answer: yes -> ball "
+          "at that marker (how human_marker: presence human-verified, position from the marker, accepted as "
+          "within ~1 ball width), elsewhere_at -> ball at the clicked xy (how human_click), none -> none, "
+          "unclear -> ambiguous. u, v in source px (proxy x 1.5).")
 
 
 def merge(match):
@@ -703,8 +932,18 @@ def merge(match):
         p = ROOT / "data" / match / "labels" / f"{name}.json"
         if p.exists():
             excluded += sorted(json.loads(p.read_text())["rawIds"])
-    method = METHOD.format(seed=info.get("seed"), excluded=", ".join(sorted(set(excluded))), tol=AGREE_PX)
-    out = merge_labels(info, props, answers, refines, method)
+    method = METHOD.format(seed=info.get("seed"), excluded=", ".join(sorted(set(excluded))), tol=AGREE_PX,
+                           rev=AUDIT_REV)
+    human = [(p.name, doc) for p, doc in human_files(d)]
+    want = sorted({e["id"] for _, doc in human for e in doc.get("frames", []) + doc.get("extra", [])
+                   if e.get("id") and e.get("answer") in ("yes", "ball")})
+    kt = {x["id"]: x["k"] / info.get("rate", 25) for x in info["samples"]}
+    unknown = [i for i in want if i not in kt]
+    if unknown:
+        print(f"human answers for unknown samples ignored: {unknown}", file=sys.stderr)
+    want = [i for i in want if i in kt]
+    markers = dict(zip(want, tracker_markers(match, [kt[i] for i in want])))
+    out = merge_labels(info, props, answers, refines, method, human=human, markers=markers)
     dest = ROOT / "data" / match / "labels" / "ball_random.json"
     dest.write_text(json.dumps(out, indent=1) + "\n")
     print(summary(out))
@@ -718,14 +957,21 @@ def summary(out):
         c = {k: sum(s["status"] == k for s in rows) for k in ("ball", "none", "ambiguous", "unlabelled")}
         refined = sum(s.get("how") == "refined" for s in rows)
         zoomed = sum(s.get("how") == "zoom" for s in rows)
+        human = sum(any(l.startswith("human:") for l in s["labels"]) for s in rows)
         pending = sum(s["status"] == "unlabelled" and any(":unlisted" in l for l in s["labels"]) for s in rows)
         lines.append(f"{split}: {len(rows)} samples, ball {c['ball']} ({refined} refined"
                      + (f", {zoomed} from the zoom pass" if zoomed else "") + f"), none {c['none']}, "
-                     f"ambiguous {c['ambiguous']}, unlabelled {c['unlabelled']} ({pending} unlisted awaiting refinement)")
+                     f"ambiguous {c['ambiguous']}, unlabelled {c['unlabelled']} ({pending} unlisted awaiting refinement)"
+                     + (f"; {human} set by the human audit" if human else ""))
     a = out["agreement"]
     lines.append(f"double-labelled {a['double_labelled']}: agreed {a['agreed']}, disagreed {a['disagreed']}"
                  + (f" {a['disagreed_ids']}" if a["disagreed_ids"] else "")
                  + f", awaiting refinement {len(a['pending_refinement'])}")
+    h = out.get("human") or {}
+    if h.get("answered"):
+        ch = h["changed_from_agents"]
+        lines.append(f"human audit: {h['answered']} samples override the agents; changed {len(ch)}"
+                     + (f" {ch}" if ch else ""))
     if out["invalid_answers"]:
         lines.append(f"invalid answers ignored: {out['invalid_answers']}")
     return "\n".join(lines)
@@ -733,11 +979,13 @@ def summary(out):
 
 def main(argv=None):
     ap = argparse.ArgumentParser()
-    ap.add_argument("cmd", choices=["sample", "sheets", "refine", "zoom", "merge"])
+    ap.add_argument("cmd", choices=["sample", "sheets", "refine", "zoom", "merge", "strips"])
     ap.add_argument("--match", default="court7_2026-12-16")
     ap.add_argument("--split", default="tune")
     ap.add_argument("--ids", nargs="*")
     ap.add_argument("--status", default="none", help="zoom: merged status to render (default none)")
+    ap.add_argument("--tracks", help=f"strips: tracks sidecar (default tracks.json at {AUDIT_REV})")
+    ap.add_argument("--out", help="strips: output directory (default balllab/strips)")
     a = ap.parse_args(argv)
     if a.cmd == "sample":
         sample(a.match)
@@ -747,6 +995,8 @@ def main(argv=None):
         zoom(a.match, ids=a.ids, status=a.status, split=a.split if a.split != "all" else None)
     elif a.cmd == "merge":
         merge(a.match)
+    elif a.cmd == "strips":
+        strips(a.match, ids=a.ids, tracks=a.tracks, out=a.out)
     else:
         sheets(a.match, a.split, ids=a.ids)
 

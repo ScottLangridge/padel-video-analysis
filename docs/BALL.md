@@ -55,6 +55,19 @@ linear interpolation. An edge with four consistent observations may continue at 
 60 ms and about 40 source pixels at 1080p. Confidence decays with distance from support
 and is a display heuristic, not a calibrated probability.
 
+A run end that `_extend` cannot continue is held for up to 3 frames along its last velocity
+and at most 12 px (`_hold`, confidence 0.45, drawn as a ring). This covers a ball merging with
+a racket and a one-frame proxy phase shift. Two consecutive runs at most 6 frames apart are
+joined into one run (one trail) only when their end tangents meet within 4 px at an estimated
+contact point (`contact`). The marker then passes through that point. Otherwise the gap stays
+open, so the marker never jumps between unrelated ends. A run of at most 12 observations
+(about 0.25 s) is dropped when most of its floor projections lie more than 20 m from the centre
+line (`SIDE_RUN`, `ball.SIDE_X`). That is a ball on a neighbouring court, usually picked up
+while our ball is lost against the background. Our lobs project as far out, but their runs are
+longer. Samples outside the image are dropped: a ball above the top edge has no marker.
+Still or slow blobs are not removed. On the labelled frames most of them were our ball
+(pre-serve and dead-ball bounces, slow arcs), and a static filter lost real markers.
+
 `ball_sync.py` compares the source track with motion peaks in the playback proxy before
 sampling the result at 25 Hz. Without a proxy, export uses the source clock. Without the
 candidate or verifier cache for a window, export retains its 3D projection and flight

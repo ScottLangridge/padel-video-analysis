@@ -10,7 +10,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pipeline"))
 import ball
-from ball_image import image_samples, _interpolate
+from ball_image import image_samples, contact, _hold, _join, _interpolate
 
 
 class BallImage(unittest.TestCase):
@@ -67,6 +67,65 @@ class BallImage(unittest.TestCase):
             np.testing.assert_allclose(sm["u"], rows[:,1])
             np.testing.assert_equal(sm["x"], frames*.1)
             np.testing.assert_equal(sm["conf"], frames/20)
+
+    def test_hold_at_contact(self):
+        # Slow ball merging with a racket: the marker stays near the last sighting for 3 frames.
+        f = np.arange(20)
+        run = np.column_stack((f, 400 + f, 300 - f, .98*np.ones_like(f)))
+        out = image_samples(run, np.arange(30))
+        self.assertTrue(np.isfinite(out["u"][20:23]).all())
+        self.assertTrue(np.isnan(out["u"][23:]).all())
+        np.testing.assert_allclose(out["u"][20:23], [420, 421, 422])
+        self.assertLess(out["image_conf"][20], .5)
+        out = image_samples(run, np.arange(30), hold=False)
+        self.assertTrue(np.isnan(out["u"][20:]).all())
+
+    def test_hold_reach_is_bounded(self):
+        edge = np.column_stack((np.arange(5), np.arange(5)*30., np.zeros(5), np.ones(5)))[::-1]
+        held = _hold(edge, 50., 1., frames=3, reach=12., max_speed=None)
+        self.assertEqual(len(_hold(edge, 50., 1., max_speed=4.)), 5)
+        self.assertEqual(len(held), 8)
+        self.assertTrue(np.all(np.abs(held[:3, 1] - 120) <= 12 + 1e-9))
+
+    def test_contact_join(self):
+        # Incoming (6, 4) px/frame to a racket contact at frame 20, outgoing (-5, -8).
+        f_in, f_out = np.arange(10, 19), np.arange(22, 32)
+        inc = np.column_stack((f_in, 220 + 6*(f_in-20), 180 + 4*(f_in-20), np.ones(9)))
+        out = np.column_stack((f_out, 220 - 5*(f_out-20), 180 - 8*(f_out-20), np.ones(10)))
+        point = contact(inc, out)
+        np.testing.assert_allclose(point, [20, 220, 180], atol=1e-6)
+        runs = _join([out, inc], 1.)
+        self.assertEqual(len(runs), 1)
+        xy, _ = _interpolate(runs[0], np.arange(10, 32), 1.)
+        true_u = np.where(np.arange(10, 32) <= 20, 220 + 6*(np.arange(10, 32)-20), 220 - 5*(np.arange(10, 32)-20))
+        np.testing.assert_allclose(xy[:, 0], true_u, atol=1.)
+        # Ends that do not meet (30 px apart at any time) stay separate: no jump is drawn.
+        self.assertIsNone(contact(inc, out + [0, 30, 0, 0]))
+        self.assertEqual(len(_join([inc, out + [0, 30, 0, 0]], 1.)), 2)
+        # Too long a gap.
+        self.assertIsNone(contact(inc, out + [10, 0, 0, 0]))
+
+    def test_brief_run_beyond_the_sidelines(self):
+        # Our ball (centre) and a brief and a long run in a "side" region (u > 1500).
+        f = np.arange(60)
+        ours = np.column_stack((f[:20], 800 + 5*f[:20], 300 + 3*f[:20], .99*np.ones(20)))
+        brief = np.column_stack((f[30:40], 1600 + 9*np.arange(10), 160 + 4*np.arange(10), .95*np.ones(10)))
+        long = np.column_stack((f[40:60], 1600 + 9*np.arange(20), 600 - 4*np.arange(20), .95*np.ones(20)))
+        side = lambda uv: uv[:, 0] > 1500
+        rows = np.vstack((ours, brief, long))
+        out = image_samples(rows, f, side=side)
+        self.assertTrue(np.isnan(out["u"][30:37]).all())   # 37..39: hold of the long run
+        self.assertTrue(np.isfinite(out["u"][42:58]).all())
+        self.assertTrue(np.isfinite(out["u"][2:18]).all())
+        out = image_samples(rows, f)
+        self.assertTrue(np.isfinite(out["u"][32:38]).all())
+
+    def test_no_marker_outside_the_image(self):
+        f = np.arange(20)
+        run = np.column_stack((f, 500 + f*2, 60 - f*6, .98*np.ones_like(f)))
+        out = image_samples(run, f, size=(1920, 1080))
+        self.assertTrue(np.isfinite(out["v"][:10]).all())
+        self.assertTrue(np.isnan(out["v"][f > 10]).all())
 
     def test_no_support(self):
         f = np.arange(30)

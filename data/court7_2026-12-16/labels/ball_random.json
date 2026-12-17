@@ -1,5 +1,5 @@
 {
- "method": "Blind random frames for the video ball marker (pipeline/ball_labels.py, docs/BALL_BENCH.md). Sampling: NumPy default_rng seed 20261217; rallies split by rally into tune/test (about 40% of live seconds tune, random order); proxy frames k drawn uniformly without replacement from live play, ceil(25 t0)..floor(25 end_t) with t0 = serve_t (start_t without a serve), t = k/25; rallies already in ball_stills/ball_validation excluded (R001, R003, R005, R006, R007, R012, R015, R017, R018, R019, R027, R028, R031, R033, R037, R048, R053, R054, R075, R078, R087, R091, R100, R103, R105, R107, R108, R109, R113, R114, R123, R125, R130, R137, R139, R140, R146, R149, R158, R161, R162, R164, R165, R171, R172, R191). Proposals from the 720p proxy only (temporal contrast of max(G,R) and yellowness against frames k-1/k+1, small moving top-hat blobs); the sheets never show the tracker. Protocol: labellers pick the proposal on our court's in-play ball, or none (not visible; other courts do not count), ambiguous, or unlisted with a rough position refined on an 80x80 px x5 sheet. Double labels must agree (same presence, positions within 6 proxy px, an unlisted position compared after refinement) or the sample becomes ambiguous; unlisted without refinement stays unlabelled. Samples all labellers called none can get a second blind zoom pass (far court x1.5 and near court x1, each over a motion map); its point overrides none (how zoom). u, v in source px (proxy x 1.5).",
+ "method": "Blind random frames for the video ball marker (pipeline/ball_labels.py, docs/BALL_BENCH.md). Sampling: NumPy default_rng seed 20261217; rallies split by rally into tune/test (about 40% of live seconds tune, random order); proxy frames k drawn uniformly without replacement from live play, ceil(25 t0)..floor(25 end_t) with t0 = serve_t (start_t without a serve), t = k/25; rallies already in ball_stills/ball_validation excluded (R001, R003, R005, R006, R007, R012, R015, R017, R018, R019, R027, R028, R031, R033, R037, R048, R053, R054, R075, R078, R087, R091, R100, R103, R105, R107, R108, R109, R113, R114, R123, R125, R130, R137, R139, R140, R146, R149, R158, R161, R162, R164, R165, R171, R172, R191). Proposals from the 720p proxy only (temporal contrast of max(G,R) and yellowness against frames k-1/k+1, small moving top-hat blobs); the sheets never show the tracker. Protocol: labellers pick the proposal on our court's in-play ball, or none (not visible; other courts do not count), ambiguous, or unlisted with a rough position refined on an 80x80 px x5 sheet. Double labels must agree (same presence, positions within 6 proxy px, an unlisted position compared after refinement) or the sample becomes ambiguous; unlisted without refinement stays unlabelled. Samples all labellers called none can get a second blind zoom pass (far court x1.5 and near court x1, each over a motion map); its point overrides none (how zoom). Human audit answers (answers/human_audit.json; the user judged the tracker ring of tracks.json at 7c984ff on +-1 s clips) override every agent answer: yes -> ball at that marker (how human_marker: presence human-verified, position from the marker, accepted as within ~1 ball width), elsewhere_at -> ball at the clicked xy (how human_click), none -> none, unclear -> ambiguous. u, v in source px (proxy x 1.5).",
  "seed": 20261217,
  "split": {
   "R110": "tune",
@@ -215,10 +215,14 @@
    "phase": "match",
    "t": 718.16,
    "k": 17954,
-   "status": "none",
+   "status": "ball",
+   "u": 909.0,
+   "v": 210.0,
+   "how": "human_marker",
    "labels": [
     "b1:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(606.0,140.0)"
    ]
   },
   {
@@ -433,10 +437,14 @@
    "phase": "match",
    "t": 1094.32,
    "k": 27358,
-   "status": "none",
+   "status": "ball",
+   "u": 1323.0,
+   "v": 362.0,
+   "how": "human_marker",
    "labels": [
     "b4:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(882.0,241.3)"
    ]
   },
   {
@@ -489,10 +497,14 @@
    "phase": "match",
    "t": 1297.68,
    "k": 32442,
-   "status": "none",
+   "status": "ball",
+   "u": 833.0,
+   "v": 191.0,
+   "how": "human_marker",
    "labels": [
     "b4:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(555.3,127.3)"
    ]
   },
   {
@@ -649,10 +661,14 @@
    "phase": "match",
    "t": 1765.28,
    "k": 44132,
-   "status": "none",
+   "status": "ball",
+   "u": 1009.0,
+   "v": 297.0,
+   "how": "human_marker",
    "labels": [
     "b6:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(672.7,198.0)"
    ]
   },
   {
@@ -832,10 +848,14 @@
    "phase": "match",
    "t": 1946.28,
    "k": 48657,
-   "status": "none",
+   "status": "ball",
+   "u": 916.0,
+   "v": 242.0,
+   "how": "human_marker",
    "labels": [
     "b6:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(610.7,161.3)"
    ]
   },
   {
@@ -845,10 +865,14 @@
    "phase": "match",
    "t": 1946.44,
    "k": 48661,
-   "status": "none",
+   "status": "ball",
+   "u": 914.0,
+   "v": 241.0,
+   "how": "human_marker",
    "labels": [
     "b1:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(609.3,160.7)"
    ]
   },
   {
@@ -858,10 +882,14 @@
    "phase": "match",
    "t": 2017.2,
    "k": 50430,
-   "status": "none",
+   "status": "ball",
+   "u": 858.0,
+   "v": 267.0,
+   "how": "human_click",
    "labels": [
     "b7:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:elsewhere_at(572,178)"
    ]
   },
   {
@@ -916,10 +944,14 @@
    "phase": "match",
    "t": 2087.08,
    "k": 52177,
-   "status": "none",
+   "status": "ball",
+   "u": 750.0,
+   "v": 200.0,
+   "how": "human_marker",
    "labels": [
     "b4:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(500.0,133.3)"
    ]
   },
   {
@@ -929,10 +961,14 @@
    "phase": "match",
    "t": 2087.16,
    "k": 52179,
-   "status": "none",
+   "status": "ball",
+   "u": 749.0,
+   "v": 203.0,
+   "how": "human_marker",
    "labels": [
     "b7:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(499.3,135.3)"
    ]
   },
   {
@@ -972,10 +1008,14 @@
    "phase": "match",
    "t": 2090.16,
    "k": 52254,
-   "status": "none",
+   "status": "ball",
+   "u": 990.0,
+   "v": 396.0,
+   "how": "human_marker",
    "labels": [
     "b1:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(660.0,264.0)"
    ]
   },
   {
@@ -1073,10 +1113,14 @@
    "phase": "match",
    "t": 2107.68,
    "k": 52692,
-   "status": "none",
+   "status": "ball",
+   "u": 951.0,
+   "v": 338.0,
+   "how": "human_marker",
    "labels": [
     "b5:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(634.0,225.3)"
    ]
   },
   {
@@ -1144,10 +1188,14 @@
    "phase": "match",
    "t": 2150.36,
    "k": 53759,
-   "status": "ambiguous",
+   "status": "ball",
+   "u": 974.0,
+   "v": 180.0,
+   "how": "human_marker",
    "labels": [
     "b5:none/low",
-    "zoom:ambiguous"
+    "zoom:ambiguous",
+    "human:ball@marker(649.3,120.0)"
    ]
   },
   {
@@ -1217,10 +1265,14 @@
    "phase": "match",
    "t": 2161.16,
    "k": 54029,
-   "status": "none",
+   "status": "ball",
+   "u": 773.0,
+   "v": 268.0,
+   "how": "human_marker",
    "labels": [
     "b3:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(515.3,178.7)"
    ]
   },
   {
@@ -1315,10 +1367,14 @@
    "phase": "match",
    "t": 2324.24,
    "k": 58106,
-   "status": "none",
+   "status": "ball",
+   "u": 1039.0,
+   "v": 260.0,
+   "how": "human_marker",
    "labels": [
     "b7:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(692.7,173.3)"
    ]
   },
   {
@@ -1373,10 +1429,14 @@
    "phase": "match",
    "t": 2360.76,
    "k": 59019,
-   "status": "none",
+   "status": "ball",
+   "u": 1530.0,
+   "v": 381.0,
+   "how": "human_marker",
    "labels": [
     "b6:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(1020.0,254.0)"
    ]
   },
   {
@@ -1614,10 +1674,14 @@
    "phase": "match",
    "t": 2467.56,
    "k": 61689,
-   "status": "none",
+   "status": "ball",
+   "u": 804.0,
+   "v": 227.0,
+   "how": "human_marker",
    "labels": [
     "b1:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(536.0,151.3)"
    ]
   },
   {
@@ -1759,10 +1823,14 @@
    "phase": "match",
    "t": 2613.72,
    "k": 65343,
-   "status": "none",
+   "status": "ball",
+   "u": 841.5,
+   "v": 234.0,
+   "how": "human_click",
    "labels": [
     "b5:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:elsewhere_at(561,156)"
    ]
   },
   {
@@ -1830,10 +1898,14 @@
    "phase": "match",
    "t": 2620.4,
    "k": 65510,
-   "status": "none",
+   "status": "ball",
+   "u": 940.0,
+   "v": 211.0,
+   "how": "human_marker",
    "labels": [
     "b4:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(626.7,140.7)"
    ]
   },
   {
@@ -1916,10 +1988,14 @@
    "phase": "match",
    "t": 2677.08,
    "k": 66927,
-   "status": "none",
+   "status": "ball",
+   "u": 774.0,
+   "v": 197.0,
+   "how": "human_marker",
    "labels": [
     "b1:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(516.0,131.3)"
    ]
   },
   {
@@ -2130,10 +2206,14 @@
    "phase": "match",
    "t": 3031.16,
    "k": 75779,
-   "status": "none",
+   "status": "ball",
+   "u": 733.0,
+   "v": 168.0,
+   "how": "human_marker",
    "labels": [
     "b4:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(488.7,112.0)"
    ]
   },
   {
@@ -2158,10 +2238,14 @@
    "phase": "match",
    "t": 3032.76,
    "k": 75819,
-   "status": "none",
+   "status": "ball",
+   "u": 789.0,
+   "v": 142.0,
+   "how": "human_marker",
    "labels": [
     "pilot2:none",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(526.0,94.7)"
    ]
   },
   {
@@ -2228,10 +2312,14 @@
    "phase": "match",
    "t": 3067.04,
    "k": 76676,
-   "status": "none",
+   "status": "ball",
+   "u": 925.5,
+   "v": 228.0,
+   "how": "human_click",
    "labels": [
     "b4:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:elsewhere_at(617,152)"
    ]
   },
   {
@@ -2356,11 +2444,15 @@
    "phase": "match",
    "t": 3316.96,
    "k": 82924,
-   "status": "none",
+   "status": "ball",
+   "u": 939.0,
+   "v": 241.0,
+   "how": "human_marker",
    "labels": [
     "b3:none/low",
     "b5:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(626.0,160.7)"
    ]
   },
   {
@@ -2370,10 +2462,14 @@
    "phase": "match",
    "t": 3319.16,
    "k": 82979,
-   "status": "none",
+   "status": "ball",
+   "u": 1018.0,
+   "v": 375.0,
+   "how": "human_marker",
    "labels": [
     "b7:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(678.7,250.0)"
    ]
   },
   {
@@ -2427,10 +2523,14 @@
    "phase": "match",
    "t": 3399.76,
    "k": 84994,
-   "status": "none",
+   "status": "ball",
+   "u": 1028.0,
+   "v": 259.0,
+   "how": "human_marker",
    "labels": [
     "b3:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(685.3,172.7)"
    ]
   },
   {
@@ -2470,10 +2570,14 @@
    "phase": "match",
    "t": 3405.52,
    "k": 85138,
-   "status": "none",
+   "status": "ball",
+   "u": 971.0,
+   "v": 271.0,
+   "how": "human_marker",
    "labels": [
     "b2:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(647.3,180.7)"
    ]
   },
   {
@@ -2673,10 +2777,14 @@
    "phase": "match",
    "t": 3466.56,
    "k": 86664,
-   "status": "none",
+   "status": "ball",
+   "u": 1028.0,
+   "v": 294.0,
+   "how": "human_marker",
    "labels": [
     "b1:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(685.3,196.0)"
    ]
   },
   {
@@ -2756,10 +2864,14 @@
    "phase": "match",
    "t": 3475.2,
    "k": 86880,
-   "status": "none",
+   "status": "ball",
+   "u": 897.0,
+   "v": 145.0,
+   "how": "human_marker",
    "labels": [
     "b6:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(598.0,96.7)"
    ]
   },
   {
@@ -2852,10 +2964,14 @@
    "phase": "match",
    "t": 3483.72,
    "k": 87093,
-   "status": "none",
+   "status": "ball",
+   "u": 837.0,
+   "v": 214.0,
+   "how": "human_marker",
    "labels": [
     "b5:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(558.0,142.7)"
    ]
   },
   {
@@ -2932,10 +3048,14 @@
    "phase": "match",
    "t": 3586.16,
    "k": 89654,
-   "status": "none",
+   "status": "ball",
+   "u": 982.0,
+   "v": 301.0,
+   "how": "human_marker",
    "labels": [
     "b5:none",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(654.7,200.7)"
    ]
   },
   {
@@ -2975,10 +3095,14 @@
    "phase": "match",
    "t": 3641.8,
    "k": 91045,
-   "status": "none",
+   "status": "ball",
+   "u": 876.0,
+   "v": 162.0,
+   "how": "human_marker",
    "labels": [
     "b4:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(584.0,108.0)"
    ]
   },
   {
@@ -3018,9 +3142,13 @@
    "phase": "match",
    "t": 3713.04,
    "k": 92826,
-   "status": "ambiguous",
+   "status": "ball",
+   "u": 1026.0,
+   "v": 183.0,
+   "how": "human_marker",
    "labels": [
-    "b6:ambiguous/low"
+    "b6:ambiguous/low",
+    "human:ball@marker(684.0,122.0)"
    ]
   },
   {
@@ -3030,11 +3158,15 @@
    "phase": "match",
    "t": 3713.96,
    "k": 92849,
-   "status": "none",
+   "status": "ball",
+   "u": 1047.0,
+   "v": 195.0,
+   "how": "human_marker",
    "labels": [
     "b1:none/low",
     "b8:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(698.0,130.0)"
    ]
   },
   {
@@ -3236,10 +3368,14 @@
    "phase": "practice",
    "t": 4065.88,
    "k": 101647,
-   "status": "none",
+   "status": "ball",
+   "u": 960.0,
+   "v": 212.0,
+   "how": "human_marker",
    "labels": [
     "b8:unlisted(707,214)/low",
-    "refine:none"
+    "refine:none",
+    "human:yes@marker(640.0,141.3)"
    ]
   },
   {
@@ -3527,10 +3663,14 @@
    "phase": "practice",
    "t": 4300.52,
    "k": 107513,
-   "status": "none",
+   "status": "ball",
+   "u": 1492.0,
+   "v": 172.0,
+   "how": "human_marker",
    "labels": [
     "b6:none",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(994.7,114.7)"
    ]
   },
   {
@@ -3594,10 +3734,14 @@
    "phase": "practice",
    "t": 4523.52,
    "k": 113088,
-   "status": "none",
+   "status": "ball",
+   "u": 892.0,
+   "v": 168.0,
+   "how": "human_marker",
    "labels": [
     "b6:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(594.7,112.0)"
    ]
   },
   {
@@ -3607,10 +3751,14 @@
    "phase": "practice",
    "t": 4524.52,
    "k": 113113,
-   "status": "none",
+   "status": "ball",
+   "u": 842.0,
+   "v": 218.0,
+   "how": "human_marker",
    "labels": [
     "b7:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(561.3,145.3)"
    ]
   },
   {
@@ -3675,10 +3823,14 @@
    "phase": "practice",
    "t": 4540.48,
    "k": 113512,
-   "status": "none",
+   "status": "ball",
+   "u": 765.0,
+   "v": 158.0,
+   "how": "human_marker",
    "labels": [
     "b4:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(510.0,105.3)"
    ]
   },
   {
@@ -3968,11 +4120,12 @@
    "phase": "practice",
    "t": 4918.12,
    "k": 122953,
-   "status": "none",
+   "status": "ambiguous",
    "labels": [
     "b5:none/low",
     "b8:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:unclear"
    ]
   },
   {
@@ -4175,10 +4328,14 @@
    "phase": "practice",
    "t": 5040.6,
    "k": 126015,
-   "status": "none",
+   "status": "ball",
+   "u": 945.0,
+   "v": 177.0,
+   "how": "human_marker",
    "labels": [
     "b6:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(630.0,118.0)"
    ]
   },
   {
@@ -4265,10 +4422,14 @@
    "phase": "practice",
    "t": 5065.08,
    "k": 126627,
-   "status": "none",
+   "status": "ball",
+   "u": 853.0,
+   "v": 258.0,
+   "how": "human_marker",
    "labels": [
     "b2:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(568.7,172.0)"
    ]
   },
   {
@@ -4339,10 +4500,14 @@
    "phase": "practice",
    "t": 5067.52,
    "k": 126688,
-   "status": "none",
+   "status": "ball",
+   "u": 1159.0,
+   "v": 62.0,
+   "how": "human_marker",
    "labels": [
     "b2:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(772.7,41.3)"
    ]
   },
   {
@@ -4379,10 +4544,14 @@
    "phase": "practice",
    "t": 5078.0,
    "k": 126950,
-   "status": "none",
+   "status": "ball",
+   "u": 788.0,
+   "v": 244.0,
+   "how": "human_marker",
    "labels": [
     "b3:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(525.3,162.7)"
    ]
   },
   {
@@ -4457,7 +4626,8 @@
    "status": "none",
    "labels": [
     "b2:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:none"
    ]
   },
   {
@@ -4786,7 +4956,8 @@
    "status": "none",
    "labels": [
     "b4:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:none"
    ]
   },
   {
@@ -4808,10 +4979,14 @@
    "phase": "practice",
    "t": 5165.0,
    "k": 129125,
-   "status": "none",
+   "status": "ball",
+   "u": 966.0,
+   "v": 232.5,
+   "how": "human_click",
    "labels": [
     "b8:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:elsewhere_at(644,155)"
    ]
   },
   {
@@ -4935,10 +5110,14 @@
    "phase": "practice",
    "t": 5175.56,
    "k": 129389,
-   "status": "none",
+   "status": "ball",
+   "u": 837.0,
+   "v": 217.5,
+   "how": "human_click",
    "labels": [
     "b8:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:elsewhere_at(558,145)"
    ]
   },
   {
@@ -4963,10 +5142,14 @@
    "phase": "practice",
    "t": 5193.24,
    "k": 129831,
-   "status": "none",
+   "status": "ball",
+   "u": 880.0,
+   "v": 262.0,
+   "how": "human_marker",
    "labels": [
     "b7:none/low",
-    "zoom:none"
+    "zoom:none",
+    "human:yes@marker(586.7,174.7)"
    ]
   },
   {
@@ -10645,6 +10828,57 @@
   },
   "pending_refinement": [],
   "tolerance_proxy_px": 6
+ },
+ "human": {
+  "answered": 48,
+  "changed_from_agents": {
+   "tu0004": "none->ball",
+   "tu0019": "none->ball",
+   "tu0023": "none->ball",
+   "tu0034": "none->ball",
+   "tu0047": "none->ball",
+   "tu0048": "none->ball",
+   "tu0049": "none->ball",
+   "tu0053": "none->ball",
+   "tu0054": "none->ball",
+   "tu0057": "none->ball",
+   "tu0064": "none->ball",
+   "tu0069": "ambiguous->ball",
+   "tu0074": "none->ball",
+   "tu0081": "none->ball",
+   "tu0085": "none->ball",
+   "tu0102": "none->ball",
+   "tu0112": "none->ball",
+   "tu0117": "none->ball",
+   "tu0123": "none->ball",
+   "tu0138": "none->ball",
+   "tu0140": "none->ball",
+   "tu0145": "none->ball",
+   "tu0154": "none->ball",
+   "tu0155": "none->ball",
+   "tu0159": "none->ball",
+   "tu0162": "none->ball",
+   "tu0176": "none->ball",
+   "tu0182": "none->ball",
+   "tu0189": "none->ball",
+   "tu0195": "none->ball",
+   "tu0198": "none->ball",
+   "tu0201": "ambiguous->ball",
+   "tu0202": "none->ball",
+   "tu0217": "none->ball",
+   "tu0237": "none->ball",
+   "tu0242": "none->ball",
+   "tu0243": "none->ball",
+   "tu0248": "none->ball",
+   "tu0269": "none->ambiguous",
+   "tu0283": "none->ball",
+   "tu0289": "none->ball",
+   "tu0294": "none->ball",
+   "tu0297": "none->ball",
+   "tu0327": "none->ball",
+   "tu0336": "none->ball",
+   "tu0338": "none->ball"
+  }
  },
  "invalid_answers": []
 }
