@@ -42,6 +42,7 @@ import pandas as pd
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
+import astra_job  # noqa: E402
 import config as C  # noqa: E402
 import jsonio  # noqa: E402
 
@@ -355,6 +356,7 @@ def status_line(m: Match, msg: str) -> None:
     print(msg, flush=True)
 
 
+@astra_job.cli_errors
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["overview", "plan", "run", "status", "todo"])

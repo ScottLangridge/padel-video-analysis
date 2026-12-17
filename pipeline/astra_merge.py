@@ -36,6 +36,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra_annotate as annotate  # noqa: E402
+import astra_job  # noqa: E402
 import config as C  # noqa: E402
 import jsonio  # noqa: E402
 
@@ -733,6 +734,7 @@ def _union(spans: list[tuple[float, float]]) -> float:
     return tot + (cur[1] - cur[0] if cur else 0.0)
 
 
+@astra_job.cli_errors
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", nargs="?", default="all", choices=["overview", "annotations", "all"])

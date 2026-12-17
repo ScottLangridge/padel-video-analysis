@@ -39,6 +39,7 @@ import shutil
 import subprocess
 import sys
 import tempfile
+from dataclasses import dataclass
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
@@ -54,6 +55,11 @@ MIN_DELIVERED = 0.95       # fraction of the expected frames that must reach the
 FIXED_OVERHEAD_TOKENS = 20000   # per call, measured ~23k (2 requests x 11.6k)
 TOKEN_FLOOR = 0.85         # input tokens above the overhead must cover this x the estimated image tokens
                            # (good answers here: 1.24-1.56; partial: exp 4 0.67, exp 2 0.39, rejected c16 0.31)
+
+# Measured costs, for the estimators only (the delivery check above uses FIXED_OVERHEAD_TOKENS).
+CALL_OVERHEAD_TOKENS = 23000   # fixed input per call: 2 model requests x ~11.6k, never cached across runs
+PANEL_FRAME_TOKENS = 229       # one 838x240 panel frame (astra_clips), measured on e01: (61,495 - 23k) / 168
+PANEL_FRAME_TOKENS_R2 = 222    # the per-frame figure adjudication round 2's plan estimate has always used
 
 # Context-trimming overrides. All accepted by codex-cli 0.178 (see ASTRA.md).
 CODEX_FLAGS = [
@@ -114,11 +120,15 @@ class AstraRefused(RuntimeError):
     """ask() would not call: the key used up MAX_ATTEMPTS, or another call holds the lock."""
 
 
+class AstraConfigError(RuntimeError):
+    """The match is not set up for Astra calls (no clip source). CLIs exit with the message."""
+
+
 def default_source(match: str) -> Path:
     src = C.path(match, "astra.source")
     if src is None:
-        raise SystemExit(f"no Astra clip source for {match}: set `astra.source` in "
-                         f"data/{match}/match_config.json or pass source=")
+        raise AstraConfigError(f"no Astra clip source for {match}: set `astra.source` in "
+                               f"data/{match}/match_config.json or pass source=")
     return src
 
 
@@ -401,20 +411,44 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
         hit = _cached(cdir)          # a concurrent run may have just answered it
         if hit is not None:
             return hit
-        return _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, fps, res,
-                     modalities, effort, purpose, tag, keep_rollout, source, meta, aspect)
+        return _call(_Call(key=key, cdir=cdir, base=base, cmd=cmd, clip=clip, source=source, task=task,
+                           schema_b=schema_b, view=view, aspect=aspect, start=start, dur=dur,
+                           effort=effort, purpose=purpose, tag=tag, keep_rollout=keep_rollout, meta=meta))
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)
         lock.close()
 
 
-def _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, fps, res,
-          modalities, effort, purpose, tag, keep_rollout, source, meta, aspect) -> dict:
+@dataclass
+class _Call:
+    """One paid call as ask() prepared it."""
+    key: str
+    cdir: Path              # work/<m>/astra/cache/<key>
+    base: Path              # work/<m>/astra (tag files, ledger lock)
+    cmd: list[str]          # the codex argv; its last item (the prompt) gets the temp clip path
+    clip: Path
+    source: Path
+    task: str
+    schema_b: bytes
+    view: dict              # video_view window: start, end, fps, res, modalities
+    aspect: float
+    start: float            # clip start in match time (offset_s)
+    dur: float
+    effort: str
+    purpose: str
+    tag: str | None
+    keep_rollout: bool
+    meta: dict | None
+
+
+def _call(c: _Call) -> dict:
+    cdir, view = c.cdir, c.view
     with tempfile.TemporaryDirectory(prefix="astra_") as tmp:
         tmpd = Path(tmp)
-        shutil.copy(clip, tmpd / clip.name)
-        (tmpd / "schema.json").write_bytes(schema_b)
-        cmd[-1] = _prompt(str(tmpd / clip.name), task, view)
+        shutil.copy(c.clip, tmpd / c.clip.name)
+        (tmpd / "schema.json").write_bytes(c.schema_b)
+        cmd = c.cmd
+        cmd[-1] = _prompt(str(tmpd / c.clip.name), c.task, view)
         try:
             p = subprocess.run(cmd, cwd=tmpd, capture_output=True, text=True, timeout=TIMEOUT_S,
                                stdin=subprocess.DEVNULL)
@@ -428,15 +462,16 @@ def _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, f
     jsonio.write_text(cdir / "events.jsonl", _strip_media(out))
     jsonio.write_text(cdir / "stderr.txt", err)
     usage = parse_usage(out)
-    clip_desc = (f"{dur:g}s @ {start:g}s, view {view['start']:g}-{view['end']:g}s, "
-                 f"res {res}, fps {fps:g}, {'+'.join(modalities)}")
+    clip_desc = (f"{c.dur:g}s @ {c.start:g}s, view {view['start']:g}-{view['end']:g}s, "
+                 f"res {view['res']}, fps {view['fps']:g}, {'+'.join(view['modalities'])}")
+    label = c.purpose or c.tag or "astra"
     failed = rc != 0 or not answer_txt.strip()
     if failed:
         errors = [l for l in out.splitlines() if '"error"' in l or "turn.failed" in l]
         blob = err[-2000:] + "\n".join(errors)
         quota = bool(QUOTA_RE.search(blob))
         _record_attempt(cdir, "quota" if quota else f"failed rc={rc}", usage)
-        _ledger(purpose or tag or "astra", clip_desc, usage, f"FAILED rc={rc}: {blob[-120:]!r}")
+        _ledger(label, clip_desc, usage, f"FAILED rc={rc}: {blob[-120:]!r}")
         if quota:
             raise AstraQuotaError(blob[-500:])
         raise RuntimeError(f"codex exec failed rc={rc}: {blob[-800:]}")
@@ -447,22 +482,22 @@ def _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, f
         answer = json.loads(answer_txt)
     except json.JSONDecodeError:
         answer = None
-    delivery = verify_delivery(out, view, usage, aspect)
+    delivery = verify_delivery(out, view, usage, c.aspect)
     status = "malformed" if answer is None else "ok" if delivery["ok"] else "incomplete_delivery"
-    requests = _rollout_requests(out) if keep_rollout else None
-    result = {"status": status, "delivery": delivery, "requests": requests, "key": key, "tag": tag,
-              "purpose": purpose, "offset_s": start, "clip": clip.name, "source": _rel(source),
-              "view": view, "effort": effort, "usage": usage, "answer": answer,
-              "answer_raw": answer_txt if answer is None else None, "meta": meta,
+    requests = _rollout_requests(out) if c.keep_rollout else None
+    result = {"status": status, "delivery": delivery, "requests": requests, "key": c.key, "tag": c.tag,
+              "purpose": c.purpose, "offset_s": c.start, "clip": c.clip.name, "source": _rel(c.source),
+              "view": view, "effort": c.effort, "usage": usage, "answer": answer,
+              "answer_raw": answer_txt if answer is None else None, "meta": c.meta,
               "created": dt.datetime.now().isoformat(timespec="seconds"), "cached": False}
     jsonio.write_json(cdir / "result.json", result)
     _record_attempt(cdir, status, usage)
-    if tag:
-        jsonio.write_json(base / f"{tag}.json", result)
+    if c.tag:
+        jsonio.write_json(c.base / f"{c.tag}.json", result)
     verdict = "ok (verdict: see ASTRA.md)" if status == "ok" else (
         f"{status.upper()}: {delivery['frames']}/{delivery['expected_frames']} frames, "
         f"{delivery['pages']} pages, final page {delivery['last_page_final']} (cached, not re-asked)")
-    _ledger(purpose or tag or "astra", clip_desc, usage, verdict)
+    _ledger(label, clip_desc, usage, verdict)
     return result
 
 
@@ -499,6 +534,8 @@ def main() -> int:
     except AstraRefused as e:
         print("ASTRA REFUSED:", e, file=sys.stderr)
         return 4
+    except AstraConfigError as e:
+        raise SystemExit(str(e)) from e
     print(json.dumps(r, indent=1))
     return 0
 
