@@ -36,7 +36,7 @@ gets 403 unless `HOST` opts in to the LAN. This blocks DNS-rebinding pages. Writ
 also need a loopback client address, a loopback `Host`, an `Origin` (if sent) equal to that host,
 `Content-Type: application/json`, and a JSON object of at most 4 MB. Writes to one match are
 serialised under an in-process lock and use a unique temp file, so PATCHes never lose updates.
-Tests: `node tests/server/run.mjs`.
+Tests: `node tests/server/run.mjs` (server), `node tests/viewer/run.mjs` (playlist logic).
 
 ## Architecture
 
@@ -64,15 +64,28 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
   = no playlist. A view can install a custom playlist; a banner on the video shows it and Esc or
   "Back to all rallies" clears it. While playing, any time outside the playlist is skipped.
   When paused, you can still seek anywhere (inspect a gap); pressing play jumps to the next clip.
+  An empty clip list is never installed: if no rally passes the filters (or the match has no
+  rallies yet), condensed mode plays the whole video and the banner says why; a view's playlist
+  that resolves to no clip (e.g. stale rally ids) is refused with a toast. At the end of a
+  playlist the player pauses and the banner offers "Play again". After a skip seek, a time up
+  to 0.25 s from the clip start counts as arrived, so frame-snapping seeks cannot loop.
 * **State** (`ui/store.js`): a flat key/value store with change events. `condensed`, `rate`,
   `muted`, `padBefore`, `padAfter` and `layers` persist in localStorage (`padel.ui.v1`);
   `filters` and `view` do not. The app also emits the signal `"players"` after a rename.
 * **Overlay coordinates.** Layers draw in source-video pixels (`match.video.source`, 1920×1080).
   The overlay computes the letterboxed rect of the `object-fit: contain` video inside the stage and
-  sets one canvas transform, so a layer never scales anything itself.
+  sets one canvas transform, so a layer never scales anything itself. `f.px(court)` and
+  `f.px3([x, y, z])` use the model's lens-aware projection, so court lines are drawn as densified
+  polylines (they curve like the picture). Events with only `court` (no `px`) are projected.
 * **Corrections.** Renaming a player writes the localStorage override layer (`model.js`
-  `saveLocalOverride`) and PUTs the merged `overrides.json` to the server; both are re-applied by
-  `loadMatch` on the next load.
+  `saveLocalOverride`), then PATCHes that whole layer into `overrides.json` on the server. On
+  success the local layer is cleared (otherwise it would mask later hand edits forever); on
+  failure it stays as the fallback and a toast says why. "Reset local edits" in the Players panel
+  drops it. Load problems the model survives (`match.warnings`: bad override layers, keys that
+  match nothing) show as a toast, with the full list in the console.
+* **Rally results.** `winner_team: null` is a let only when `end_reason` is `"let"`; otherwise
+  the ribbon, tooltip and rally card show it as "Result unknown". "Min shots" counts shots the
+  way the Rallies view does (`rally.rally_length`: no faulted or let serves).
 
 ## Module map
 
@@ -125,7 +138,7 @@ Add an object to `LAYERS` in `web/js/viewer/overlay.js` (or call `registerLayer(
 ```js
 { id: "contacts", label: "Contact heights", key: "7", default: false,
   draw(g, f) {            // g: 2D context already scaled to SOURCE pixels
-    // f = { t, rally, match, scale, px(courtXY) -> source px }
+    // f = { t, rally, match, scale, px(courtXY) -> source px, px3([x, y, z]) -> source px | null }
     for (const e of eventsBetween(f.match, f.t - 1, f.t, ["hit"])) { ... }
   } }
 ```

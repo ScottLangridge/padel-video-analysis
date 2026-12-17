@@ -9,6 +9,7 @@
 import { loadMatch } from "./model.js";
 import * as config from "./config.js";
 import { h } from "./ui/dom.js";
+import { toast } from "./ui/toast.js";
 import { createStore } from "./ui/store.js";
 import { renderScoreboard } from "./ui/scoreboard.js";
 import { Player } from "./viewer/player.js";
@@ -53,6 +54,14 @@ async function main() {
     return fatal(`Couldn't load match "${id}"`, String(err.message ?? err));
   }
   document.title = `${match.title} | Padel Video Coach`;
+  // Load problems the model survived (bad override layers, override keys that match
+  // nothing, incomplete records skipped): never fatal, but say so.
+  const warnings = match.warnings ?? [];
+  if (warnings.length) {
+    console.warn(`match ${id}: ${warnings.length} load warning(s)`, warnings);
+    setTimeout(() => toast(`${warnings[0]}${warnings.length > 1 ? ` (+${warnings.length - 1} more, see console)` : ""}`,
+                           { kind: "warn", ms: 8000 }), 0);
+  }
 
   const state = createStore({ matchId: id });
   const video = h("video", { playsinline: true, preload: "auto", disablePictureInPicture: true });

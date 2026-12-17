@@ -6,6 +6,7 @@
 // near (camera) end is at the bottom and the far end at the top.
 
 import { COURT, ZONES, TEAM_COLOURS, PLAYER_COLOURS } from "../config.js";
+import { fmtTime as shellFmtTime } from "../ui/dom.js";
 
 // ---------------------------------------------------------------------------
 // DOM
@@ -62,11 +63,9 @@ export const clear = (el) => { while (el.firstChild) el.firstChild.remove(); ret
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 export const NA = "n/a";
 
+/** Shell clock format (ui/dom.js), but "n/a" for a missing time like every view value. */
 export function fmtTime(t) {
-  if (!isNum(t)) return NA;
-  const hh = Math.floor(t / 3600), mm = Math.floor((t % 3600) / 60), ss = Math.floor(t % 60);
-  const p = (n) => String(n).padStart(2, "0");
-  return hh ? `${hh}:${p(mm)}:${p(ss)}` : `${mm}:${p(ss)}`;
+  return isNum(t) ? shellFmtTime(t) : NA;
 }
 
 /** Format a raw number by kind: int | pct | m | m1 | s | ratio | num1 */

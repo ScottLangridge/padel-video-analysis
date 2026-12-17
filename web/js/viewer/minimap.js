@@ -94,10 +94,11 @@ export class Minimap {
     this._lastT = NaN;
   }
 
-  /** Court position of the ball at t: track if it has x/y, else interpolate rally events. */
+  /** Court position of the ball at t: track if it has x/y with a known height (the ground
+   *  projection of an airborne ball is meaningless, SCHEMA.md §10), else interpolate rally events. */
   _ball(t, evs) {
     const s = sampleTrack(this.match, "ball", "ball", t);
-    if (s && Number.isFinite(s.x) && Number.isFinite(s.y)) return [s.x, s.y];
+    if (s && Number.isFinite(s.x) && Number.isFinite(s.y) && Number.isFinite(s.z)) return [s.x, s.y];
     if (!evs?.length || t < evs[0].t || t > evs[evs.length - 1].t) return null;
     let i = 0;
     while (i < evs.length - 1 && evs[i + 1].t <= t) i++;

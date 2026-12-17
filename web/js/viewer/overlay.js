@@ -7,8 +7,11 @@
 // Add a layer: push an object onto LAYERS (or call registerLayer) with
 //   { id, label, key?, default: bool, draw(g, f) }
 // where g is the CanvasRenderingContext2D (already transformed to source px) and f is
-// the frame: { t, match, rally, scale (screen px per source px), names, px(court) }.
+// the frame: { t, match, rally, scale (screen px per source px), names, px(court), px3(xyz) }.
+// px/px3 go through the model's lens-aware projection, so straight court lines come out
+// curved like the picture: draw long lines as densified polylines (see densify()).
 
+import * as model from "../model.js";
 import { eventsBetween, sampleTrack, trackSamples, pxFromCourt } from "../model.js";
 import { COURT } from "../config.js";
 import { alpha } from "../ui/dom.js";
@@ -33,6 +36,9 @@ export const LAYERS = [
       g.strokeStyle = "rgba(255,255,255,0.85)";
       g.lineWidth = 3 / f.scale;
       strokePath(g, densify([[-W - 0.3, 0], [W + 0.3, 0]]).map(f.px));
+      // Net tape at its real height, when the calibration has a 3D camera.
+      const tape = densify([[-W, 0], [W, 0]]).map(([x]) => f.px3?.([x, 0, COURT.netHeightCentre + (COURT.netHeightPost - COURT.netHeightCentre) * Math.abs(x) / W]));
+      if (tape.every(Boolean)) { g.lineWidth = 2 / f.scale; strokePath(g, tape); }
     },
   },
   {
@@ -98,7 +104,8 @@ export const LAYERS = [
     draw(g, f) {
       const LIFE = 1.6;
       for (const e of eventsBetween(f.match, f.t - LIFE, f.t, ["bounce"])) {
-        if (!e.px) continue;
+        const px = eventPx(e, f);
+        if (!px) continue;
         const age = (f.t - e.t) / LIFE;
         const c = e.in === true ? IN : e.in === false ? OUT : UNKNOWN;
         const a = 1 - age;
@@ -106,10 +113,10 @@ export const LAYERS = [
         g.lineWidth = 2.5 / f.scale;
         // Ground-plane ring: flattened like a spot on the floor.
         const r = (10 + 16 * Math.min(1, age * 3)) / f.scale;
-        g.beginPath(); g.ellipse(e.px[0], e.px[1], r, r * 0.45, 0, 0, Math.PI * 2); g.stroke();
+        g.beginPath(); g.ellipse(px[0], px[1], r, r * 0.45, 0, 0, Math.PI * 2); g.stroke();
         g.fillStyle = alpha(c, a);
-        g.beginPath(); g.ellipse(e.px[0], e.px[1], 4 / f.scale, 2 / f.scale, 0, 0, Math.PI * 2); g.fill();
-        if (e.in === false && age < 0.8) label(g, "OUT", e.px[0], e.px[1] - 14 / f.scale, OUT, f.scale);
+        g.beginPath(); g.ellipse(px[0], px[1], 4 / f.scale, 2 / f.scale, 0, 0, Math.PI * 2); g.fill();
+        if (e.in === false && age < 0.8) label(g, "OUT", px[0], px[1] - 14 / f.scale, OUT, f.scale);
       }
     },
   },
@@ -118,19 +125,20 @@ export const LAYERS = [
     draw(g, f) {
       const LIFE = 0.9;
       for (const e of eventsBetween(f.match, f.t - LIFE, f.t, ["hit"])) {
-        if (!e.px) continue;
+        const px = eventPx(e, f);
+        if (!px) continue;
         const p = f.match.index.players.get(e.player);
         const c = p?.colour ?? "#ffffff";
         const age = (f.t - e.t) / LIFE;
         g.strokeStyle = alpha(c, 1 - age);
         g.lineWidth = 3 / f.scale;
         const r = (8 + 22 * age) / f.scale;
-        g.beginPath(); g.arc(e.px[0], e.px[1], r, 0, Math.PI * 2); g.stroke();
+        g.beginPath(); g.arc(px[0], px[1], r, 0, Math.PI * 2); g.stroke();
         const shot = e.shot_id ? f.match.index.shots.get(e.shot_id) : null;
         const text = [p?.name ?? e.player ?? "?", shot?.type && shot.type !== "unknown" ? shot.type : null]
           .filter(Boolean).join("  ");
         // Below the contact point: the player's name label already sits above their head.
-        if (age < 0.85) label(g, text, e.px[0], e.px[1] + r + 24 / f.scale, c, f.scale, 1 - age * 0.6);
+        if (age < 0.85) label(g, text, px[0], px[1] + r + 24 / f.scale, c, f.scale, 1 - age * 0.6);
       }
     },
   },
@@ -142,6 +150,15 @@ export function registerLayer(layer) {
 }
 
 // --- drawing helpers ------------------------------------------------------------
+
+/** Source px of an event: stored px, else its court position projected (with its height
+ *  when known). Fused events often have court coordinates only. */
+function eventPx(e, f) {
+  if (e.px) return e.px;
+  if (!e.court) return null;
+  if (Number.isFinite(e.z) && e.z > 0 && f.px3) return f.px3([e.court[0], e.court[1], e.z]) ?? f.px(e.court);
+  return f.px(e.court);
+}
 
 function strokePath(g, pts) {
   g.beginPath();
@@ -260,6 +277,8 @@ export class Overlay {
     const f = {
       t, rally, match: this.match, scale: rect.s,
       px: (c) => pxFromCourt(this.match, c, [src.width, src.height]),
+      // 3D court -> px; null when the model or the calibration has no camera model.
+      px3: model.pxFromCourt3d ? (c) => model.pxFromCourt3d(this.match, c, [src.width, src.height]) : null,
     };
     for (const layer of LAYERS) {
       if (!this.isOn(layer) && !this.force?.has(layer.id)) continue;
