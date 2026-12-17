@@ -20,6 +20,8 @@ Call the local-video MCP tool `record_localhost` to capture 15 seconds of `http:
 Note that only OpenAI's 6.3 Astra can do this, since only it has the native video capability. Claude should not attempt it; instead it should call Astra as a tool. (The recorded WebMs have no audio track.)
 
 ## Lessons learned the hard way
+- Source audio is 8 kHz mono and picks up the WHOLE hall (other courts). Local audio onsets do not track our court's hits (r≈0.04 vs motion). Never use them alone for hit timing; confirm visually.
+- torch on this busy 8-core box: call `torch.set_num_threads(4)`; the default 8 threads under load ran ~15x slower.
 - (Append here as they are learned.)
 - Astra (codex code mode): an MCP frame reaches the model only if the exec script calls `image(block)` on it. `exec` silently drops frames beyond `max_output_tokens` (default 10k), yields after 30 s (the model may then answer from partial data), and rejects any output over 64 MiB (base64 PNG is ~230 KB per frame at res 240). Always go through `pipeline/astra.py`, which handles all three.
 - Before trusting an Astra answer, read its `notes`. It says when footage was missing ("only the first 17.5 s were visible"), and the call still returns exit code 0.
