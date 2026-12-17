@@ -63,13 +63,10 @@ also need a loopback client address, a loopback `Host`, an `Origin` (if sent) eq
 can be written. `/api/status` runs `python3` (or `$PYTHON`) with an argument list (no shell), the
 match id checked against the folder-name pattern, a 20 s timeout. Writes to one match are
 serialised under an in-process lock and use a unique temp file, so PATCHes never lose updates.
-Tests (all of them, plus the python suites and match validation: `scripts/test.sh`):
-`node tests/server/run.mjs` (server), `node tests/viewer/run.mjs` (playlist logic),
-`node tests/views/camera.mjs` (replay camera maths against `geometry.js`), `node tests/views/run.mjs`
-(replay rendering and Shot Explorer records on synthetic, degraded and real data),
-`node tests/views/videoinset.mjs` (inset sync policy, simulated drift and stalls; thumbnail crop),
-`node tests/viewer/share.mjs` (URL state round trip, a named playlist through the Player and back,
-CSV), `node tests/review/run.mjs` (Review queue).
+Tests: `scripts/test.sh` runs every `tests/**/*.mjs`, every `tests/**/test_*.py` and
+`model.py validate` on each match. The app's suites are under `tests/server/`, `tests/viewer/`,
+`tests/views/`, `tests/review/`, `tests/analyses/`, `tests/model/` and `tests/geometry/`; run one with
+`node tests/<area>/<file>.mjs`.
 
 ## Architecture
 
@@ -272,7 +269,7 @@ draws every matching ball flight on a top-down court. It replaced the Shots (pla
   the `placement` analysis): outcome counts and shares, depth (`ZONES`) and lane (left / middle /
   right thirds, hitter's view) of the rally shots (not serves) that bounced in the opponents' half
   and were not called out, and depth per hitter. Every count plays its shots.
-* Cost on the real match (1323 shots): building the records takes ~0.2 s once per match (cached).
+* Cost on the real match (1323 shots when measured; 1307 now): building the records takes ~0.2 s once per match (cached).
 
 ## Review queue
 
@@ -406,7 +403,7 @@ the Rally Replay tab has its own (see above).
 
 ## Performance
 
-Measured on the real match (195 rallies, 1.3 MB match.json + 3 MB tracks.json) in headless
+Measured on the real match (195 rallies; then 1.3 MB match.json + 3 MB tracks.json, now 2.0 + 5.5 MB, not re-measured) in headless
 Chromium on localhost: the ribbon is on screen about 0.45 s after navigation (0.6 s cold). That
 needs: `match.json`, `tracks.json` (the usual sidecar name, fetched speculatively) and
 `overrides.json` in parallel (`loadMatch`); the views' modules and the likely match started

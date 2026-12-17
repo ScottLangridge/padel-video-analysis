@@ -11,7 +11,7 @@ Reference implementations:
 |---|---|
 | `pipeline/model.py` | dataclasses, `load_match`, `save_match`, `validate`, `apply_overrides`, `normalise`, and the **canonical projection** (`court_from_px`, `px_from_court`, `px_from_court3d`, `court_from_px_at_height`); the facade over `schema.py` (constants), `geometry.py` (projection), `overrides.py` (overrides, `normalise`) and `validation.py` |
 | `web/js/model.js` | `loadMatch()`: fetch + sidecars + overrides + `normalise` + hydration + indexes |
-| `web/js/geometry.js` | the JS port of the projection in `model.py` (`tests/geometry` checks they agree within 0.5 px) |
+| `web/js/geometry.js` | the JS port of the projection in `geometry.py` (`tests/geometry` checks they agree within 0.5 px) |
 | `web/js/config.js` | court geometry constants, zone boundaries, colours |
 | `pipeline/synth.py` | writes a plausible synthetic match to `data/synthetic/` |
 
@@ -83,10 +83,10 @@ data/<match_id>/
   The side walls are glass for the 4 m nearest each back wall (|y| 6..10). The first 2 m (|y| 8..10)
   are 3 m high, and the next 2 m (|y| 6..8) step down to 2 m high. The rest of each side (|y| < 6)
   is metal mesh, 3 m high, with a door gap in it. Above the glass there is mesh up to 4 m.
-  All of these constants are in `web/js/config.js` (`COURT`) and `pipeline/model.py` (`COURT`).
+  All of these constants are in `web/js/config.js` (`COURT`) and `pipeline/schema.py` (`COURT`, re-exported by `model.py`).
 * **Depth zones**, used for "court-zone time", are measured from the net with `d = |y|`:
-  net zone `0 ≤ d < 3`, no-man's-land `3 ≤ d < 7`, back `d ≥ 7`. The boundaries are configurable in
-  `config.js` (`ZONES`). Zones are **derived** at load time and are not stored, so changing the config
+  net zone `0 ≤ d < 4.5`, no-man's-land `4.5 ≤ d < 7`, back `d ≥ 7`. The boundaries are configurable in
+  `config.js` (`ZONES`; `schema.py` `ZONES` matches; rationale in docs/ANALYSES.md). Zones are **derived** at load time and are not stored, so changing the config
   changes every stat.
 * Teams switch ends during a match (in competition after odd games: 1, 3, 5, ...; in court7_2026-12-16 only between sets). Court coordinates are fixed to the
   court, not to the team. Each rally records which end each team occupied (`rally.sides`).
@@ -183,7 +183,7 @@ The browser plays `proxy.path` (as the URL `/` + path). `source.duration` is the
 ```
 
 **Use the helpers, never the matrices directly.** `court_from_px`, `px_from_court`, `px_from_court3d`
-and `court_from_px_at_height` in `pipeline/model.py` (and `courtFromPx`, `pxFromCourt`,
+and `court_from_px_at_height` in `pipeline/geometry.py` (re-exported by `pipeline/model.py`; and `courtFromPx`, `pxFromCourt`,
 `pxFromCourt3d`, `courtFromPxAtHeight` in `web/js/geometry.js`) are the only projection code. They
 take an optional `image_size` for pixels in another resolution.
 

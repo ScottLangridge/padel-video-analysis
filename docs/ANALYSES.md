@@ -106,7 +106,7 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
    key from its loaded match (no re-fetch, no rebuild); answers of an older generation are dropped.
    Every correction recomputes, a `verified` verdict included (it feeds `confidence.js`, so
    tentative clips and confidences change). Views that stay open re-render once their keys are
-   back (`views/common.js rerenderOn`). Renames go to the worker too (no recompute, as before).
+   back (`views/kit/lifecycle.js rerenderOn`). Renames go to the worker too (no recompute, as before).
 
 Fallback: without module workers, or when the worker fails to start or dies, the client loads the
 match on the page (`loadMatch`) and computes there: `ready(keys)` one key per task, plus
@@ -146,15 +146,18 @@ row to `ROWS` in `comparison.js`:
 ```js
 // web/js/views/lobs.js
 import { run } from "../analyses/index.js";
-import { h, playable, playerName, fmtStat } from "./common.js";
+import { hAttr } from "./kit/dom.js";
+import { playable } from "./kit/play.js";
+import { playerName } from "./kit/labels.js";
+import { fmtStat } from "./kit/format.js";
 export default function lobsView() {
   let root;
   return { id: "lobs", title: "Lobs",
     needs: ["lobs"],
     mount(el, ctx) {
       const r = run(ctx.match, "lobs");
-      root = h("div.pv-view", Object.entries(r.players ?? {}).map(([p, x]) =>
-        playable(h("div", `${playerName(ctx.match, p)}: ${fmtStat(x.lobShare, "pct")}`), ctx, x.lobShare.clips, "Lobs")));
+      root = hAttr("div.pv-view", Object.entries(r.players ?? {}).map(([p, x]) =>
+        playable(hAttr("div", `${playerName(ctx.match, p)}: ${fmtStat(x.lobShare, "pct")}`), ctx, x.lobShare.clips, "Lobs")));
       el.append(root);
     },
     unmount() { root?.remove(); } };
@@ -163,12 +166,13 @@ export default function lobsView() {
 
 Give the view `needs: ["lobs"]` (the analysis keys it reads, see "Where the analyses run"): the
 shell waits for them before `mount`. A view that re-renders on `"results"` (a correction) or
-`"players"` subscribes with `common.js rerenderOn(ctx, needs, isMounted, render)`, which waits for
+`"players"` subscribes with `kit/lifecycle.js rerenderOn(ctx, needs, isMounted, render)`, which waits for
 the recomputed results first.
 
-Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has the shared parts:
-`h`/`s` (DOM/SVG), `court()` (top-down court in metres, near end at the bottom), `chips()` filters,
-`tip()` tooltips, `playable()`/`play()`, outcome markers, and formatting. Styles go in
+Then add `lobsView()` to `views` in `web/js/views/registry.js`. `views/kit/` has the shared parts:
+`dom.js` (`hAttr`/`s`, DOM/SVG), `court.js` (`court()`: top-down court in metres, near end at the bottom),
+`controls.js` (`chips()` filters), `tooltip.js` (`tip()`), `play.js` (`playable()`/`play()`), `outcomes.js`
+(outcome markers), `format.js`, `labels.js`, `lifecycle.js` and `uncertainty.js`. Styles go in
 `web/css/views.css` (class prefix `pv-`, variables from the shell's `app.css` with fallbacks).
 `registry.js` loads that stylesheet itself.
 
@@ -263,7 +267,7 @@ Every rate row of the comparison (`fmt: "pct"` with a `BASIS` entry in `comparis
   basis, not per cell: it says how trustworthy that kind of data is for that person.
 * Stats draws a 0–100 % range bar under each rate (interval band, value tick; dotted when ≥ 25 % is
   low-confidence), greys N < 10, and the hover lists N, the interval and the low share
-  (`views/common.js withUncertainty`, `uncLines`, `uncBar`). The Player card does the same on its key stats.
+  (`views/kit/uncertainty.js withUncertainty`, `uncLines`, `uncBar`). The Player card does the same on its key stats.
 
 ## Catalogue: views
 
