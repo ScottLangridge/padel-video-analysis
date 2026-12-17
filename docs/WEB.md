@@ -128,7 +128,10 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
   change, and PUTs it back with `If-Match` (one retry on 412). A removal the server did not get stays in the local layer as `_pending_remove` (loadMatch strips those keys from `overrides.json`; the next save replays them). Saves of one match run one at a time; a held A / B key does not repeat. The pipeline values for revert
   are kept at load in `match.pipelineResults`. A fast review loop: filter bar "Result: Unsure
   only" (condensed playback then plays only those), watch, press A or B; the corrected rally
-  leaves the playlist and playback moves on. The score is not recomputed from corrections.
+  leaves the playlist and playback moves on. The score follows the corrections: `commit` runs
+  `score.js rescore(match, match.pipelineScore)` before the `"results"` signal, so the scoreboard,
+  momentum, pressure points and Insights show the re-tallied `score_before` at once (rules:
+  SCHEMA.md §5 "Recomputed score"; a reload gives the same result through `buildModel`).
 * **Line-ups.** Partners can rotate (`rally.teams`, SCHEMA.md §5). When they do, team labels
   in rally contexts (ribbon, card, scoreboard, tooltip, Rallies table) are the pair's names, the
   roster lists the line-ups per set, and stats use partnership columns (ANALYSES.md).
@@ -153,6 +156,7 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
 | `web/js/viewer/timeline.js` | rally ribbon: layout, playhead, game ticks (labels thinned to fit), unsure / corrected styling, hover tooltip, click/drag seek |
 | `web/js/viewer/balltrack.js` | `hasBallTrack(match, rally)`: does the ball track cover this rally |
 | `web/js/confidence.js` | pure: winner / score confidence, `isTentative`, `isCorrected`, the methods' candidates |
+| `web/js/score.js` | pure: padel score tally (`rescore` after corrections, `goldenForSet`); port `pipeline/score.py` |
 | `web/js/corrections.js` | pure: result fields, apply / revert / restore in place, override-layer changes, `persist` |
 | `web/js/viewer/controls.js` | transport bar, icons, speeds |
 | `web/js/viewer/keyboard.js` | global shortcuts |

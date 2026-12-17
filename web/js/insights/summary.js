@@ -6,6 +6,7 @@ import { rallyLineup, setOf } from "../analyses/lineups.js";
 import { rallyLength } from "../analyses/rallies.js";
 import { isTentative, fieldConfidence, scoreSure } from "../confidence.js";
 import { typeConfidence } from "../analyses/moments.js";
+import { goldenForSet } from "../score.js";
 
 const PV = { 0: 0, 15: 1, 30: 2, 40: 3, AD: 4 };
 
@@ -32,7 +33,7 @@ export function finalScore(match) {
   const sb = last.score_before;
   const sets = (sb.sets ?? []).map((g) => [...g]);
   let games = Array.isArray(sb.games) ? [...sb.games] : [0, 0];
-  if (winsGame(sb.points, last.winner_team, match?.format)) games[last.winner_team === "A" ? 0 : 1]++;
+  if (winsGame(sb.points, last.winner_team, { golden_point: goldenForSet(match?.format, sets.length + 1) })) games[last.winner_team === "A" ? 0 : 1]++;
   const done = setDone(games);
   const all = [...sets, games];
   const pairsOfSet = (n) => {

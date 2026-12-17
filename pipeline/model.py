@@ -30,6 +30,10 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
+if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
+    sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
+import score  # noqa: E402  (the score tally that follows corrected winners; standard library only)
+
 SCHEMA = "padel-match/2"
 OLD_SCHEMAS = ("padel-match/1",)     # upgrade() converts these
 TRACKS_SCHEMA = "padel-tracks/1"
@@ -259,6 +263,7 @@ class Match(_Record):
     title: str = ""
     recorded_at: Optional[str] = None
     recorded_end: Optional[str] = None
+    format: Optional[dict] = None    # scoring rules: golden_point, golden_point_by_set, sets, final_set
     video: Video = field(default_factory=Video)
     calibration: Optional[Calibration] = None
     teams: dict = field(default_factory=lambda: {"A": {"name": "Team A"}, "B": {"name": "Team B"}})
@@ -850,6 +855,7 @@ def load_match_dict(path: str, overrides: bool | str = True, tracks: bool = True
         if os.path.exists(tp):
             with open(tp, encoding="utf-8") as fh:
                 m["tracks"] = json.load(fh).get("groups")
+    snap = score.pipeline_snapshot(m)
     if overrides:
         op = overrides if isinstance(overrides, str) else os.path.join(base, "overrides.json")
         if os.path.exists(op):
@@ -862,7 +868,11 @@ def load_match_dict(path: str, overrides: bool | str = True, tracks: bool = True
                     warnings.append(f"overrides: {op} is not valid JSON ({e}); ignored")
             if layer is not None:
                 m = apply_overrides(m, layer, warnings)
-    return normalise(m) if derive else m
+    if not derive:
+        return m
+    m = normalise(m)
+    score.rescore(m, snap)   # corrected winners -> score_before (score.py; no-op without manual winners)
+    return m
 
 
 def load_match(path: str, overrides: bool | str = True, tracks: bool = True,
@@ -915,6 +925,12 @@ def validate(match: Match | dict) -> list:
     if not dur:
         err("video.source.duration missing")
         dur = math.inf
+    fmt = m.get("format")
+    if fmt is not None:
+        by = fmt.get("golden_point_by_set") if isinstance(fmt, dict) else None
+        if not isinstance(fmt, dict) or (by is not None and not (
+                isinstance(by, dict) and all(k.isdigit() and isinstance(v, bool) for k, v in by.items()))):
+            err("format.golden_point_by_set must map set numbers (\"1\", \"2\", ...) to true/false")
 
     def in_time(t, what):
         if t is None:

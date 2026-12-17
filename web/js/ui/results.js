@@ -4,6 +4,7 @@ import { resultFields, applyResult, revertResult, snapshotResult, restoreResult,
 import { rallyTeamLabel } from "../analyses/lineups.js";
 import { endReasonLabel } from "../confidence.js";
 import { toast } from "./toast.js";
+import { rescore } from "../score.js";
 
 function describe(match, r) {
   if (r.winner_team) return `${rallyTeamLabel(match, r, r.winner_team)} won (${endReasonLabel(r.end_reason)})`;
@@ -13,6 +14,7 @@ function describe(match, r) {
 async function commit(match, state, r, patch, message, undo) {
   // Save first; the analyses are loaded lazily (not needed to start the Viewer).
   const saving = persist(match.id, patch);
+  try { rescore(match, match.pipelineScore); } catch (e) { console.error(e); }   // the score follows the winners
   try { (await import("../analyses/index.js")).invalidate(match); } catch (e) { console.error(e); }
   state.emit("results", r);
   const res = await saving;

@@ -7,7 +7,8 @@ import { CONFIDENCE } from "../config.js";
 import { fieldConfidence } from "../confidence.js";
 import { rallies, rallyClip, pctStat, playerIds, TEAMS } from "./util.js";
 import { rallyPair, decided } from "./moments.js";
-import { pairId } from "./lineups.js";
+import { pairId, setOf } from "./lineups.js";
+import { goldenForSet } from "../score.js";
 
 const PV = { 0: 0, 15: 1, 30: 2, 40: 3, AD: 4 };
 export const SITUATIONS = [
@@ -63,7 +64,7 @@ export default {
       withScore++;
       const conf = fieldConfidence(r, "score_before");
       if (conf == null || conf < minConf) { skipped++; const c = rallyClip(r); if (c) skippedClips.push(c); continue; }
-      const k = classifyScore(r.score_before, r.serving_team, match?.format);
+      const k = classifyScore(r.score_before, r.serving_team, { golden_point: goldenForSet(match?.format, setOf(r)) });
       if (!k) { skipped++; continue; }
       used++;
       const clip = rallyClip(r);

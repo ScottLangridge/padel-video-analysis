@@ -129,7 +129,8 @@ These rules decide how shots, events and rallies are written. They differ from t
   "title": "Court 7, Tue 16 Dec 2026, 20:00",
   "recorded_at": "2026-12-16T20:00:46",     // local wall-clock ISO 8601 (offset optional)
   "recorded_end": "2026-12-16T21:30:17",
-  "format": { "golden_point": false, "sets": 3, "final_set": "set" },   // optional: scoring rules (§5)
+  "format": { "golden_point": false, "golden_point_by_set": {"1": true, "2": false},
+              "sets": 3, "final_set": "set" },   // optional: scoring rules (§5)
   "video":       { ... },   // §3.1
   "calibration": { ... },   // §3.2  (null until calibrated)
   "teams":       { "A": {"name": "Team A"}, "B": {"name": "Team B"} },
@@ -241,8 +242,35 @@ One entry per point, plus point lets (§2.1). They are ordered by `start_t` and 
 * `score_before` is optional. `points` uses `"0"|"15"|"30"|"40"|"AD"`, or integers in a tie-break
   (`[5, 4]`). `games` and `sets` list team A first. Completed sets go in `sets`, and the current set's
   games go in `games`. The top-level `format` (optional) says how the match is scored: `golden_point`
-  (true = no advantage: the receivers choose the side at 40-40 and the next point wins), `sets` (best of),
-  and `final_set` (`"set"` or `"super_tiebreak"`).
+  (true = no advantage: the receivers choose the side at 40-40 and the next point wins),
+  `golden_point_by_set` (optional: set number as a string, `"1"`, `"2"`, ... -> `golden_point` for that
+  set; a set not listed uses `golden_point`; older files have it in `format.ext`, which readers still
+  accept), `sets` (best of), and `final_set` (`"set"` or `"super_tiebreak"`; the score tally below only
+  knows `"set"`).
+* **Recomputed score.** When an override sets a rally's `winner_team` by hand (or adds or deletes a
+  rally), both loaders recompute `score_before` from the winners (`web/js/score.js rescore`, port
+  `pipeline/score.py`; run by `buildModel` / `load_match_dict` after `normalise`, and by the UI after
+  each in-place correction). Without such overrides the stored score is kept as it is. Rules:
+  * Padel scoring: games to 4 points by 2 or, with golden point, the deciding point at 40-40;
+    tie-break at 6-6, first to 7 by 2 (golden point does not apply); a set at 6 by 2, 7-5 or 7-6.
+  * The counted winner of a rally: the manual `winner_team` (null = not a point); otherwise the
+    winner on the pipeline's score path, `ext.score.map_winner` (`map_not_a_point` or null = not a
+    point), which differs from `winner_team` where the posterior is near 0.5; otherwise `winner_team`.
+  * The pipeline's games are fixed: a game is a run of rallies with the same pipeline `games`
+    (a new server). The tally recounts the points inside each game and carries the games won
+    forward, so one corrected point never shifts the rest of the set. If the counted points do not
+    finish a game the pipeline finished, the game goes to the pair ahead on points, else to the
+    pipeline's winner; if they finish it early, the rest of that game is played as a new game that
+    counts only if it is finished too. Both cases mark the game *reconciled*.
+  * Points the pipeline inserted as missed (`suspected_missing_point_before`) show as a jump
+    between its consecutive scores. The tally replays them as phantom points: the shortest winner
+    sequence (A before B, the order `score_model.final_games` uses) that explains the jump, so they
+    stay counted after corrections. A jump no 3 points explain re-anchors the tally to the
+    pipeline's score at that rally. Points missed after a set's last rally come from the next set's
+    `sets` (or `ext.fuse.score.sets[].games` for the last set).
+  * `prov.score_before` is kept where the score and its game are unchanged; otherwise it becomes
+    `{"source": "recomputed", "confidence": c}`: c = max(pipeline, 0.9) in a game with a manual winner,
+    min(pipeline, 0.4) in a reconciled game (this rule wins), else the pipeline's confidence.
 * **Summary fields** (`serve_t`, `server`, `serving_team`, `last_hitter`) are **derived** from the shots
   by `normalise` (both loaders, the same rule). Per field, the first of these that exists wins:
   1. a manual override of that field (`prov.<field>.source == "manual"`);

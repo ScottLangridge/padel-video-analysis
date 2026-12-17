@@ -10,6 +10,7 @@
 
 import { zoneOf, courtHalf, DATA_BASE, PLAYER_COLOURS, TEAM_NAMES } from "./config.js";
 import * as geo from "./geometry.js";
+import { pipelineSnapshot, rescore } from "./score.js";
 
 export const SCHEMA = "padel-match/2";
 const COLLECTIONS = ["players", "rallies", "shots", "events", "segments"];
@@ -92,16 +93,20 @@ export function buildModel(raw, { overrides = [], warnings = [] } = {}) {
   const pipelineResults = new Map((m.rallies ?? []).map((r) => [r.id, {
     winner_team: r.winner_team ?? null, end_reason: r.end_reason ?? null,
     prov: { winner_team: r.prov?.winner_team ?? null, end_reason: r.prov?.end_reason ?? null } }]));
+  // ...and its score inputs, so corrected winners can be re-tallied (score.js).
+  const pipelineScore = pipelineSnapshot(m);
   for (const layer of overrides) {
     try { m = applyOverrides(m, layer, warnings); }
     catch (e) { warnings.push(`an override layer failed (${e.message}); ignored`); }
   }
   normalise(m);
+  rescore(m, pipelineScore);   // corrected winners -> score_before (no-op without manual winners)
   hydrate(m);
   m.tracks = decodeTracks(tracks);
   m.index = buildIndex(m);
   m.warnings = warnings;
   m.pipelineResults = pipelineResults;
+  m.pipelineScore = pipelineScore;   // rescore(match, match.pipelineScore) after an in-place correction
   return m;
 }
 

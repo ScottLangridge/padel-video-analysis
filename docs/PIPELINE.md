@@ -108,7 +108,7 @@ rallies only changes the output rallies.
    expected agreement with the posterior, shrunk to the priors.
    *Format:* advantage and golden point are fitted per set; the per-set log evidence chooses, with
    prior 0.1 that the format changes between sets (`format.golden_point` = the majority,
-   `format.ext.golden_point_by_set` the detail).
+   `format.golden_point_by_set` the detail).
    *Outputs:* forward-backward marginals (mixed over the service orders by their posterior weight)
    give `winner_team` = argmax and `confidence` = its posterior; `prov.winner_team` keeps every
    candidate (`rule`, `astra`, `endings`, `game_fit`, `score_model`, the Viterbi winner `map`,

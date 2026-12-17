@@ -14,6 +14,7 @@
 import { rallies, rallyClip, isNum, playerIds } from "./util.js";
 import { winnerConfidence, isManual } from "../confidence.js";
 import { setOf } from "./lineups.js";
+import { goldenForSet } from "../score.js";
 
 const TOP = 10;
 const NAMED_TYPES = ["forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob"];
@@ -112,9 +113,7 @@ export default {
 
     const comebacks = [];
     for (const g of gamesOf(match)) {
-      const bySet = match?.format?.ext?.golden_point_by_set;
-      const set = g.key.split("|")[0];
-      const golden = bySet && set in bySet ? !!bySet[set] : !!match?.format?.golden_point;
+      const golden = goldenForSet(match?.format, g.key.split("|")[0]);
       const c = comebackIn(g, 2, { golden });
       if (c) comebacks.push({ ...c, game: g.key });
     }

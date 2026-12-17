@@ -88,3 +88,24 @@
   scrub seeks, drag, N / P, Space, speed, rally picker, explorer row plays in the Viewer;
   synthetic, no-tracks and empty matches mount without errors.
 - 05:49 Astra adjudication for fuse v2 (Claude subagent, 3 calls, 177k input): pipeline/astra_adjudicate.py -> data/court7_2026-12-16/astra/adjudication.json. Set 1, game 2: R009 A, R010 A, R011 B, R012 A. No missing points before R126/R132/R140/R178 (all gaps show ball collecting). R121, R134, R141, R153 are not points; R001 is a real point, but its winner conflicts with the endings pass (B 0.68 vs A 0.96).
+
+## 2026-12-17 Score follows corrected winners (Claude subagent)
+
+- `web/js/score.js` (port `pipeline/score.py`): deterministic padel tally (deuce / golden point per
+  set, tie-break at 6-6, set end). fuse's games stay fixed boundaries (server changes) and the
+  points inside each game are recounted, so one corrected point never shifts the rest of the set;
+  a game the corrected points leave unfinished goes to the pair ahead, else to fuse's winner
+  (marked reconciled, confidence <= 0.4); a game with a manual winner gets >= 0.9. fuse's 4
+  phantom points (R126, R132, R140, R178) are replayed from the jumps between its consecutive
+  scores (same A-before-B choice as score_model); an unexplained jump re-anchors to fuse. Counted
+  winner = manual, else fuse's path winner (`ext.score.map_winner`, which differs from
+  `winner_team` on R051 / R146). Without corrections it reproduces all 195 score_before and the
+  set results 3-6 7-5 4-5 exactly.
+- Hooked into `buildModel` and `model.py load_match_dict` (after normalise) and into the UI's
+  in-place correction (`ui/results.js commit`), so scoreboard, momentum, pressure and Insights
+  update live; revert restores fuse's values. Pressure, Insights final score and comebacks now use
+  the per-set format (`goldenForSet`).
+- Schema: `format.golden_point_by_set` promoted from `format.ext` (readers accept both); fuse
+  re-run (only `format` and `generated_at` changed). Rules in SCHEMA §5 "Recomputed score".
+- Tests: `tests/model/score.mjs` (62: rules, fuse reproduction, corrections, Python/JS parity on
+  14 cases incl. seeded random flips), `tests/pipeline/test_score.py`.
