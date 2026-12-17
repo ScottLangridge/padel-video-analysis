@@ -11,14 +11,13 @@
 //   comebacks    games won after trailing by 2 or more points: the rallies from the low point
 //                to the game-winning point (games from score_before; points from the rally
 //                winners, so it needs no score confidence beyond the game grouping)
-import { rallies, rallyClip, isNum, playerIds } from "./util.js";
+import { rallies, rallyClip, isNum, playerIds, decided } from "./util.js";
 import { winnerConfidence, isManual } from "../confidence.js";
 import { setOf } from "./lineups.js";
 import { goldenForSet } from "../score.js";
 
 const TOP = 10;
 const NAMED_TYPES = ["forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob"];
-const decided = (r) => r?.winner_team === "A" || r?.winner_team === "B";
 const len = (r) => r.rally_length ?? r.n_shots ?? 0;
 
 /** Banner label of a playlist: "Best points", "Ann: winners". */

@@ -9,9 +9,16 @@
 // the returner's error.
 import { settings } from "./settings.js";
 import { zoneOf } from "../config.js";
-import { perPlayer, rallies, shotClip, rallyClip, countStat, pctStat, teamPlayers, TEAMS, isNum, mean, ERROR_END_REASONS } from "./util.js";
+import { perPlayer, rallies, shotClip, rallyClip, countStat, pctStat, isNum, mean, ERROR_END_REASONS, endingShot, decided } from "./util.js";
+import { perTeam, receivingTeam } from "./common/teams.js";
+
+/** Points won by team t on the other team's serve: { v, num, den, clips }. */
+export function receivedPoints(match, t) {
+  const rec = rallies(match).filter((r) => decided(r) && receivingTeam(r) === t);
+  const won = rec.filter((r) => r.winner_team === t);
+  return pctStat(won.length, rec.length, won.map((r) => rallyClip(r)).filter(Boolean));
+}
 import { servingBox } from "./serves.js";
-import { endingShot } from "./moments.js";
 
 export const SIDES = [{ id: "deuce", label: "Deuce (right box)" }, { id: "ad", label: "Ad (left box)" }];
 export const RETURN_DEPTHS = [
@@ -61,7 +68,7 @@ export default {
         server: o.serve.player ?? null, side: servingBox(match, r, o.serve), attempt: o.serve.attempt ?? null,
         outcome: o.ret.outcome ?? null, known: known || error, in: error ? false : known ? true : null, error,
         depth: d?.m ?? null, depthSource: d?.source ?? null, depthZone: d ? zoneOf(d.m, s.zones) : null,
-        won: r.winner_team === "A" || r.winner_team === "B" ? r.winner_team === o.ret.team : null,
+        won: decided(r) ? r.winner_team === o.ret.team : null,
         clip: shotClip(match, o.ret, s.clip, `${o.ret.player ?? "?"} return (rally ${r.index ?? r.id})`), rallyClip: rallyClip(r),
       });
     }
@@ -94,8 +101,13 @@ export default {
       sides: Object.fromEntries(SIDES.map((sd) => [sd.id, summarise(mine.filter((e) => e.side === sd.id))])),
     });
     const players = perPlayer(match, (pid) => withSides(list.filter((e) => e.player === pid)));
-    const tp = teamPlayers(match);
-    const teams = Object.fromEntries(TEAMS.map((t) => [t, withSides(list.filter((e) => tp[t].includes(e.player)))]));
+    // Pair: its returners' returns, and pointsWon = every point the pair received (with or
+    // without a return shot: aces and double faults count), the same definition as
+    // serves.teams.returnPointsWon and the partnerships table (servingTeam / receivingTeam).
+    const teams = perTeam(match, (t, pl) => ({
+      ...withSides(list.filter((e) => pl.includes(e.player))),
+      pointsWon: receivedPoints(match, t),
+    }));
     return { sides: SIDES, depths: RETURN_DEPTHS, returns: list, players, teams };
   },
 };

@@ -2,8 +2,8 @@
 // win the point, did this shot end it (winner / error), and what did the opponents' reply
 // do (an error that ended the point, a winner against us, or the ball kept in play)?
 import { settings } from "./settings.js";
-import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, ERROR_END_REASONS } from "./util.js";
-import { nextShot, typeConfidence, decided } from "./moments.js";
+import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, ERROR_END_REASONS, decided } from "./util.js";
+import { nextShot, typeConfidence } from "./moments.js";
 
 export const CHAIN_TYPES = ["serve", "forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob", "other", "unknown"];
 

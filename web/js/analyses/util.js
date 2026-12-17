@@ -6,7 +6,9 @@
 // v === null means "n/a" (not computable from the data we have).
 // A Clip is a playable time window: { t0, t1, rally_id, label? } (source-video seconds).
 
-import { trackSamples, sideOf, isServeFault as shotIsFault } from "../model.js";
+import { sideOf, isServeFault as shotIsFault, isPoint } from "../model.js";
+
+export { isPoint };
 
 export const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 export const num = (x) => (isNum(x) ? x : null);
@@ -22,8 +24,11 @@ export function median(arr) {
 
 /** Build a stat cell. */
 export function stat(v, extra = {}) { return { v: num(v), ...extra }; }
-/** Count stat whose value is the number of clips. */
-export function countStat(clips) { return { v: clips.length, clips }; }
+/**
+ * Count stat whose value is the number of clips. `known = false` (the source collection does
+ * not exist, e.g. no shots in the match) gives v = null ("n/a"), never a misleading 0.
+ */
+export function countStat(clips, known = true) { return { v: known ? clips.length : null, clips }; }
 /** Percentage stat (0..1) from a numerator and denominator, with optional clips (the numerator's). */
 export function pctStat(n, d, clips) { return { v: ratio(n, d), num: n, den: d, ...(clips ? { clips } : {}) }; }
 
@@ -50,9 +55,45 @@ export function perPlayer(match, fn) {
   return Object.fromEntries(playerIds(match).map((id) => [id, fn(id)]));
 }
 
-export const rallies = (match) => (match?.rallies ?? []).filter(Boolean);
-export const shots = (match) => (match?.shots ?? []).filter(Boolean);
-export const rallyById = (match, id) => match?.index?.rallies?.get?.(id) ?? rallies(match).find((r) => r.id === id) ?? null;
+/**
+ * Rallies and shots for statistics: only rallies that count as a point (`isPoint`, model.js)
+ * and their shots. Lets, adjudicated non-points and rallies the score path skipped are left
+ * out of every analysis. `allRallies` / `allShots` keep them (timeline, Rallies table).
+ */
+export const allRallies = (match) => (match?.rallies ?? []).filter(Boolean);
+export const allShots = (match) => (match?.shots ?? []).filter(Boolean);
+export const rallies = (match) => allRallies(match).filter(isPoint);
+export function shots(match) {
+  const all = allShots(match);
+  const out = new Set(allRallies(match).filter((r) => !isPoint(r)).map((r) => r.id));
+  return out.size ? all.filter((x) => !out.has(x.rally_id)) : all;
+}
+export const rallyById = (match, id) => match?.index?.rallies?.get?.(id) ?? allRallies(match).find((r) => r.id === id) ?? null;
+
+/** Is a rally decided (a winner A/B)? */
+export const decided = (r) => r?.winner_team === "A" || r?.winner_team === "B";
+
+/** Does the match have shot data at all (the Astra stages ran)? Without it, shot stats are n/a. */
+export const hasShots = (match) => allShots(match).length > 0;
+
+/** The rally's last shot with a time, or null. */
+export function lastShot(r) {
+  const list = (r?.shots ?? []).filter((x) => isNum(x?.t));
+  return list.length ? list[list.length - 1] : null;
+}
+
+/**
+ * The rally shot (never a serve) that ended the point, attributed to `last_hitter`: their
+ * last shot. Null when the point ended on a serve (an ace or a fault belongs to the serve
+ * stats, not to rally winners and errors) or there are no shots.
+ */
+export function endingShot(r) {
+  const list = r?.shots ?? [];
+  let last = null;
+  for (let i = list.length - 1; i >= 0; i--) if (!r.last_hitter || list[i].player === r.last_hitter) { last = list[i]; break; }
+  last ??= list[list.length - 1] ?? null;
+  return last && last.type !== "serve" ? last : null;
+}
 
 /** Clip covering a whole rally. */
 export function rallyClip(r, label) {
@@ -78,7 +119,8 @@ export const clips = (items, fn) => items.map(fn).filter(Boolean);
 
 /** Play windows: `play` segments, or rally spans if no segments exist. */
 export function playWindows(match) {
-  const segs = (match?.segments ?? []).filter((s) => s?.kind === "play" && isNum(s.t0) && isNum(s.t1));
+  const notPoint = new Set(allRallies(match).filter((r) => !isPoint(r)).map((r) => r.id));
+  const segs = (match?.segments ?? []).filter((s) => s?.kind === "play" && isNum(s.t0) && isNum(s.t1) && !notPoint.has(s.rally_id));
   if (segs.length) return segs.map((s) => ({ t0: s.t0, t1: s.t1, rally_id: s.rally_id ?? null }));
   return rallies(match).filter((r) => isNum(r.start_t) && isNum(r.end_t))
     .map((r) => ({ t0: r.start_t, t1: r.end_t, rally_id: r.id }));
@@ -96,12 +138,23 @@ export function hasTracks(match, group = "players") {
  */
 const sampleCache = new WeakMap();   // match -> Map(key -> result); zones, movement, partners, heatmap share it
 
+/** Forget cached samples after the match changed in place (a corrected result can make a rally a point). */
+export function invalidateSamples(match) { if (match && typeof match === "object") sampleCache.delete(match); }
+
 export function playerPlaySamples(match, pid, s) {
   if (!match || typeof match !== "object") return null;
   const key = `${pid}|${s?.tracks?.group ?? "players"}|${s?.tracks?.minConf ?? 0}`;
   let cache = sampleCache.get(match);
   if (!cache) sampleCache.set(match, (cache = new Map()));
-  if (!cache.has(key)) cache.set(key, computePlaySamples(match, pid, s));
+  if (!cache.has(key)) {
+    // A line-up slice (lineups.js sliceMatch) reuses its parent's samples: the same windows,
+    // only those of its rallies. Saves re-reading the tracks per slice.
+    const par = match.lineup && match.parent ? playerPlaySamples(match.parent, pid, s) : null;
+    if (par) {
+      const ids = new Set(allRallies(match).map((r) => r.id));
+      cache.set(key, { rate: par.rate, windows: par.windows.filter((w) => ids.has(w.rally_id)) });
+    } else cache.set(key, computePlaySamples(match, pid, s));
+  }
   return cache.get(key);
 }
 
@@ -112,12 +165,23 @@ function computePlaySamples(match, pid, s) {
   if (!g.entities?.includes?.(pid) && !g.spans.some((sp) => sp.data?.[pid])) return { rate: g.rate_hz, windows: [] };
   const minConf = s?.tracks?.minConf ?? 0;
   const windows = [];
+  // Direct reads of the decoded Float32Array columns (model.js decodeTracks): the same samples
+  // as model.js trackSamples, without an object per sample and column.
+  const spans = g.spans.filter((sp) => sp.data?.[pid]);
   for (const w of playWindows(match)) {
     const out = [];
-    for (const smp of trackSamples(match, group, pid, w.t0, w.t1)) {
-      if (!isNum(smp.x) || !isNum(smp.y)) continue;
-      if (minConf > 0 && isNum(smp.conf) && smp.conf < minConf) continue;
-      out.push({ t: smp.t, x: smp.x, y: smp.y });
+    for (const sp of spans) {
+      if (sp.t1 < w.t0 || sp.t0 > w.t1) continue;
+      const { x: X, y: Y, conf: C } = sp.data[pid];
+      if (!X || !Y) continue;
+      const i0 = Math.max(0, Math.ceil((w.t0 - sp.t0) * g.rate_hz));
+      const i1 = Math.min(sp.n - 1, Math.floor((w.t1 - sp.t0) * g.rate_hz));
+      for (let i = i0; i <= i1; i++) {
+        const x = X[i], y = Y[i];
+        if (!(x === x) || !(y === y)) continue;                       // NaN = missing
+        if (minConf > 0 && C && C[i] === C[i] && C[i] < minConf) continue;
+        out.push({ t: sp.t0 + i / g.rate_hz, x, y });
+      }
     }
     windows.push({ rally_id: w.rally_id, t0: w.t0, t1: w.t1, samples: out });
   }

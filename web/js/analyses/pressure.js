@@ -5,8 +5,8 @@
 // CONFIDENCE.score (config.js) are skipped and counted, never guessed.
 import { CONFIDENCE } from "../config.js";
 import { fieldConfidence } from "../confidence.js";
-import { rallies, rallyClip, pctStat, playerIds, TEAMS } from "./util.js";
-import { rallyPair, decided } from "./moments.js";
+import { rallies, rallyClip, pctStat, playerIds, TEAMS, decided } from "./util.js";
+import { rallyPair } from "./common/teams.js";
 import { pairId, setOf } from "./lineups.js";
 import { goldenForSet } from "../score.js";
 

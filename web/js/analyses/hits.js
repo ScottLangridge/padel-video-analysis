@@ -1,6 +1,7 @@
 // Hits per player and shot-type breakdown.
 import { settings } from "./settings.js";
-import { perPlayer, shots, shotClip, countStat, teamPlayers, mergeCount, TEAMS, ratio, rallyById, teamOf } from "./util.js";
+import { perPlayer, shots, shotClip, countStat, mergeCount, ratio, rallyById, teamOf, hasShots } from "./util.js";
+import { perTeam } from "./common/teams.js";
 import { rallyTeamOf } from "../model.js";
 
 const TYPE_ORDER = ["serve", "forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob", "other", "unknown"];
@@ -19,16 +20,15 @@ export default {
     const players = perPlayer(match, (pid) => {
       const mine = all.filter((x) => x.player === pid);
       const byType = Object.fromEntries(types.map((t) => [t, countStat(mine.filter((x) => (x.type ?? "unknown") === t).map(clip).filter(Boolean))]));
-      return { hits: countStat(mine.map(clip).filter(Boolean)), byType };
+      return { hits: countStat(mine.map(clip).filter(Boolean), hasShots(match)), byType };
     });
-    const tp = teamPlayers(match);
-    const teams = Object.fromEntries(TEAMS.map((t) => {
-      const ps = tp[t].map((p) => players[p]);
-      return [t, {
+    const teams = perTeam(match, (t, pl) => {
+      const ps = pl.map((p) => players[p]);
+      return {
         hits: mergeCount(...ps.map((p) => p.hits)),
         byType: Object.fromEntries(types.map((ty) => [ty, mergeCount(...ps.map((p) => p.byType[ty]))])),
-      }];
-    }));
+      };
+    });
     const total = all.length;
     const unattributed = all.filter((x) => !x.player || !players[x.player]).length;
     // Share of the team's hits taken by each player (who carries the rally). The team is the

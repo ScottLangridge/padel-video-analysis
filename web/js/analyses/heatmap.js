@@ -32,8 +32,9 @@ export default {
       const out = { all: grid(), norm: grid(), bySide: { near: grid(), far: grid() }, seconds: { near: 0, far: 0, all: 0 } };
       for (const w of data.windows) {
         const r = rallyById(match, w.rally_id);
+        const rallySide = sideIn(match, r, pid);
         for (const p of w.samples) {
-          const side = sideIn(match, r, pid) ?? courtHalf(p.y);
+          const side = rallySide ?? courtHalf(p.y);
           if (!add(out.all, p.x, p.y, dt)) continue;
           out.seconds.all += dt;
           if (side === "near" || side === "far") { add(out.bySide[side], p.x, p.y, dt); out.seconds[side] += dt; }

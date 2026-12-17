@@ -3,7 +3,7 @@
 // court thumbnails: where they stood (heatmap), their serves, and where their point-ending
 // errors were hit from (error map). Printable: the print stylesheet keeps only the card.
 import { run } from "../analyses/index.js";
-import { generate } from "../insights/engine.js";
+import { report as insightReport } from "../insights/engine.js";
 import { ZONES } from "../config.js";
 import {
   h, s, clear, court, P, chips, empty, tip, play, playable, playerName, playerColour, playerIds,
@@ -13,8 +13,8 @@ import {
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 // Key stats: comparison row ids, in display order.
-const KEY_STATS = ["inPct", "winners", "errors", "unforced", "wer", "firstIn", "servePts", "returnIn", "returnErr", "returnDeep",
-  "returnPts", "zoneNet", "distRally", "topSpeed", "sprints", "hitShare"];
+const KEY_STATS = ["inPct", "winnerRate", "errorRate", "unforcedRate", "winners", "errors", "firstIn", "servePts", "returnIn", "returnErr", "returnDeep",
+  "returnPts", "zoneNet", "distRally", "topSpeed", "hitShare"];
 
 // Error kinds on the error map: shape + class, like the Shots view's outcomes.
 const OUT_SIDE = { shape: "cross", cls: "pv-o-out", label: "Out (side)" };
@@ -53,7 +53,9 @@ export default function playerCardView() {
     const v = st?.v;
     const max = Math.max(...vals.map(Math.abs), 1e-9);
     const diff = isNum(v) && isNum(avg) ? (v - avg) / max : null;    // -1..1 of the largest value
-    const good = row.better && isNum(diff) && Math.abs(diff) > 0.02 ? ((diff > 0) === (row.better === "high") ? "good" : "bad") : "neutral";
+    // Green / red only where the comparison marks this player best / worst: a rate with a
+    // minimum sample and a significant difference (comparison.js MARK). Never on raw counts.
+    const good = row.best?.includes(pid) ? "good" : row.worst?.includes(pid) ? "bad" : "neutral";
     const bar = h("span.pv-pc-diff",
       h("i.pv-pc-mid"),
       isNum(diff) ? h(`i.pv-pc-bar.${good}`, { style: { left: `${50 + Math.min(0, diff) * 50}%`, width: `${Math.abs(diff) * 50}%` } }) : null);
@@ -169,8 +171,8 @@ export default function playerCardView() {
     const cmp = run(match, "comparison");
     const pships = run(match, "partnerships");
     let report = null;
-    try { report = generate(match, { run }); } catch { report = null; }
-    const mine = report?.players?.[pid] ?? { strengths: [], weaknesses: [] };
+    try { report = insightReport(match); } catch { report = null; }
+    const mine = report?.players?.[pid] ?? { strengths: [], weaknesses: [], partner: [] };
     const pairs = (pships.pairs ?? []).filter((p) => p.players.includes(pid));
     const pairLine = pairs.map((p) => {
       const partner = p.players.find((q) => q !== pid);
@@ -189,12 +191,13 @@ export default function playerCardView() {
           h("h3.pv-h3", "Key stats against the match average"),
           cmp.error ? empty(`Stats unavailable: ${cmp.error}`)
             : h("div.pv-pc-stats", KEY_STATS.map((id) => cmp.rows.find((r) => r.id === id)).filter((r) => r && isNum(r.players[pid]?.v)).map((r) => statRow(ctx, r, pid, ids))),
-          h("p.pv-note", "Bar: difference from the average of the four players (green = better, red = worse where a direction is better). Underlined numbers play their clips.")),
+          h("p.pv-note", "Bar: difference from the average of the four players. Green / red only where the Stats table marks this player best / worst: a rate with enough data and a significant difference. Underlined numbers play their clips.")),
         h("section.pv-pc-block",
           h("h3.pv-h3", "Strengths and things to work on"),
-          report ? [findingList(ctx, "Strengths", "good", mine.strengths), findingList(ctx, "Work on", "bad", mine.weaknesses)]
+          report ? [findingList(ctx, "Strengths", "good", mine.strengths), findingList(ctx, "Work on", "bad", mine.weaknesses),
+            mine.partner?.length ? findingList(ctx, "With your partner", "pair", mine.partner) : null]
             : empty("Insights unavailable."),
-          h("p.pv-note", "From the Insights tab: only findings that hold up statistically. ⚠ = rests on low-confidence data."))),
+          h("p.pv-note", "From the Insights tab: only findings that pass its tests and false-discovery control. ⚠ = rests on low-confidence data."))),
       h("div.pv-pc-thumbs",
         h("section.pv-pc-block", h("h3.pv-h3", "Where they stand"), heatThumb(ctx, pid)),
         h("section.pv-pc-block", h("h3.pv-h3", "Serves"), serveThumb(ctx, pid)),

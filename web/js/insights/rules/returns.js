@@ -1,28 +1,18 @@
 // Return-of-serve rules: return depth against the other returners, deuce against ad side,
 // and whether a deep return pays off.
-import { name, pct, frac, kn, separated, clipsConfidence, WINNER_NOTE } from "../util.js";
+import { name, pct, frac, kn, vsOthers, clipsConfidence, WINNER_NOTE } from "../util.js";
 
 const DEPTH_NOTE = "Return depth is mostly measured from where the serving pair hit the next shot (the ball tracker rarely has the bounce).";
 
-/** Each player's {k, n} against the other players' pooled {k, n}. */
-function vsOthers(stats) {
-  const ids = Object.keys(stats);
-  return ids.map((pid) => {
-    const a = kn(stats[pid]);
-    const b = ids.filter((q) => q !== pid).reduce((acc, q) => ({ k: acc.k + kn(stats[q]).k, n: acc.n + kn(stats[q]).n }), { k: 0, n: 0 });
-    return { pid, a, b, st: stats[pid] };
-  });
-}
-
 const returnDepth = {
-  id: "return-depth", category: "Serve & return", needs: ["returns"], minN: 15,
+  id: "return-depth", category: "Serve & return", needs: ["returns"],
   title: "Return depth",
-  evaluate({ returns: R }, match) {
+  evaluate({ returns: R }, match, cfg) {
     const out = [];
     for (const [zone, good, what] of [["back", true, "deep (the serving pair had to play from behind the service line)"], ["net", false, "short (the serving pair played the next shot inside 4.5 m of the net)"]]) {
       const stats = Object.fromEntries(Object.entries(R.players).map(([p, x]) => [p, x.depthZones[zone]]));
       for (const x of vsOthers(stats)) {
-        if (!(x.a.n >= this.minN && x.b.n >= this.minN) || !separated(x.a, x.b)) continue;
+        if (!(x.a.n >= cfg.minN && x.b.n >= cfg.minN)) continue;
         const more = x.a.k / x.a.n > x.b.k / x.b.n;
         out.push({
           polarity: more === good ? "strength" : "weakness", players: [x.pid], key: `return-depth|${x.pid}|${more === good ? "s" : "w"}`,
@@ -38,16 +28,16 @@ const returnDepth = {
 };
 
 const returnSide = {
-  id: "return-side", category: "Serve & return", needs: ["returns"], minN: 12,
+  id: "return-side", category: "Serve & return", needs: ["returns"],
   title: "Return: deuce against ad side",
-  evaluate({ returns: R }, match) {
+  evaluate({ returns: R }, match, cfg) {
     const out = [];
     for (const [pid, p] of Object.entries(R.players)) {
       const d = p.sides?.deuce, ad = p.sides?.ad;
       if (!d || !ad) continue;
       for (const [key, what, goodHigh] of [["pointsWon", "won", true], ["errors", "missed", false]]) {
         const a = kn(d[key]), b = kn(ad[key]);
-        if (!(a.n >= this.minN && b.n >= this.minN) || !separated(a, b)) continue;
+        if (!(a.n >= cfg.minN && b.n >= cfg.minN)) continue;
         const deuceHigher = a.k / a.n > b.k / b.n;
         const better = deuceHigher === goodHigh ? "deuce" : "ad", worse = better === "deuce" ? "ad" : "deuce";
         const st = (worse === "deuce" ? d : ad)[key], c = key === "pointsWon" ? clipsConfidence(match, st.clips) : 0.7;
@@ -66,13 +56,13 @@ const returnSide = {
 };
 
 const returnPayoff = {
-  id: "return-depth-payoff", category: "Serve & return", needs: ["returns"], minN: 10,
+  id: "return-depth-payoff", category: "Serve & return", needs: ["returns"],
   title: "Does a deep return pay off?",
-  evaluate({ returns: R }, match) {
+  evaluate({ returns: R }, match, cfg) {
     const out = [];
     for (const [pid, p] of Object.entries(R.players)) {
       const a = kn(p.wonByDepth?.back), b = kn(p.wonByDepth?.net);
-      if (!(a.n >= this.minN && b.n >= this.minN) || !separated(a, b)) continue;
+      if (!(a.n >= cfg.minN && b.n >= cfg.minN)) continue;
       const deepBetter = a.k / a.n > b.k / b.n, c = clipsConfidence(match, p.wonByDepth.net.clips);
       out.push({
         polarity: "info", players: [pid],

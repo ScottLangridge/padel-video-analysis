@@ -53,7 +53,7 @@ export function renderScoreboard(el, match, player, state) {
         title: `Score reconstructed from the rally results (${confText(conf)} confidence): treat it as a guess. ` +
                "Correcting rally winners does not recompute it yet.",
       }, "?") : null,
-      h("div.sb-rally", h("span", r ? "Rally" : "Next"), h("b", ref ? ref.index : "–"), h("span", `/ ${rs.length}`))].filter(Boolean));
+      h("div.sb-rally", h("span", r ? "Rally" : "Next"), h("b", { title: ref ? `Rally ${ref.index}` : null }, ref ? rs.indexOf(ref) + 1 || ref.index : "–"), h("span", `/ ${rs.length}`))].filter(Boolean));
   };
   player.on("rally", draw);
   state.on("players", () => draw(player.rallyNow()));

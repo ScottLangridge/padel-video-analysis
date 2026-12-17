@@ -4,21 +4,30 @@
 // lobber) and per pair (the partners of the moment).
 import { settings } from "./settings.js";
 import { zoneOf } from "../config.js";
-import { sampleTrack } from "../model.js";
-import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, hasTracks } from "./util.js";
+import { upperBound } from "../model.js";
+import { shots, rallyById, shotClip, countStat, pctStat, mean, isNum, playerIds, hasTracks, decided } from "./util.js";
 import { pairId } from "./lineups.js";
-import { rallyPair, positionAt, formationAt, nextShot, typeConfidence, decided } from "./moments.js";
+import { nextShot, typeConfidence } from "./moments.js";
+import { positionAt, formationAt } from "./common/formation.js";
+import { rallyPair } from "./common/teams.js";
 
-const DEF = { window: 2.5, step: 0.2, lobHeight: 4.0, flightMax: 1.6, excludeTypes: ["serve", "smash"] };
+// window: seconds after the lob; advance: metres the lobber must move toward the net to count
+// as following the lob in (the lobbers' median start is ~8 m from the net, so "reaching the net
+// zone" in 2.5 s almost never happens and would not separate players).
+const DEF = { window: 2.5, step: 0.2, advance: 2.0, lobHeight: 4.0, flightMax: 1.6, excludeTypes: ["serve", "smash"] };
 
 /** Highest ball z between t0 and t1 from the ball track, or null when it has no height there. */
-function maxBallZ(match, t0, t1, step = 0.04) {
-  if (!match?.tracks?.ball) return null;
+function maxBallZ(match, t0, t1) {
+  const g = match?.tracks?.ball;
+  if (!g?.spans?.length || !(t1 >= t0)) return null;
   let best = null;
-  for (let t = t0; t <= t1; t += step) {
-    let smp = null;
-    try { smp = sampleTrack(match, "ball", "ball", t, { interpolate: false }); } catch { return best; }
-    if (smp && isNum(smp.z)) best = best === null ? smp.z : Math.max(best, smp.z);
+  for (let k = Math.max(0, upperBound(g.spans, t0, (q) => q.t0) - 1); k < g.spans.length; k++) {
+    const sp = g.spans[k];
+    if (sp.t0 > t1) break;
+    const Z = sp.data.ball?.z;
+    if (!Z || sp.t1 < t0) continue;
+    const i0 = Math.max(0, Math.ceil((t0 - sp.t0) * g.rate_hz)), i1 = Math.min(sp.n - 1, Math.floor((t1 - sp.t0) * g.rate_hz));
+    for (let i = i0; i <= i1; i++) { const z = Z[i]; if (z === z && (best === null || z > best)) best = z; }
   }
   return best;
 }
@@ -26,7 +35,7 @@ function maxBallZ(match, t0, t1, step = 0.04) {
 export default {
   id: "net-gaining",
   title: "Net-gaining after lobs",
-  description: "After each lob, did the lobbing pair reach the net (both players in the net zone) within a few seconds, did the lobber follow the lob in, how long it took, and who won the point.",
+  description: "After each lob whose rally lasts the whole window: did the lobber follow it in (moved 2 m or more toward the net within 2.5 s), did the lobbing pair get both players into the net zone, how long it took, and who won the point.",
   compute(match, opts) {
     const s = settings(opts);
     const ng = { ...DEF, ...(s.netGain ?? {}) };
@@ -49,7 +58,7 @@ export default {
         shot_id: x.id, rally_id: x.rally_id, t: x.t, player: x.player ?? null, team: x.team, pair: pairId(pair),
         source, typeConf: source === "type" ? typeConfidence(x) : null,
         start: tracked ? formationAt(match, r, x.team, x.t, zones) : null,
-        oppAtNet: null, reached: null, timeToNet: null, lobberUp: null,
+        oppAtNet: null, reached: null, timeToNet: null, lobberUp: null, advance: null, endsInWindow: null,
         pointWon: decided(r) ? r.winner_team === x.team : null,
         clip: shotClip(match, x, { pre: 1.5, post: 0 }, `${x.player ?? "?"} lob (rally ${r?.index ?? "?"})`),
       };
@@ -58,19 +67,23 @@ export default {
         const o = opp.map((p) => positionAt(match, p, x.t));
         if (o.every(Boolean)) e.oppAtNet = o.some((q) => zoneOf(q.y, zones) === "net");
       }
+      // Lobs whose rally ends inside the window say nothing about following in: skipped (null).
+      const fullWindow = !(r && isNum(r.end_t)) || r.end_t >= x.t + ng.window;
+      e.endsInWindow = !fullWindow;
       const me = tracked && x.player ? positionAt(match, x.player, x.t) : null;
-      if (me && zoneOf(me.y, zones) !== "net") {
-        e.lobberUp = false;
+      if (me && fullWindow && zoneOf(me.y, zones) !== "net") {
+        // Followed = the lobber moved at least `advance` m closer to the net within the window.
+        let best = 0;
         for (let t = x.t + ng.step; t <= x.t + ng.window + 1e-9; t += ng.step) {
-          if (r && isNum(r.end_t) && t > r.end_t) break;
           const q = positionAt(match, x.player, t);
-          if (q && zoneOf(q.y, zones) === "net") { e.lobberUp = true; break; }
+          if (q) best = Math.max(best, Math.abs(me.y) - Math.abs(q.y));
         }
+        e.advance = best;
+        e.lobberUp = best >= ng.advance;
       }
-      if (e.start && e.start !== "bothNet" && pair.length === 2) {
+      if (fullWindow && e.start && e.start !== "bothNet" && pair.length === 2) {
         e.reached = false;
         for (let t = x.t + ng.step; t <= x.t + ng.window + 1e-9; t += ng.step) {
-          if (r && isNum(r.end_t) && t > r.end_t) break;
           if (formationAt(match, r, x.team, t, zones) === "bothNet") { e.reached = true; e.timeToNet = t - x.t; break; }
         }
       }
@@ -94,6 +107,8 @@ export default {
         followed: pctStat(up.length, fol.length, c(up)),
         notFollowed: countStat(c(fol.filter((e) => !e.lobberUp))),
         timeToNet: { v: mean(won.map((e) => e.timeToNet)) },
+        advance: { v: mean(fol.map((e) => e.advance)), n: fol.length },
+        endedInWindow: { v: mine.filter((e) => e.endsInWindow).length },
         pointWon: pctStat(pw.length, dec.length, c(pw)),
         pointWonAfterNet: pctStat(wonPtsW.length, wonPts.length, c(wonPts)),
         pointWonNoNet: pctStat(lostW.length, lost.length, c(lost)),
@@ -104,6 +119,6 @@ export default {
     const players = Object.fromEntries(playerIds(match).map((p) => [p, summarise(lobs.filter((e) => e.player === p))]));
     const pairIds = [...new Set(lobs.map((e) => e.pair).filter(Boolean))];
     const pairs = Object.fromEntries(pairIds.map((id) => [id, { id, players: id.split("+"), ...summarise(lobs.filter((e) => e.pair === id)) }]));
-    return { available: tracked, window: ng.window, lobs, players, pairs, all: summarise(lobs) };
+    return { available: tracked, window: ng.window, advance: ng.advance, lobs, players, pairs, all: summarise(lobs) };
   },
 };

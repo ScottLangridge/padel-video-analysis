@@ -7,17 +7,21 @@
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { buildModel } from "../../web/js/model.js";
+import { buildModel, isPoint } from "../../web/js/model.js";
+import { shotBeforeEnd } from "../../web/js/analyses/formations.js";
+import { endingShot } from "../../web/js/analyses/util.js";
 import { byId, run } from "../../web/js/analyses/index.js";
 import { classifyScore } from "../../web/js/analyses/pressure.js";
 import { windowSpeeds, cleanRuns, sprintsOf, topSpeedOf, quantile } from "../../web/js/analyses/movement.js";
-import { formationOf } from "../../web/js/analyses/moments.js";
+import { formationOf } from "../../web/js/analyses/common/formation.js";
 import { returnOf, returnDepth } from "../../web/js/analyses/returns.js";
 import { correlation } from "../../web/js/analyses/coordination.js";
 import { comebackIn, bestScore, gamesOf } from "../../web/js/analyses/highlights.js";
-import { generate, admissible, score } from "../../web/js/insights/engine.js";
+import { generate, admissible, score, minNOf, pValue } from "../../web/js/insights/engine.js";
+import { fisher, binomialTest, benjaminiHochberg, signFlipTest, permutationTest } from "../../web/js/insights/stats.js";
+import { insightSettings } from "../../web/js/insights/settings.js";
 import { rules } from "../../web/js/insights/rules/index.js";
-import { wilson, separated, excludes, MIN_N, FLOOR_N } from "../../web/js/insights/util.js";
+import { wilson } from "../../web/js/insights/util.js";
 import { matchSummary, winsGame } from "../../web/js/insights/summary.js";
 
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
@@ -56,22 +60,33 @@ function exercise(match, label) {
   let rep;
   try { rep = generate(match, { run }); } catch (e) { check(false, `${label}: engine threw ${e.stack}`); return { R }; }
   check(rep.errors.length === 0, `${label}: no rule errors ${JSON.stringify(rep.errors)}`);
-  const minOf = Object.fromEntries(rules.map((r) => [r.id, Math.max(r.minN ?? MIN_N, FLOOR_N)]));
-  for (const f of rep.findings) {
+  const minOf = Object.fromEntries(rules.map((r) => [r.id, minNOf(r)]));
+  for (const f of [...rep.findings, ...rep.observations]) {
     const ns = [f.n, f.evidence?.a?.n, f.evidence?.b?.n].filter((x) => x !== undefined);
     check(ns.every((n) => n >= minOf[f.rule]), `${label}: ${f.rule} respects min N (${ns} >= ${minOf[f.rule]})`);
     check(f.headline && /\d/.test(f.headline), `${label}: ${f.rule} headline has numbers: ${f.headline}`);
     check(f.score >= 0 && f.score <= 1, `${label}: score in [0,1]`);
     check(["strength", "weakness", "info"].includes(f.polarity), `${label}: polarity`);
-    if (f.evidence?.a && f.evidence.b) check(separated(f.evidence.a, f.evidence.b), `${label}: ${f.rule} evidence separated`);
+    if (!f.descriptive) check(isNum(f.p) && isNum(f.q) && f.q <= rep.q + 1e-12, `${label}: ${f.rule} passed the false-discovery control (q ${f.q})`);
+  }
+  check(rep.findings.every((f) => !f.descriptive && f.players.length), `${label}: ranked findings are tested and about players`);
+  check(rep.tested >= rep.findings.length && rep.rejected === rep.tested - rep.findings.length - rep.observations.filter((f) => !f.descriptive).reduce((a, f) => a + (f.mergedFrom?.length ?? 1), 0), `${label}: tested = kept + rejected`);
+  // No rule states the same personal finding for every player (H2): that is a match pattern.
+  const ids = (match.players ?? []).map((p) => p.id);
+  for (const rid of new Set(rep.findings.map((f) => f.rule))) {
+    for (const pol of ["strength", "weakness"]) {
+      const covered = new Set(rep.findings.filter((f) => f.rule === rid && f.polarity === pol && f.players.length === 1).map((f) => f.players[0]));
+      check(!(ids.length >= 2 && ids.every((p) => covered.has(p))), `${label}: ${rid} ${pol} is not stated for every player`);
+    }
   }
   check(rep.findings.every((f, i, a) => !i || a[i - 1].score >= f.score), `${label}: ranked by score`);
   check(new Set(rep.findings.map((f) => f.key)).size === rep.findings.length, `${label}: deduped by key`);
   for (const [pid, p] of Object.entries(rep.players)) {
     check(p.strengths.length <= 3 && p.weaknesses.length <= 3, `${label}: ${pid} at most 3 per list`);
-    check(p.strengths.every((f) => f.polarity === "strength" && f.players.includes(pid)), `${label}: ${pid} strengths are theirs`);
+    check(p.strengths.every((f) => f.polarity === "strength" && f.players.length === 1 && f.players[0] === pid), `${label}: ${pid} strengths are theirs alone`);
+    check(p.partner.every((f) => f.players.length >= 2 && f.players.includes(pid)), `${label}: ${pid} partner findings include them`);
   }
-  try { const S = matchSummary(match, { partnerships: run(match, "partnerships") }); check(S.rallies === (match.rallies ?? []).length, `${label}: summary rallies`); }
+  try { const S = matchSummary(match, { partnerships: run(match, "partnerships") }); check(S.rallies === (match.rallies ?? []).filter(isPoint).length, `${label}: summary counts points`); }
   catch (e) { check(false, `${label}: summary threw ${e.stack}`); }
   return { R, rep };
 }
@@ -80,11 +95,18 @@ function exercise(match, label) {
 console.log("stats helpers");
 {
   const w = wilson(9, 12);
-  check(w.lo < 0.75 && w.hi > 0.75 && w.lo > 0.5, `wilson 9/12 (${w.lo.toFixed(2)}–${w.hi.toFixed(2)})`);
+  check(w.lo < 0.75 && w.hi > 0.75 && w.lo > 0.4, `wilson 9/12 (95%) (${w.lo.toFixed(2)}–${w.hi.toFixed(2)})`);
   check(wilson(0, 0).p === null, "wilson n=0");
-  check(separated({ k: 9, n: 12 }, { k: 4, n: 15 }), "9/12 vs 4/15 separated");
-  check(!separated({ k: 3, n: 5 }, { k: 2, n: 5 }), "3/5 vs 2/5 not separated");
-  check(excludes({ k: 1, n: 20 }, 0.5) && !excludes({ k: 4, n: 10 }, 0.5), "excludes p0");
+  check(Math.abs(fisher({ k: 3, n: 4 }, { k: 1, n: 4 }) - 0.4857) < 1e-3, `Fisher: the tea-tasting table (${fisher({ k: 3, n: 4 }, { k: 1, n: 4 }).toFixed(4)})`);
+  check(Math.abs(fisher({ k: 9, n: 12 }, { k: 4, n: 15 }) - fisher({ k: 4, n: 15 }, { k: 9, n: 12 })) < 1e-12 && fisher({ k: 9, n: 12 }, { k: 4, n: 15 }) < 0.05, "Fisher: symmetric, 9/12 vs 4/15 significant");
+  check(Math.abs(fisher({ k: 3, n: 5 }, { k: 2, n: 5 }) - 1) < 1e-9 && fisher({ k: 0, n: 0 }, { k: 2, n: 5 }) === 1, "Fisher: 3/5 vs 2/5 = 1; empty side = 1");
+  check(binomialTest({ k: 1, n: 20 }, 0.5) < 1e-3 && binomialTest({ k: 4, n: 10 }, 0.5) > 0.5, "binomial test against p0");
+  const bh = benjaminiHochberg([0.01, 0.04, 0.03, 0.2], 0.1);
+  check(bh.pass.join() === "true,true,true,false" && Math.abs(bh.adjusted[0] - 0.04) < 1e-12, "Benjamini–Hochberg step-up");
+  check(benjaminiHochberg([0.04, 0.5, 0.6, 0.7, 0.8], 0.1).pass.every((x) => !x), "BH: one p = 0.04 among 5 does not survive");
+  check(signFlipTest(Array.from({ length: 20 }, (_, i) => 0.1 + i * 0.01)).p < 0.01 && signFlipTest([0.1, -0.1, 0.2, -0.2, 0.05, -0.05]).p > 0.5, "sign-flip test");
+  check(permutationTest([1, 2, 3, 2, 1, 2, 3, 2], [5, 6, 7, 6, 5, 6, 7, 6]).p < 0.01 && permutationTest([1, 2, 3, 4], [1, 2, 3, 4]).p > 0.9, "permutation test");
+  check(signFlipTest([1, 2, 3, 4, 5, 6], { seed: 3 }).p === signFlipTest([1, 2, 3, 4, 5, 6], { seed: 3 }).p, "permutation tests are deterministic");
   check(formationOf("net", "net") === "bothNet" && formationOf("back", "net") === "split" && formationOf("mid", "back") === "other" && formationOf(null, "net") === null, "formationOf");
   check(quantile([1, 2, 3, 4, 5], 0.5) === 3 && quantile([], 0.5) === null, "quantile");
   const run5 = Array.from({ length: 20 }, (_, i) => ({ t: i * 0.2, x: 0, y: i < 10 ? -8 : -8 + (i - 9) * 0.8 }));   // still, then 4 m/s
@@ -160,26 +182,43 @@ console.log("pressure: score classification");
   check(winsGame(["40", "15"], "A") && !winsGame(["40", "40"], "A") && winsGame(["40", "40"], "A", { golden_point: true }) && winsGame([6, 4], "A"), "winsGame");
 }
 
-console.log("engine: admissibility and minimum N");
+console.log("engine: admissibility, tests, false-discovery control, merging");
 {
   const rule = { id: "t", minN: 12 };
-  const base = { headline: "X won 9/12 (75%)", magnitude: 0.4, confidence: 0.8, n: 12 };
+  const strong = { a: { k: 35, n: 40 }, b: { k: 10, n: 40 } };
+  const base = { headline: "X won 9/12 (75%)", magnitude: 0.4, confidence: 0.8, n: 12, evidence: { a: { k: 9, n: 12 }, b: { k: 4, n: 15 } } };
   check(admissible(base, rule), "n = minN admitted");
   check(!admissible({ ...base, n: 11 }, rule), "n < minN rejected");
-  check(!admissible({ ...base, n: 7 }, { id: "low", minN: 3 }), "FLOOR_N wins over a lower rule minN");
-  check(!admissible({ ...base, evidence: { a: { k: 7, n: 12 }, b: { k: 6, n: 12 } } }, rule), "overlapping intervals rejected");
+  check(!admissible({ ...base, n: 7 }, { id: "low", minN: 3 }), "the floor wins over a lower rule minN");
   check(!admissible({ ...base, evidence: { a: { k: 12, n: 12 }, b: { k: 1, n: 5 } } }, rule), "small comparison group rejected");
-  check(!admissible({ ...base, n: undefined }, rule), "no n rejected");
+  check(!admissible({ ...base, n: undefined, evidence: { descriptive: true } }, rule), "no n rejected");
+  check(!admissible({ ...base, evidence: undefined }, rule), "no evidence rejected");
+  check(pValue({ descriptive: true }) === null && pValue({ p: 0.02 }) === 0.02 && pValue(strong) < 1e-5, "pValue per evidence kind");
   check(score({ ...base }) > score({ ...base, confidence: 0.4 }), "confidence lowers the score");
-  // A rule that always over-claims is filtered; notes pass through; a throwing rule is reported.
-  const tiny = { id: "tiny", category: "Shots", needs: [], evaluate: () => [{ ...base, n: 3, players: ["P1"], polarity: "strength" }, { note: "hello" }] };
+  const S = insightSettings();
+  check(S.engine.q === 0.1 && S.rules["lob-follow"].minN >= 8, "settings: defaults");
+  const mk = (pid, extra = {}) => ({ ...base, n: 40, players: [pid], polarity: "strength", evidence: strong, ...extra });
+  const tiny = { id: "tiny", category: "Shots", needs: [], evaluate: () => [{ ...mk("P1"), n: 3 }, { note: "hello" }] };
   const boom = { id: "boom", category: "Shots", needs: [], evaluate: () => { throw new Error("x"); } };
-  const ok = { id: "ok", category: "Shots", needs: [], evaluate: () => [{ ...base, n: 40, players: ["P1"], polarity: "strength" }, { ...base, n: 40, players: ["P1"], polarity: "strength", magnitude: 0.1 }] };
+  const ok = { id: "ok", category: "Shots", needs: [], evaluate: () => [mk("P1"), mk("P1", { magnitude: 0.1 })] };
+  const weak = { id: "weak", category: "Shots", needs: [], evaluate: () => [mk("P2", { evidence: { a: { k: 21, n: 40 }, b: { k: 19, n: 40 } } })] };
+  const untested = { id: "untested", category: "Shots", needs: [], evaluate: () => [mk("P3", { evidence: { foo: 1 } })] };
+  const descr = { id: "descr", category: "Net play", needs: [], evaluate: () => [mk("P1", { players: [], polarity: "info", evidence: { descriptive: true } })] };
+  const everyone = { id: "everyone", category: "Net play", title: "Everyone", needs: [], evaluate: () => ["P1", "P2", "P3", "P4"].map((p) => mk(p, { polarity: "weakness" })) };
   const m = buildModel(load("synthetic").raw);
-  const rep = generate(m, { rules: [tiny, boom, ok], run });
+  const rep = generate(m, { rules: [tiny, boom, ok, weak, untested, descr], run });
   check(rep.findings.length === 1 && rep.findings[0].rule === "ok" && rep.findings[0].magnitude === 0.4, "tiny sample dropped, duplicate key keeps the best");
-  check(rep.notes.some((n) => n.note === "hello") && rep.errors.some((e) => e.rule === "boom"), "notes and errors reported");
+  check(rep.small === 1 && rep.tested === 3 && rep.rejected === 1, `counts: small ${rep.small}, tested ${rep.tested}, rejected ${rep.rejected}`);
+  check(rep.notes.some((n) => n.note === "hello") && rep.errors.some((e) => e.rule === "boom") && rep.errors.some((e) => e.rule === "untested"), "notes, rule errors and untested candidates reported");
+  check(rep.observations.length === 1 && rep.observations[0].descriptive && rep.observations[0].rule === "descr", "descriptive candidates are observations, not tested");
   check(rep.players.P1.strengths.length === 1, "player card gets the finding");
+  const rep2 = generate(m, { rules: [everyone], run });
+  check(rep2.findings.length === 0 && rep2.observations.length === 1 && rep2.observations[0].players.length === 0 && rep2.observations[0].mergedFrom.length === 4,
+    "a finding for every player becomes one match observation");
+  check(Object.values(rep2.players).every((p) => !p.weaknesses.length), "...and no player card lists it");
+  // Many weak comparisons: individually p < 0.05 now and then, BH keeps (almost) none.
+  const noise = { id: "noise", category: "Shots", needs: [], evaluate: () => Array.from({ length: 100 }, (_, i) => mk("P1", { key: `n${i}`, evidence: { a: { k: 20 + (i % 7) - 3, n: 40 }, b: { k: 20, n: 40 } } })) };
+  check(generate(m, { rules: [noise], run }).findings.length === 0, "BH: 100 noise comparisons give no finding");
 }
 
 // ---------------------------------------------------------------------------
@@ -191,12 +230,12 @@ const { R } = exercise(M, "synthetic");
   const F = R.formations;
   check(F.available, "formations available");
   for (const p of Object.values(F.pairs)) {
-    const s = Object.values(p.share).reduce((a, x) => a + (x.v ?? 0), 0);
+    const s = ["bothNet", "split", "bothBack", "other"].reduce((a, k) => a + (p.share[k].v ?? 0), 0);
     check(Math.abs(s - 1) < 1e-6, `${p.id} formation shares sum to 1`);
   }
-  const decidedNonServe = M.rallies.filter((r) => r.winner_team && r.shots?.length && r.shots[r.shots.length - 1].type !== "serve").length;
-  const counted = Object.values(F.pairs).reduce((a, p) => a + Object.values(p.lastShot).reduce((b, x) => b + x.den, 0) + p.unknownLast, 0);
-  check(counted === 2 * decidedNonServe, `every decided point counted for both pairs (${counted} vs ${2 * decidedNonServe})`);
+  const withBefore = M.rallies.filter((r) => isPoint(r) && r.winner_team && shotBeforeEnd(r)).length;
+  const counted = Object.values(F.pairs).reduce((a, p) => a + Object.values(p.beforeEnd).reduce((b, x) => b + x.den, 0) + p.unknownLast, 0);
+  check(counted === 2 * withBefore, `every decided point with a shot before the end counted for both pairs (${counted} vs ${2 * withBefore})`);
   const N = R["net-gaining"];
   check(N.lobs.length >= M.shots.filter((s) => s.type === "lob").length, "every typed lob considered");
   for (const p of Object.values(N.players)) check(p.netWon.den <= p.lobs.v && (p.netWon.v === null || (p.netWon.v >= 0 && p.netWon.v <= 1)), "net-won within lobs");
@@ -205,7 +244,7 @@ const { R } = exercise(M, "synthetic");
   check(nShots > 0 && nShots <= M.shots.length, "chains cover the shots");
   for (const p of Object.values(C.players)) check(p.all.pointWon.num + p.all.pointLost.num === p.all.pointWon.den, "won + lost = decided");
   const E = R["error-map"];
-  const errR = M.rallies.filter((r) => ["error", "out_left", "out_right", "out_back", "net"].includes(r.end_reason) && r.last_hitter).length;
+  const errR = M.rallies.filter((r) => isPoint(r) && ["error", "out_left", "out_right", "out_back", "net"].includes(r.end_reason) && r.last_hitter && endingShot(r)).length;
   check(E.errors.length === errR, `error map lists every error rally (${E.errors.length} vs ${errR})`);
   check(E.errors.filter((e) => e.norm).every((e) => e.norm[1] <= 0.01), "error contacts mirrored to the near end");
   const P = R.pressure;
@@ -234,7 +273,7 @@ const { R } = exercise(M, "synthetic");
     check(new Set(pl.rallyIds).size === pl.rallyIds.length, `${pl.id}: no rally twice`);
     check(pl.rallyIds.length <= (["longest", "most-hits", "best"].includes(pl.id) ? 10 : Infinity), `${pl.id}: top 10`);
   }
-  for (const p of M.players) check(HL.byId[`winners-${p.id}`].items.length === M.rallies.filter((r) => r.end_reason === "winner" && r.last_hitter === p.id).length, `${p.id}: every winner in the reel`);
+  for (const p of M.players) check(HL.byId[`winners-${p.id}`].items.length === M.rallies.filter((r) => isPoint(r) && r.end_reason === "winner" && r.last_hitter === p.id).length, `${p.id}: every winner in the reel`);
   const CO = R.coordination;
   check(CO.available, "coordination available with tracks");
   for (const [id, P] of Object.entries(CO.pairs)) {
@@ -297,7 +336,9 @@ if (existsSync(path.join(root, "data", REAL, "match.json"))) {
   const t0 = Date.now();
   const { rep } = exercise(RM, "real");
   console.log(`  ${rep?.findings.length ?? 0} findings in ${Date.now() - t0} ms`);
-  check((rep?.findings.length ?? 0) >= 5, "real match yields findings");
+  console.log(`  tested ${rep?.tested}, kept ${rep?.findings.length}, rejected ${rep?.rejected}, observations ${rep?.observations.length}`);
+  for (const f of rep?.findings ?? []) console.log(`    ${f.rule} ${f.polarity} p=${f.p.toExponential(1)} ${f.headline}`);
+  check((rep?.findings.length ?? 0) >= 1, "real match yields findings");
   check(rep?.notes.some((n) => n.rule === "pressure-points"), "real match: low-confidence scores reported");
   check(Date.now() - t0 < 5000, "real match report under 5 s");
   const MV = run(RM, "movement");

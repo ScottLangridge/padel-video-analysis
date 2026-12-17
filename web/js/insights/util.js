@@ -4,11 +4,8 @@ import { winnerConfidence, isManual } from "../confidence.js";
 
 export const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
-// Minimum sample sizes. A rule may ask for more (rule.minN), never for less than FLOOR_N.
-export const MIN_N = 10;
-export const FLOOR_N = 8;
-/** z for the Wilson intervals the engine uses to call two rates different (80% two-sided). */
-export const Z = 1.28;
+/** z of a 95% two-sided interval. */
+export const Z = 1.96;
 
 /** Wilson score interval of k successes in n: { p, lo, hi } (p null when n = 0). */
 export function wilson(k, n, z = Z) {
@@ -20,19 +17,17 @@ export function wilson(k, n, z = Z) {
   return { p, lo: Math.max(0, centre - half), hi: Math.min(1, centre + half) };
 }
 
-/** Do the Wilson intervals of a = {k, n} and b = {k, n} not overlap? */
-export function separated(a, b, z = Z) {
-  if (!(a?.n > 0 && b?.n > 0)) return false;
-  const wa = wilson(a.k, a.n, z), wb = wilson(b.k, b.n, z);
-  return wa.lo > wb.hi || wb.lo > wa.hi;
+/** Sum of {k, n} counts. */
+export const pooled = (list) => list.reduce((acc, x) => ({ k: acc.k + (x?.k ?? 0), n: acc.n + (x?.n ?? 0) }), { k: 0, n: 0 });
+
+/** Each id's {k, n} (from pct stat cells) against the other ids' pooled {k, n}. */
+export function vsOthers(stats) {
+  const ids = Object.keys(stats);
+  return ids.map((id) => ({ id, pid: id, a: kn(stats[id]), b: pooled(ids.filter((q) => q !== id).map((q) => kn(stats[q]))), st: stats[id] }));
 }
 
-/** Does the Wilson interval of a = {k, n} exclude the rate p0? */
-export function excludes(a, p0, z = Z) {
-  if (!(a?.n > 0) || !isNum(p0)) return false;
-  const w = wilson(a.k, a.n, z);
-  return w.lo > p0 || w.hi < p0;
-}
+/** Rate of {k, n}, or 0 for n = 0. */
+export const rate = (x) => (x?.n > 0 ? x.k / x.n : 0);
 
 /** {k, n} from a pct stat cell. */
 export const kn = (st) => ({ k: st?.num ?? 0, n: st?.den ?? 0 });

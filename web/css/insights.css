@@ -99,3 +99,11 @@
 
 .pv-ins-allhead { display: flex; align-items: baseline; gap: 12px; }
 .pv-ins-count { font-size: 12px; color: var(--pv-faint); }
+
+/* Test tag, method note, the collapsed ranked list, the partner list and a broken score. */
+.pv-ins-test { color: var(--muted, #8a93a3); font-variant-numeric: tabular-nums; }
+.pv-ins-method { margin-top: 10px; max-width: 980px; }
+.pv-ins-allwrap > summary { cursor: pointer; display: flex; align-items: baseline; gap: 10px; list-style: revert; }
+.pv-ins-allwrap > summary .pv-h3 { margin: 0; }
+.pv-ins-pairs-list .pv-ins-list-title { color: var(--muted, #8a93a3); }
+.pv-ins-bad-score { color: var(--bad, #e0645c); }

@@ -1,32 +1,35 @@
 // Team formations with the partners of the moment (rally.teams): for every tracked play
 // sample, is each pair both at the net, both back, split or in transition? Time share per
-// pair and per line-up, and points won by the formation the pair held when the last shot
-// of the point was hit.
+// pair and per line-up (from `formation.settle` s after the serve, when both pairs have
+// moved into position), the share with at least one partner in the net zone, per-rally
+// seconds (for tests over rallies), and points won by the formation held one shot before
+// the end of the point.
 import { settings } from "./settings.js";
-import { zoneOf } from "../config.js";
-import { playerPlaySamples, rallies, rallyById, shotClip, pctStat, ratio, TEAMS, playerIds, hasTracks } from "./util.js";
+import { rallies, shotClip, pctStat, ratio, TEAMS, playerIds, hasTracks, decided, isNum } from "./util.js";
 import { lineups, lineupKey, rallyLineup, pairId } from "./lineups.js";
-import { FORMATIONS, FORMATION_IDS, formationOf, formationAt, lastShot, decided } from "./moments.js";
+import { FORMATIONS, FORMATION_IDS, formationAt, formationLabel, pairRows } from "./common/formation.js";
+import { runClips } from "./common/clips.js";
 
-const zeros = () => Object.fromEntries(FORMATION_IDS.map((f) => [f, 0]));
+const KEYS = [...FORMATION_IDS, "anyNet"];
+const zeros = () => Object.fromEntries(KEYS.map((f) => [f, 0]));
 const lists = () => Object.fromEntries(FORMATION_IDS.map((f) => [f, []]));
 
-/** Runs of one formation lasting >= minLen s, as clips. */
-function runClips(seq, f, dt, minLen, rally_id, label) {
-  const out = [];
-  let start = null, prev = null;
-  const close = () => { if (start !== null && prev - start + dt >= minLen) out.push({ t0: start - 1, t1: prev + 1, rally_id, label }); start = null; };
-  for (const p of seq) {
-    if (p.f === f) { if (start === null || p.t - prev > 1.5 * dt) { close(); start = p.t; } prev = p.t; } else close();
-  }
-  close();
-  return out;
+/**
+ * The shot whose moment decides "the formation before the end": the shot one before the
+ * last rally shot (so the formation is not just the result of the final shot), when the
+ * point had at least 3 shots and that shot is not a serve. Null otherwise.
+ */
+export function shotBeforeEnd(r) {
+  const list = (r?.shots ?? []).filter((x) => isNum(x?.t) && !x.fault && !x.let);
+  if (list.length < 3) return null;
+  const x = list[list.length - 2];
+  return x.type === "serve" ? null : x;
 }
 
 export default {
   id: "formations",
   title: "Formations",
-  description: "Pair formation during play (both at net, split, both back, in transition) with the partners of the moment: time share per pair and per line-up, and points won by the formation held at the last shot of the point.",
+  description: "Pair formation during play (both at net, split, both back, in transition) with the partners of the moment: time share per pair and per line-up from 1.5 s after the serve, the share with at least one partner at the net, and points won by the formation held one shot before the end of the point.",
   compute(match, opts) {
     const s = settings(opts);
     const zones = s.zones;
@@ -34,58 +37,51 @@ export default {
     const pairs = new Map();      // pairId -> accumulator
     const pairAcc = (pair) => {
       const id = pairId(pair);
-      if (!pairs.has(id)) pairs.set(id, { id, players: [...pair].sort(), secs: zeros(), clips: lists(), won: lists(), lost: lists(), unknownLast: 0 });
+      if (!pairs.has(id)) pairs.set(id, { id, players: [...pair].sort(), secs: zeros(), clips: lists(), won: lists(), lost: lists(), unknownLast: 0, byRally: new Map() });
       return pairs.get(id);
     };
-    const luAcc = new Map(lineups(match).map((lu) => [lu.key, { key: lu.key, sets: lu.sets, teams: lu.teams, secs: { A: zeros(), B: zeros() } }]));
+    const luAcc = new Map(lineups(match).map((lu) => [lu.key, { key: lu.key, sets: lu.sets, teams: lu.teams, secs: { A: zeros(), B: zeros() }, byRally: new Map() }]));
+    const pointIds = new Set(rallies(match).map((r) => r.id));
 
-    // --- time share, from tracked play samples
-    if (available) {
-      const byPlayer = Object.fromEntries(playerIds(match).map((p) => [p, playerPlaySamples(match, p, s)]));
-      const rate = Object.values(byPlayer).find(Boolean)?.rate ?? 5;
-      const dt = 1 / rate;
-      const windowsOf = (p) => new Map((byPlayer[p]?.windows ?? []).map((w) => [`${w.t0}`, w]));
-      const wins = Object.fromEntries(playerIds(match).map((p) => [p, windowsOf(p)]));
-      const anyP = playerIds(match).find((p) => byPlayer[p]);
-      for (const w of byPlayer[anyP]?.windows ?? []) {
-        const r = rallyById(match, w.rally_id);
-        const lu = rallyLineup(match, r);
-        const lk = luAcc.get(lineupKey(lu));
-        for (const t of TEAMS) {
-          if (lu[t].length !== 2) continue;
-          const [wa, wb] = lu[t].map((p) => wins[p]?.get(`${w.t0}`));
-          if (!wa || !wb) continue;
-          const bt = new Map(wb.samples.map((q) => [Math.round(q.t * 1000), q]));
-          const seq = [];
-          for (const qa of wa.samples) {
-            const qb = bt.get(Math.round(qa.t * 1000));
-            if (!qb) continue;
-            const f = formationOf(zoneOf(qa.y, zones), zoneOf(qb.y, zones));
-            if (!f) continue;
-            seq.push({ t: qa.t, f });
-          }
-          const acc = pairAcc(lu[t]);
-          for (const q of seq) { acc.secs[q.f] += dt; if (lk) lk.secs[t][q.f] += dt; }
-          for (const f of FORMATION_IDS) {
-            acc.clips[f].push(...runClips(seq, f, dt, 1.0, w.rally_id, `${acc.players.join(" & ")}: ${FORMATIONS.find((x) => x.id === f).label}`));
-          }
+    // --- time share, from the joined partner samples (common/formation.js pairRows)
+    for (const e of available ? pairRows(match, s) : []) {
+      if (!pointIds.has(e.rally_id)) continue;
+      const dt = 1 / e.rate;
+      const r = match.index?.rallies?.get?.(e.rally_id);
+      const lk = luAcc.get(lineupKey(rallyLineup(match, r)));
+      const acc = pairAcc(e.pair);
+      const mine = zeros();
+      const settled = e.rows.filter((q) => q.settled);
+      for (const q of settled) { mine[q.f] += dt; if (q.anyNet) mine.anyNet += dt; }
+      for (const k of KEYS) { acc.secs[k] += mine[k]; if (lk) lk.secs[e.team][k] += mine[k]; }
+      const total = FORMATION_IDS.reduce((a, f) => a + mine[f], 0);
+      if (total > 0) {
+        acc.byRally.set(e.rally_id, { rally_id: e.rally_id, total, ...mine });
+        if (lk) {
+          const row = lk.byRally.get(e.rally_id) ?? { rally_id: e.rally_id, A: null, B: null };
+          row[e.team] = { total, ...mine };
+          lk.byRally.set(e.rally_id, row);
         }
+      }
+      for (const f of FORMATION_IDS) {
+        acc.clips[f].push(...runClips(settled, (q) => q.f === f, { dt, minLen: 1.0, rally_id: e.rally_id, label: `${acc.players.join(" & ")}: ${formationLabel(f)}` }));
       }
     }
 
-    // --- formation at the last shot of each decided point (serves excluded: aces, double faults)
+    // --- formation one shot before the end of each decided point (shotBeforeEnd)
     const atLast = [];
     for (const r of rallies(match)) {
       if (!decided(r)) continue;
-      const last = lastShot(r);
+      const x = shotBeforeEnd(r);
       const lu = rallyLineup(match, r);
-      const row = { rally_id: r.id, t: last?.t ?? null, winner_team: r.winner_team, A: null, B: null, pairs: { A: pairId(lu.A), B: pairId(lu.B) } };
-      if (!last || last.type === "serve") { atLast.push(row); continue; }
-      const clip = shotClip(match, last, { pre: 3.5, post: 1.5 }, `Rally ${r.index ?? r.id}: last shot`);
+      const row = { rally_id: r.id, t: x?.t ?? null, winner_team: r.winner_team, A: null, B: null, pairs: { A: pairId(lu.A), B: pairId(lu.B) } };
+      if (!x) { atLast.push(row); continue; }
+      const clip = shotClip(match, x, { pre: 2.5, post: 3 }, `Rally ${r.index ?? r.id}: before the last shot`);
+      if (clip && isNum(r.end_t)) clip.t1 = Math.max(clip.t1, r.end_t + 1);
       for (const t of TEAMS) {
         if (lu[t].length !== 2) continue;
         const acc = pairAcc(lu[t]);
-        const f = available ? formationAt(match, r, t, last.t, zones) : null;
+        const f = available ? formationAt(match, r, t, x.t, zones) : null;
         row[t] = f;
         if (!f) { acc.unknownLast++; continue; }
         if (clip) (r.winner_team === t ? acc.won : acc.lost)[f].push(clip);
@@ -93,34 +89,37 @@ export default {
       atLast.push(row);
     }
 
+    const shareOf = (secs, clips) => {
+      const total = FORMATION_IDS.reduce((a, f) => a + secs[f], 0);
+      const out = Object.fromEntries(FORMATION_IDS.map((f) => [f, { v: ratio(secs[f], total), num: secs[f], den: total, ...(clips ? { clips: clips[f] } : {}) }]));
+      out.anyNet = { v: ratio(secs.anyNet, total), num: secs.anyNet, den: total };
+      return { total, share: out };
+    };
     const summarise = (acc) => {
-      const total = FORMATION_IDS.reduce((a, f) => a + acc.secs[f], 0);
-      const share = Object.fromEntries(FORMATION_IDS.map((f) => [f, { v: ratio(acc.secs[f], total), num: acc.secs[f], den: total, clips: acc.clips[f] }]));
-      const lastShotStats = Object.fromEntries(FORMATION_IDS.map((f) => {
+      const { total, share } = shareOf(acc.secs, acc.clips);
+      const beforeEnd = Object.fromEntries(FORMATION_IDS.map((f) => {
         const w = acc.won[f].length, n = w + acc.lost[f].length;
-        return [f, { ...pctStat(w, n, acc.won[f]), allClips: [...acc.won[f], ...acc.lost[f]].sort((a, b) => a.t0 - b.t0) }];
+        return [f, { ...pctStat(w, n, acc.won[f]), allClips: [...acc.won[f], ...acc.lost[f]].sort((a, b) => a.t0 - b.t0), lostClips: acc.lost[f] }];
       }));
-      return { id: acc.id, players: acc.players, time: { v: total || null }, share, lastShot: lastShotStats, unknownLast: acc.unknownLast };
+      return { id: acc.id, players: acc.players, time: { v: total || null }, share, beforeEnd, unknownLast: acc.unknownLast, rallies: [...acc.byRally.values()] };
     };
     const pairsOut = Object.fromEntries([...pairs.values()].map((a) => [a.id, summarise(a)]));
 
-    // Per player: the formation of their team at the last shot, over every partner they had.
+    // Per player: the formation of their team before the end, over every partner they had.
     const players = Object.fromEntries(playerIds(match).map((pid) => {
       const mine = Object.values(pairsOut).filter((p) => p.players.includes(pid));
-      const lastShotStats = Object.fromEntries(FORMATION_IDS.map((f) => {
-        const n = mine.reduce((a, p) => a + (p.lastShot[f].den ?? 0), 0), w = mine.reduce((a, p) => a + (p.lastShot[f].num ?? 0), 0);
-        return [f, { ...pctStat(w, n, mine.flatMap((p) => p.lastShot[f].clips ?? [])), allClips: mine.flatMap((p) => p.lastShot[f].allClips ?? []) }];
+      const beforeEnd = Object.fromEntries(FORMATION_IDS.map((f) => {
+        const n = mine.reduce((a, p) => a + (p.beforeEnd[f].den ?? 0), 0), w = mine.reduce((a, p) => a + (p.beforeEnd[f].num ?? 0), 0);
+        return [f, { ...pctStat(w, n, mine.flatMap((p) => p.beforeEnd[f].clips ?? [])), allClips: mine.flatMap((p) => p.beforeEnd[f].allClips ?? []) }];
       }));
-      return [pid, { pairs: mine.map((p) => p.id), lastShot: lastShotStats }];
+      return [pid, { pairs: mine.map((p) => p.id), beforeEnd }];
     }));
 
     const lineupsOut = [...luAcc.values()].map((lk) => ({
       key: lk.key, sets: lk.sets, teams: lk.teams,
-      share: Object.fromEntries(TEAMS.map((t) => {
-        const total = FORMATION_IDS.reduce((a, f) => a + lk.secs[t][f], 0);
-        return [t, Object.fromEntries(FORMATION_IDS.map((f) => [f, { v: ratio(lk.secs[t][f], total), num: lk.secs[t][f], den: total }]))];
-      })),
+      share: Object.fromEntries(TEAMS.map((t) => [t, shareOf(lk.secs[t]).share])),
+      rallies: [...lk.byRally.values()].filter((x) => x.A && x.B),   // rallies with both pairs tracked
     }));
-    return { available, formations: FORMATIONS, pairs: pairsOut, lineups: lineupsOut, players, atLast };
+    return { available, settle: s.formation.settle, formations: FORMATIONS, pairs: pairsOut, lineups: lineupsOut, players, atLast };
   },
 };

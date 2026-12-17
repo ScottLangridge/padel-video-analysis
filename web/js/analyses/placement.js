@@ -3,7 +3,8 @@
 // target half is the far half (+y); the hitter's left is then -x.
 import { settings } from "./settings.js";
 import { zoneOf } from "../config.js";
-import { perPlayer, shots, rallyById, shotClip, sideIn, toNear, isNum, pctStat, countStat, teamPlayers, TEAMS } from "./util.js";
+import { perPlayer, shots, rallyById, shotClip, sideIn, toNear, isNum, pctStat, countStat } from "./util.js";
+import { perTeam } from "./common/teams.js";
 
 const LANES = [{ id: "left", label: "Left" }, { id: "middle", label: "Middle" }, { id: "right", label: "Right" }];
 
@@ -54,8 +55,7 @@ export default {
       };
     };
     const players = perPlayer(match, (pid) => summarise(bounces.filter((b) => b.player === pid)));
-    const tp = teamPlayers(match);
-    const teams = Object.fromEntries(TEAMS.map((t) => [t, summarise(bounces.filter((b) => tp[t].includes(b.player)))]));
+    const teams = perTeam(match, (t, pl) => summarise(bounces.filter((b) => pl.includes(b.player))));
     return { zones: s.zones.map((z) => ({ id: z.id, label: z.label })), lanes: LANES, bounces, players, teams };
   },
 };

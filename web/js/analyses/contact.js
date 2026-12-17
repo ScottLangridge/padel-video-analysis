@@ -1,7 +1,8 @@
 // Where each player hits from: contact positions by depth zone, and volleys at the net.
 import { settings } from "./settings.js";
 import { zoneOf } from "../config.js";
-import { perPlayer, shots, shotClip, pctStat, teamPlayers, TEAMS } from "./util.js";
+import { perPlayer, shots, shotClip, pctStat } from "./util.js";
+import { perTeam } from "./common/teams.js";
 
 export default {
   id: "contact",
@@ -15,8 +16,7 @@ export default {
       return [z.id, pctStat(m.length, mine.length, m.map((x) => shotClip(match, x, s.clip)).filter(Boolean))];
     }));
     const players = perPlayer(match, (pid) => ({ zones: summarise(located.filter((x) => x.player === pid)) }));
-    const tp = teamPlayers(match);
-    const teams = Object.fromEntries(TEAMS.map((t) => [t, { zones: summarise(located.filter((x) => tp[t].includes(x.player))) }]));
+    const teams = perTeam(match, (t, pl) => ({ zones: summarise(located.filter((x) => pl.includes(x.player))) }));
     return { zones: s.zones.map((z) => ({ id: z.id, label: z.label })), players, teams };
   },
 };

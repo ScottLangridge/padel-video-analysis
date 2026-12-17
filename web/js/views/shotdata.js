@@ -2,7 +2,8 @@
 // and a few measures, plus the filter and the summary.
 
 import { zoneOf, ZONES, COURT } from "../config.js";
-import { sideIn, toNear, shotClip } from "../analyses/util.js";
+import { sideIn, toNear, shotClip, rallies } from "../analyses/util.js";
+import { onInvalidate } from "../analyses/index.js";
 import { outcomeGroup, OUTCOMES } from "./common.js";
 import { shotFlight, netCrossing, isConfident, ballSamples } from "../ballpath.js";
 
@@ -21,6 +22,7 @@ const LANE_EDGE = COURT.halfWidth / 3;
 const fin = Number.isFinite;
 const okPt = (p) => Array.isArray(p) && fin(p[0]) && fin(p[1]);
 const cache = new WeakMap();
+onInvalidate((m) => cache.delete(m));   // a corrected result can make a rally (not) a point
 
 /** Rally phase of a shot: the serves, the first shot after the deciding serve, then the rest. */
 export function phaseOf(shot, rally) {
@@ -45,7 +47,7 @@ export function phaseOf(shot, rally) {
 export function shotRecords(match) {
   if (cache.has(match)) return cache.get(match);
   const out = [];
-  for (const r of match?.rallies ?? []) {
+  for (const r of rallies(match)) {   // points only, like every stat (util.js isPoint)
     const list = (r.shots ?? []).filter(Boolean);
     const rallyBall = fin(r.start_t) && fin(r.end_t) ? ballSamples(match, r.start_t - 1.5, r.end_t + 4.5) : null;
     for (let i = 0; i < list.length; i++) {

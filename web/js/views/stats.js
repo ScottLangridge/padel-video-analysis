@@ -3,6 +3,7 @@
 // per metric (four bars, one per player). Every number backed by clips is clickable and
 // plays those clips (rallies or shots) through the shell player.
 import { run } from "../analyses/index.js";
+import { MARK } from "../analyses/comparison.js";
 import { setsLabel } from "../analyses/lineups.js";
 import {
   h, s, clear, fmtStat, fracText, playerName, playerColour, playerTag, teamName, teamColour, playable, chips, section, empty,
@@ -82,7 +83,7 @@ export default function statsView() {
     }
     table.append(tb);
     root.append(section("Player comparison",
-      h("p.pv-note", "Best player value marked with ", h("span.pv-best-mark", "▲"), " where higher or lower is clearly better. Underlined numbers play their clips. n/a = not in the data (e.g. no tracks).",
+      h("p.pv-note", h("span.pv-best-mark", "▲"), ` marks the best rate only where it differs from the other players pooled (Fisher exact test, p < ${MARK.alpha}, at least ${MARK.minN} in each sample); pairs are compared only with their opponents of the same line-up. Counts (driven by how much someone played) and time shares are never marked. Only points count: rallies that were not a point are left out. Underlined numbers play their clips. n/a = not in the data (e.g. no tracks or no shot data).`,
         rotating ? " Partners changed during the match, so team columns are per partnership: each counts only the rallies that pair played together." : ""),
       h("div.pv-table-wrap", table)));
 

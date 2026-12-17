@@ -4,8 +4,7 @@
 // rate per zone: errors / rally shots hit from that zone.
 import { settings } from "./settings.js";
 import { zoneOf, laneOf, courtHalf } from "../config.js";
-import { rallies, shots, shotClip, rallyClip, countStat, pctStat, isNum, playerIds, sideIn, toNear, ERROR_END_REASONS } from "./util.js";
-import { endingShot } from "./moments.js";
+import { rallies, shots, shotClip, rallyClip, countStat, pctStat, isNum, playerIds, sideIn, toNear, ERROR_END_REASONS, endingShot } from "./util.js";
 
 export const ERROR_KINDS = [
   { id: "net", label: "into the net" }, { id: "out_back", label: "long (out the back)" },
@@ -23,6 +22,7 @@ export default {
     for (const r of rallies(match)) {
       if (!ERROR_END_REASONS.includes(r.end_reason) || !r.last_hitter) continue;
       const x = endingShot(r);
+      if (!x && r.shots?.length) continue;   // ended on a serve: a fault, counted in the serve stats
       const contact = Array.isArray(x?.contact_court) && isNum(x.contact_court[0]) && isNum(x.contact_court[1]) ? x.contact_court : null;
       const side = sideIn(match, r, r.last_hitter) ?? (contact ? courtHalf(contact[1]) : null);
       const norm = contact && side ? toNear(contact, side) : null;

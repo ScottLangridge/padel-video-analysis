@@ -278,6 +278,24 @@ export function applyOverrides(match, ov, warnings = []) {
 export const isServeFault = (s) => s?.type === "serve" && (s.outcome === "fault" || ERROR_OUTCOMES.includes(s.outcome));
 
 /**
+ * Does this rally count as a point (in the score and in every stat)? A person's verdict
+ * `rally.not_a_point === true` (review queue) says no. Else a manual winner_team decides
+ * (A/B = a point, null = not a point). Otherwise it is not a point when it is a let,
+ * the pipeline adjudicated it not a point (`ext.flags`), or the pipeline's score path skipped
+ * it (`ext.score.map_not_a_point`, the rule score.js pipelineAct uses). A rally whose result
+ * is merely unknown (no score model, e.g. a --no-astra run) still counts. SCHEMA.md §5.
+ */
+export function isPoint(r) {
+  if (!r || r.not_a_point === true) return false;
+  if (r.prov?.winner_team?.source === "manual") return r.winner_team === "A" || r.winner_team === "B";
+  if (r.end_reason === "let" && r.winner_team !== "A" && r.winner_team !== "B") return false;
+  if ((r.ext?.flags ?? []).includes?.("adjudicated_not_a_point")) return false;
+  const sc = r.ext?.score;
+  if (sc && typeof sc === "object" && sc.map_not_a_point) return false;
+  return true;
+}
+
+/**
  * In place: event.rally_id from its shot; serve `attempt` where missing; rally summary fields.
  * Summary priority per field: manual override (prov[f].source === "manual") > derived from
  * the shots > the stored pipeline value.

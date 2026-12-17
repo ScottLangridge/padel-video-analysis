@@ -7,9 +7,11 @@
 // right box (deuce) is x < 0, the left box (ad) is x > 0.
 import { settings } from "./settings.js";
 import {
-  perPlayer, rallies, rallyClip, shotClip, countStat, pctStat, teamPlayers, TEAMS,
-  isServeFault, isServeLet, sideIn, toNear, isNum, mean, otherTeam,
+  perPlayer, rallies, rallyClip, shotClip, countStat, pctStat,
+  isServeFault, isServeLet, sideIn, toNear, isNum, mean, decided, hasShots,
 } from "./util.js";
+import { perTeam, servingTeam } from "./common/teams.js";
+import { receivedPoints } from "./returns.js";
 import { courtHalf } from "../config.js";
 
 export const BOXES = [
@@ -93,12 +95,16 @@ export default {
       });
     }
 
-    const summarise = (mine, pid) => {
+    const known = hasShots(match);   // no shots at all (no Astra): counts are n/a, not 0
+    // Points on serve: a player's = the rallies they served (rally.server); a pair's = the
+    // rallies its team served (servingTeam), so it matches the partnerships table.
+    const summarise = (mine, servedBy) => {
       const real = mine.filter((v) => !v.let);
       const first = real.filter((v) => v.attempt === 1 && v.outcome && v.outcome !== "unknown");
       const second = real.filter((v) => v.attempt >= 2 && v.outcome && v.outcome !== "unknown");
       const ok = (v) => !v.fault;
-      const served = rallies(match).filter((r) => (pid ? r.server === pid : mine.some((v) => v.rally_id === r.id)) && r.winner_team);
+      const servedAll = rallies(match).filter(servedBy);
+      const served = servedAll.filter(decided);
       const won = served.filter((r) => r.winner_team === r.serving_team);
       const decidingAttempt = (r) => {      // attempt of the serve that started the point
         const sv = (r.shots ?? []).filter((x) => x.type === "serve");
@@ -109,14 +115,17 @@ export default {
       const won2 = won.filter((r) => decidingAttempt(r) >= 2), on2 = served.filter((r) => decidingAttempt(r) >= 2);
       const rc = (rs) => rs.map((r) => rallyClip(r)).filter(Boolean);
       return {
-        serves: countStat(real.map((v) => v.clip).filter(Boolean)),
-        lets: countStat(mine.filter((v) => v.let).map((v) => v.clip).filter(Boolean)),
+        serves: countStat(real.map((v) => v.clip).filter(Boolean), known),
+        lets: countStat(mine.filter((v) => v.let).map((v) => v.clip).filter(Boolean), known),
         firstIn: pctStat(first.filter(ok).length, first.length, first.filter(ok).map((v) => v.clip).filter(Boolean)),
         secondIn: pctStat(second.filter(ok).length, second.length, second.filter(ok).map((v) => v.clip).filter(Boolean)),
-        faults: countStat(real.filter((v) => v.fault).map((v) => v.clip).filter(Boolean)),
-        doubleFaults: countStat(rallies(match).filter((r) => r.end_reason === "double_fault" && (pid ? r.server === pid : mine.some((v) => v.rally_id === r.id))).map((r) => rallyClip(r)).filter(Boolean)),
-        aces: countStat(real.filter((v) => v.outcome === "winner").map((v) => v.clip).filter(Boolean)),
+        faults: countStat(real.filter((v) => v.fault).map((v) => v.clip).filter(Boolean), known),
+        // Faults per serve (a rate, so servers with different volumes compare).
+        faultRate: pctStat(real.filter((v) => v.fault).length, real.length, real.filter((v) => v.fault).map((v) => v.clip).filter(Boolean)),
+        doubleFaults: countStat(servedAll.filter((r) => r.end_reason === "double_fault").map((r) => rallyClip(r)).filter(Boolean), known),
+        aces: countStat(real.filter((v) => v.outcome === "winner").map((v) => v.clip).filter(Boolean), known),
         pointsWon: pctStat(won.length, served.length, rc(won)),
+        pointsLost: pctStat(served.length - won.length, served.length, rc(served.filter((r) => !won.includes(r)))),
         firstPointsWon: pctStat(won1.length, on1.length, rc(won1)),
         secondPointsWon: pctStat(won2.length, on2.length, rc(won2)),
       };
@@ -142,18 +151,14 @@ export default {
 
     const players = perPlayer(match, (pid) => {
       const mine = list.filter((v) => v.server === pid);
-      return { ...summarise(mine, pid), boxes: consistency(mine) };
+      return { ...summarise(mine, (r) => r.server === pid), boxes: consistency(mine) };
     });
-    const tp = teamPlayers(match);
-    const teams = Object.fromEntries(TEAMS.map((t) => {
-      const mine = list.filter((v) => tp[t].includes(v.server));
-      const sm = summarise(mine, null);
-      // Return points won: rallies the other team served that this team won.
-      const opp = rallies(match).filter((r) => r.serving_team === otherTeam(t) && r.winner_team);
-      const wonR = opp.filter((r) => r.winner_team === t);
-      sm.returnPointsWon = pctStat(wonR.length, opp.length, wonR.map((r) => rallyClip(r)).filter(Boolean));
-      return [t, { ...sm, boxes: consistency(mine) }];
-    }));
+    const teams = perTeam(match, (t, pl) => {
+      const mine = list.filter((v) => pl.includes(v.server));
+      const sm = summarise(mine, (r) => servingTeam(r) === t);
+      sm.returnPointsWon = receivedPoints(match, t);
+      return { ...sm, boxes: consistency(mine) };
+    });
     return { boxes: BOXES, directions: DIRECTIONS, thresholds: { ...s.serve }, serves: list, players, teams,
              unattributed: list.filter((v) => !v.server || !players[v.server]).length };
   },

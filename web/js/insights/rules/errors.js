@@ -1,7 +1,7 @@
 // Error rules: where errors come from (court zone), what kind they are (net / long) and
 // the winners-to-errors balance against the other players.
 import { ZONES } from "../../config.js";
-import { name, pct, frac, separated, clipsConfidence } from "../util.js";
+import { name, pct, frac, rate, clipsConfidence } from "../util.js";
 
 const ZONE_TEXT = (() => {
   const out = {};
@@ -15,18 +15,18 @@ const ZONE_TEXT = (() => {
 })();
 
 const errorZone = {
-  id: "error-zone", category: "Errors", needs: ["error-map"], minN: 15,
+  id: "error-zone", category: "Errors", needs: ["error-map"],
   title: "Where the errors come from",
-  evaluate({ "error-map": E }, match) {
+  evaluate({ "error-map": E }, match, cfg) {
     const out = [];
     for (const [pid, p] of Object.entries(E.players)) {
-      const zones = Object.entries(p.byZone).filter(([, z]) => z.shots.v >= this.minN);
+      const zones = Object.entries(p.byZone).filter(([, z]) => z.shots.v >= cfg.minN);
       if (zones.length < 2) continue;
       zones.sort((a, b) => (b[1].rate.v ?? 0) - (a[1].rate.v ?? 0));
       const [zid, z] = zones[0];
       const rest = zones.slice(1).reduce((acc, [, q]) => ({ k: acc.k + q.errors.v, n: acc.n + q.shots.v }), { k: 0, n: 0 });
       const a = { k: z.errors.v, n: z.shots.v };
-      if (a.k < 3 || !separated(a, rest)) continue;
+      if (a.k < cfg.minK || !(rest.n >= cfg.minN)) continue;
       out.push({
         polarity: "weakness", players: [pid],
         headline: `${name(match, pid)} made a point-ending error on ${frac(a.k, a.n)} shots from ${ZONE_TEXT[zid] ?? zid}, vs ${pct(rest.k / rest.n)} from elsewhere.`,
@@ -41,16 +41,16 @@ const errorZone = {
 
 const KIND_TEXT = { net: "went into the net", out_back: "went long (out the back)" };
 const errorKind = {
-  id: "error-kind", category: "Errors", needs: ["error-map"], minN: 12,
+  id: "error-kind", category: "Errors", needs: ["error-map"],
   title: "Kind of error",
-  evaluate({ "error-map": E }, match) {
+  evaluate({ "error-map": E }, match, cfg) {
     const out = [];
     const players = Object.entries(E.players);
     for (const kind of Object.keys(KIND_TEXT)) {
       for (const [pid, p] of players) {
         const a = { k: p.byKind[kind].v, n: p.errors.v };
         const b = players.filter(([q]) => q !== pid).reduce((acc, [, q]) => ({ k: acc.k + q.byKind[kind].v, n: acc.n + q.errors.v }), { k: 0, n: 0 });
-        if (!(a.n >= this.minN) || a.k / a.n <= b.k / Math.max(1, b.n) || !separated(a, b)) continue;
+        if (!(a.n >= cfg.minN && b.n >= cfg.minN) || rate(a) <= rate(b)) continue;
         out.push({
           polarity: "weakness", players: [pid], key: `error-kind|${pid}|${kind}`,
           headline: `${a.k} of ${name(match, pid)}'s ${a.n} errors (${pct(a.k / a.n)}) ${KIND_TEXT[kind]}, vs ${pct(b.k / b.n)} for the other players.`,
@@ -65,16 +65,17 @@ const errorKind = {
 };
 
 const balance = {
-  id: "winner-error-balance", category: "Errors", needs: ["outcomes"], minN: 15,
+  id: "winner-error-balance", category: "Errors", needs: ["outcomes"],
   title: "Winners against errors",
-  evaluate({ outcomes: O }, match) {
+  evaluate({ outcomes: O }, match, cfg) {
     const out = [];
     const players = Object.entries(O.players);
     for (const [pid, p] of players) {
+      if (!Number.isFinite(p.winners.v) || !Number.isFinite(p.errors.v)) continue;
       const a = { k: p.winners.v, n: p.winners.v + p.errors.v };
-      const others = players.filter(([q]) => q !== pid);
+      const others = players.filter(([q, x]) => q !== pid && Number.isFinite(x.winners.v) && Number.isFinite(x.errors.v));
       const b = others.reduce((acc, [, q]) => ({ k: acc.k + q.winners.v, n: acc.n + q.winners.v + q.errors.v }), { k: 0, n: 0 });
-      if (!(a.n >= this.minN) || !separated(a, b)) continue;
+      if (!(a.n >= cfg.minN && b.n >= cfg.minN)) continue;
       const good = a.k / a.n > b.k / b.n;
       const W = (b.k / others.length).toFixed(0), Er = ((b.n - b.k) / others.length).toFixed(0);
       out.push({

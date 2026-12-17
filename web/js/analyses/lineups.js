@@ -10,7 +10,7 @@
 //   pairName(match, pair)   -> "Ann & Bob"
 // Pure functions, no DOM.
 import { buildIndex } from "../model.js";
-import { rallies, rallyClip, pctStat, countStat, isNum, TEAMS, playerIds } from "./util.js";
+import { rallies, allRallies, rallyClip, pctStat, countStat, isNum, TEAMS, playerIds, decided } from "./util.js";
 import { isTentative } from "../confidence.js";
 
 const cache = new WeakMap();   // match -> { lineups, slices: Map(key -> slice) }
@@ -22,6 +22,18 @@ const memo = (match) => {
 
 /** The line-up of one rally: its `teams`, or the players' starting teams. Pairs sorted by id. */
 export function rallyLineup(match, r) {
+  // Memoised per rally (hot: every analysis asks per rally); recomputed when its teams or the
+  // match's players change (corrections replace those objects).
+  const hit = r && typeof r === "object" ? luMemo.get(r) : null;
+  if (hit && hit.teams === r.teams && hit.players === match?.players) return hit.out;
+  const out = computeLineup(match, r);
+  Object.freeze(out.A); Object.freeze(out.B); Object.freeze(out);
+  if (r && typeof r === "object") luMemo.set(r, { teams: r.teams, players: match?.players, out });
+  return out;
+}
+const luMemo = new WeakMap();
+
+function computeLineup(match, r) {
   const out = { A: [], B: [] };
   const given = r?.teams;
   if (given && TEAMS.every((t) => Array.isArray(given[t]) && given[t].length)) {
@@ -47,7 +59,7 @@ export function lineups(match) {
   const c = memo(match);
   if (c.lineups) return c.lineups;
   const byKey = new Map();
-  for (const r of rallies(match)) {
+  for (const r of allRallies(match)) {      // every rally (non-points too): slices keep them, analyses filter
     const lu = rallyLineup(match, r);
     const key = lineupKey(lu);
     let e = byKey.get(key);
@@ -88,6 +100,7 @@ export function sliceMatch(match, lu) {
     events: (match.events ?? []).filter((e) => ids.has(e.rally_id)),
     segments: (match.segments ?? []).filter((s) => s.kind === "play" && ids.has(s.rally_id)),
     lineup: lu,
+    parent: match,
   };
   m.index = buildIndex(m);
   c.slices.set(lu.key, m);
@@ -170,16 +183,20 @@ export default {
         const won = r.winner_team === t;
         (won ? p.won : p.lost).push(clip);
         if (isTentative(r)) p.tentative.push(clip);
+        // On serve / on return by the rally's serving team: the definition serves.js and
+        // returns.js use for pairs too (common/teams.js servingTeam / receivingTeam).
         if (r.serving_team === t) { p.serve.n++; if (won) p.serve.won.push(clip); }
         else if (TEAMS.includes(r.serving_team)) { p.ret.n++; if (won) p.ret.won.push(clip); }
       }
     }
+    // Without any decided result (no winners in the data) won / lost are n/a, not 0.
+    const anyDecided = rallies(match).some(decided);
     const list = order.map((id) => {
       const p = pairs.get(id);
       const decided = p.won.length + p.lost.length;
       return {
         id, players: p.players, sets: p.sets.sort((a, b) => a - b), opponents: [...p.opponents],
-        played: countStat(p.played), won: countStat(p.won), lost: countStat(p.lost),
+        played: countStat(p.played), won: countStat(p.won, anyDecided), lost: countStat(p.lost, anyDecided),
         unknown: countStat(p.unknown), lets: countStat(p.lets),
         winPct: pctStat(p.won.length, decided, p.won),
         servePts: pctStat(p.serve.won.length, p.serve.n, p.serve.won),

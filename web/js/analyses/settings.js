@@ -34,6 +34,9 @@ export const DEFAULTS = {
     secondBins: [[0, 5], [5, 10], [10, 15], [15, 20], [20, Infinity]], // [lo, hi) seconds
     longestN: 10,
   },
+  // Pair formations: samples in the first `settle` s after the serve are left out of the
+  // formation shares (server and returner pass through no-man's land on every point).
+  formation: { settle: 1.5 },
   clip: { pre: 1.5, post: 1.0 },   // seconds of video around a shot when it is played as a clip
 };
 

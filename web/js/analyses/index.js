@@ -23,6 +23,8 @@ import errorMap from "./errors.js";
 import coordination from "./coordination.js";
 import highlights from "./highlights.js";
 import { lineups, sliceMatch } from "./lineups.js";
+import { invalidateSamples } from "./util.js";
+import { invalidatePairRows } from "./common/formation.js";
 
 export const analyses = [hits, outcomes, serves, returns, rallies, momentum, zones, movement, partners, heatmap, contact, placement, comparison, partnerships,
   formations, netGaining, chains, pressure, errorMap, coordination, highlights];
@@ -44,6 +46,8 @@ export function run(match, id, opts) {
   if (!m.has(key)) {
     try {
       let o = opts;
+      // A plugin may declare `needs: [ids]`: their memoised results arrive as opts.deps.
+      if (a.needs?.length) o = { ...(opts ?? {}), deps: Object.fromEntries(a.needs.map((d) => [d, run(match, d, opts)]).filter(([, v]) => !v?.error)) };
       if (id === "comparison") {
         const resultsFor = (mm) => Object.fromEntries(DEPENDS.map((d) => [d.id, run(mm, d.id, opts)]).filter(([, v]) => !v?.error));
         o = { ...(opts ?? {}), results: resultsFor(match), resultsFor };
@@ -63,9 +67,14 @@ export function run(match, id, opts) {
  */
 export function invalidate(match) {
   if (!match || typeof match !== "object") return;
-  cache.delete(match);
-  for (const lu of lineups(match)) cache.delete(sliceMatch(match, lu));
+  const all = [match, ...lineups(match).map((lu) => sliceMatch(match, lu))];
+  for (const m of all) { cache.delete(m); invalidateSamples(m); invalidatePairRows(m); }
+  for (const fn of listeners) { try { fn(match); } catch (e) { console.error(e); } }
 }
+
+const listeners = new Set();
+/** Call fn(match) after invalidate(match) (e.g. the insights report cache). Returns an unsubscribe function. */
+export function onInvalidate(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
 /** Run every analysis: { id: result | {error} }. */
 export function runAll(match, opts) {

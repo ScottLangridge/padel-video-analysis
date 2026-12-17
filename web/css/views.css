@@ -357,3 +357,12 @@ tr.pv-play { text-decoration: none; }
 .pv-pipe-missing { color: var(--pv-muted); }
 .pv-pipe-report { margin: 0; padding-left: 18px; font-size: 12px; color: var(--pv-muted); }
 .pv-pipeline code { font-size: 12px; background: var(--pv-surface-2); padding: 1px 5px; border-radius: 4px; }
+
+/* Momentum: tiles per line-up segment when partners rotate. */
+.pv-mom-seg { margin-bottom: 8px; }
+.pv-mom-seg-title { font-size: 12px; color: var(--muted, #8a93a3); margin: 2px 0 4px; }
+
+/* Rallies: rallies that are not a point stay in the table, dimmed. */
+.pv-not-point td { opacity: 0.55; }
+.pv-nap { color: var(--muted, #8a93a3); font-size: 11px; }
+.pv-tile-sub { font-size: 11px; color: var(--muted, #8a93a3); margin-top: 2px; }

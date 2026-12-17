@@ -3,7 +3,8 @@
 // per set (for stamina trends).
 import { settings } from "./settings.js";
 import { courtHalf } from "../config.js";
-import { perPlayer, playerPlaySamples, teamPlayers, TEAMS, ratio, mean, isNum, dist, hasTracks, rallyById, countStat } from "./util.js";
+import { perPlayer, playerPlaySamples, ratio, mean, isNum, dist, hasTracks, rallyById, countStat } from "./util.js";
+import { perTeam } from "./common/teams.js";
 import { setOf } from "./lineups.js";
 
 // Intensity tunables (override with ANALYSIS.movement in config.js or opts.movement).
@@ -36,7 +37,7 @@ export function cleanRuns(samples, { maxGap, maxSpeed, jumpDelta = INTENSITY.jum
   for (let i = 0; i < samples.length; i++) {
     const b = samples[i], a = samples[i - 1];
     const dt = a ? b.t - a.t : 0;
-    const ok = a && dt > 0 && dt <= step && dist([a.x, a.y], [b.x, b.y]) / dt <= maxSpeed;
+    const ok = a && dt > 0 && dt <= step && Math.hypot(b.x - a.x, b.y - a.y) / dt <= maxSpeed;
     if (!ok && cur.length) { runs.push(cur); cur = []; }
     cur.push(b);
   }
@@ -45,7 +46,7 @@ export function cleanRuns(samples, { maxGap, maxSpeed, jumpDelta = INTENSITY.jum
   for (const run of runs) {
     const f = run.map((p, i) => (i === 0 || i === run.length - 1 ? p
       : { t: p.t, x: med3(run[i - 1].x, p.x, run[i + 1].x), y: med3(run[i - 1].y, p.y, run[i + 1].y) }));
-    const sp = f.map((p, i) => (i ? dist([f[i - 1].x, f[i - 1].y], [p.x, p.y]) / (p.t - f[i - 1].t) : 0));
+    const sp = f.map((p, i) => (i ? Math.hypot(p.x - f[i - 1].x, p.y - f[i - 1].y) / (p.t - f[i - 1].t) : 0));
     let piece = [f[0]];
     for (let i = 1; i < f.length; i++) {
       const nb = Math.max(i > 1 ? sp[i - 1] : 0, i + 1 < f.length ? sp[i + 1] : 0);
@@ -67,7 +68,7 @@ export function windowSpeeds(samples, { maxGap, maxSpeed, lag = INTENSITY.lag, j
   for (const run of cleanRuns(samples, { maxGap, maxSpeed, jumpDelta })) {
     for (let i = lag; i < run.length; i++) {
       const a = run[i - lag], b = run[i], dt = b.t - a.t;
-      if (dt > 0) out.push({ t0: a.t, t1: b.t, t: (a.t + b.t) / 2, v: dist([a.x, a.y], [b.x, b.y]) / dt });
+      if (dt > 0) out.push({ t0: a.t, t1: b.t, t: (a.t + b.t) / 2, v: Math.hypot(b.x - a.x, b.y - a.y) / dt });
     }
   }
   return out;
@@ -95,10 +96,41 @@ export function topSpeedOf(peaks, { topN, minRallies }) {
   return { v: quantile(top.map((p) => p.v), 0.5), n: peaks.length, clips: top.map((p) => p.clip).filter(Boolean).sort((a, b) => a.t0 - b.t0) };
 }
 
+// Per-window work (distance, position sums, speeds, sprints, peak), cached on the window
+// object: line-up slices share their parent's windows (util.js playerPlaySamples), so the
+// comparison table's per-slice runs only re-aggregate.
+const winCache = new WeakMap();   // window -> Map(params key -> stats)
+function windowStats(w, { maxGap, maxSpeed, it }) {
+  const key = `${maxGap}|${maxSpeed}|${it.lag}|${it.jumpDelta}|${it.sprintSpeed}|${it.sprintMin}`;
+  let c = winCache.get(w);
+  if (!c) winCache.set(w, (c = new Map()));
+  if (c.has(key)) return c.get(key);
+  let d = 0, sumDepth = 0, sumLat = 0, sumY = 0;
+  for (let i = 1; i < w.samples.length; i++) {
+    const a = w.samples[i - 1], b = w.samples[i];
+    const dt = b.t - a.t;
+    if (!(dt > 0) || dt > maxGap) continue;
+    const step = Math.hypot(b.x - a.x, b.y - a.y);
+    if (step / dt > maxSpeed) continue;
+    d += step;
+  }
+  for (const p of w.samples) {
+    const sgn = courtHalf(p.y) === "far" ? -1 : 1;           // mirror the far end into the near end's view
+    sumDepth += Math.abs(p.y); sumLat += p.x * sgn; sumY += p.y * sgn;
+  }
+  const sp = windowSpeeds(w.samples, { maxGap, maxSpeed, lag: it.lag, jumpDelta: it.jumpDelta });
+  const sprints = sprintsOf(sp, it);
+  let peak = null;
+  for (const q of sp) if (!peak || q.v > peak.v) peak = q;
+  const out = { d, n: w.samples.length, sumDepth, sumLat, sumY, sprints, peak };
+  c.set(key, out);
+  return out;
+}
+
 export default {
   id: "movement",
   title: "Distance and average position",
-  description: "Metres run during play (tracking jumps and gaps ignored), distance per rally and per minute, average position (depth from the net, lateral offset in the player's own view, + = right), top speed (median of the 5 fastest per-rally peaks of the 0.4 s speed from raw positions), sprints (>= 3 m/s for >= 0.6 s), and the same per set.",
+  description: "Metres run during play (tracking jumps and gaps ignored), distance per rally and per minute, average position (depth from the net, lateral offset in the player's own view, + = right), top speed (median of the 5 fastest per-rally peaks of the 0.4 s speed from raw positions), sprints (>= 3 m/s for >= 0.6 s), and the same per set. Pair values are the mean of the two partners (per player), not a sum.",
   compute(match, opts) {
     const s = settings(opts);
     const { maxSpeed, maxGap } = s.tracks;
@@ -109,76 +141,59 @@ export default {
                    depth: { v: null }, lateral: { v: null }, avgNear: null, rallies: [],
                    topSpeed: { v: null }, sprints: { v: null }, sprintsPerRally: { v: null }, bySet: {} };
       if (!data) return na;
-      let total = 0, secs = 0, nWin = 0;
-      const depths = [], laterals = [], nx = [], ny = [], perR = [];
-      const peaks = [], sprintClips = [], sets = {};
+      let total = 0, secs = 0, nWin = 0, nSamp = 0, sumDepth = 0, sumLat = 0, sumY = 0;
+      const perR = [], peaks = [], sprintClips = [], sets = {};
       for (const w of data.windows) {
-        let d = 0;
-        for (let i = 1; i < w.samples.length; i++) {
-          const a = w.samples[i - 1], b = w.samples[i];
-          const dt = b.t - a.t;
-          if (!(dt > 0) || dt > maxGap) continue;
-          const step = dist([a.x, a.y], [b.x, b.y]);
-          if (step / dt > maxSpeed) continue;
-          d += step;
-        }
-        for (const p of w.samples) {
-          const half = courtHalf(p.y);
-          const sgn = half === "far" ? -1 : 1;           // mirror the far end into the near end's view
-          depths.push(Math.abs(p.y));
-          laterals.push(p.x * sgn);
-          nx.push(p.x * sgn); ny.push(p.y * sgn);
-        }
-        const sp = windowSpeeds(w.samples, { maxGap, maxSpeed, lag: it.lag, jumpDelta: it.jumpDelta });
-        const spr = sprintsOf(sp, it);
+        const ws = windowStats(w, { maxGap, maxSpeed, it });
         const r = rallyById(match, w.rally_id);
-        for (const x of spr) sprintClips.push({ t0: Math.max(0, x.t0 - 1.5), t1: x.t1 + 1, rally_id: w.rally_id, label: `${pid} sprint ${x.peak.toFixed(1)} m/s (rally ${r?.index ?? "?"})` });
-        let peak = null;
-        for (const q of sp) if (!peak || q.v > peak.v) peak = q;
-        const peakRec = peak ? { v: peak.v, clip: { t0: Math.max(0, peak.t0 - 2), t1: peak.t1 + 1.5, rally_id: w.rally_id, label: `${pid} ${peak.v.toFixed(1)} m/s (rally ${r?.index ?? "?"})` } } : null;
+        const myClips = ws.sprints.map((x) => ({ t0: Math.max(0, x.t0 - 1.5), t1: x.t1 + 1, rally_id: w.rally_id, label: `${pid} sprint ${x.peak.toFixed(1)} m/s (rally ${r?.index ?? "?"})` }));
+        sprintClips.push(...myClips);
+        const peakRec = ws.peak ? { v: ws.peak.v, clip: { t0: Math.max(0, ws.peak.t0 - 2), t1: ws.peak.t1 + 1.5, rally_id: w.rally_id, label: `${pid} ${ws.peak.v.toFixed(1)} m/s (rally ${r?.index ?? "?"})` } } : null;
         if (peakRec) peaks.push(peakRec);
-        if (w.samples.length) {
-          nWin++; secs += w.samples.length / data.rate; perR.push({ rally_id: w.rally_id, distance: d, sprints: spr.length });
+        nSamp += ws.n; sumDepth += ws.sumDepth; sumLat += ws.sumLat; sumY += ws.sumY;
+        if (ws.n) {
+          const wsecs = ws.n / data.rate;
+          nWin++; secs += wsecs; perR.push({ rally_id: w.rally_id, distance: ws.d, secs: wsecs, sprints: ws.sprints.length });
           const set = setOf(r);
           if (set != null) {
-            const a = (sets[set] ??= { distance: 0, rallies: 0, peaks: [], sprints: [] });
-            a.distance += d; a.rallies++; if (peakRec) a.peaks.push(peakRec);
-            a.sprints.push(...sprintClips.slice(sprintClips.length - spr.length));
+            const a = (sets[set] ??= { distance: 0, secs: 0, rallies: 0, peaks: [], sprints: [] });
+            a.distance += ws.d; a.secs += wsecs; a.rallies++; if (peakRec) a.peaks.push(peakRec);
+            a.sprints.push(...myClips);
           }
         }
-        total += d;
+        total += ws.d;
       }
       if (!nWin) return na;
+      // Average spot, mirrored to the near end: x is the lateral mean, y the mirrored depth.
+      const avgNear = nSamp ? [sumLat / nSamp, sumY / nSamp] : null;
       return {
         distance: { v: total },
         perRally: { v: total / nWin, num: total, den: nWin },
         perMinute: { v: ratio(total, secs / 60) },
-        depth: { v: mean(depths) },
-        lateral: { v: mean(laterals) },
-        avgNear: isNum(mean(nx)) ? [mean(nx), mean(ny)] : null,   // average spot, mirrored to the near end
+        perSecond: { v: ratio(total, secs), num: total, den: secs },
+        depth: { v: nSamp ? sumDepth / nSamp : null },
+        lateral: { v: nSamp ? sumLat / nSamp : null },
+        avgNear,
         rallies: perR,
         topSpeed: topSpeedOf(peaks, it),
         sprints: countStat(sprintClips),
         sprintsPerRally: { v: sprintClips.length / nWin, num: sprintClips.length, den: nWin },
         bySet: Object.fromEntries(Object.entries(sets).map(([k, a]) => [k, {
           rallies: { v: a.rallies }, perRally: { v: ratio(a.distance, a.rallies), num: a.distance, den: a.rallies },
+          perSecond: { v: ratio(a.distance, a.secs), num: a.distance, den: a.secs },
           topSpeed: topSpeedOf(a.peaks, it),
           sprints: countStat(a.sprints), sprintsPerRally: { v: ratio(a.sprints.length, a.rallies), num: a.sprints.length, den: a.rallies },
         }])),
       };
     });
-    const tp = teamPlayers(match);
-    const teams = Object.fromEntries(TEAMS.map((t) => {
-      const ps = tp[t].map((p) => players[p]).filter((p) => p.distance.v !== null);
-      const total = ps.reduce((a, p) => a + p.distance.v, 0);
-      return [t, {
-        distance: { v: ps.length ? total : null },
-        perRally: { v: ps.length ? ps.reduce((a, p) => a + p.perRally.v, 0) : null },
-        perMinute: { v: ps.length ? ps.reduce((a, p) => a + (p.perMinute.v ?? 0), 0) : null },
-        depth: { v: mean(ps.map((p) => p.depth.v)) },
-        lateral: { v: null },
-      }];
-    }));
+    // Pair values: the mean of the two partners (metres per player), never their sum, so they
+    // read on the same scale as the player columns.
+    const teams = perTeam(match, (t, pl) => {
+      const ps = pl.map((p) => players[p]).filter((p) => p.distance.v !== null);
+      const avg = (k) => (ps.length ? mean(ps.map((p) => p[k].v)) : null);
+      return { distance: { v: avg("distance") }, perRally: { v: avg("perRally") }, perMinute: { v: avg("perMinute") },
+               depth: { v: avg("depth") }, lateral: { v: null } };
+    });
     return { available: hasTracks(match, s.tracks.group), players, teams };
   },
 };

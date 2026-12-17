@@ -6,6 +6,7 @@
 import { readFileSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
+import { marked, MARK } from "../../web/js/analyses/comparison.js";
 import { buildModel } from "../../web/js/model.js";
 import { analyses, byId, run } from "../../web/js/analyses/index.js";
 
@@ -90,7 +91,7 @@ check(!e || (e.rx >= e.ry && e.ry >= 0), "ellipse axes ordered");
 
 // rallies + momentum
 check(R.rallies.rows.length === match.rallies.length, "rally rows");
-check(R.rallies.byShots.reduce((a, b) => a + b.count.v, 0) === R.rallies.summary.played.v, "shot bins cover played rallies");
+check(R.rallies.byShots.reduce((a, b) => a + b.count.v, 0) === R.rallies.summary.count.v, "shot bins cover the points");
 const pA = R.momentum.pointsWon.A.v, pB = R.momentum.pointsWon.B.v;
 check(R.momentum.final.v === pA - pB, "momentum final diff");
 check(pA + pB === match.rallies.filter((r) => r.winner_team).length, "points won total");
@@ -129,8 +130,21 @@ check(R.comparison.rows.length > 25, "comparison rows");
 for (const row of R.comparison.rows) {
   for (const id of row.best) check(isNum(row.players[id]?.v), `best of ${row.id} has a value`);
 }
-const ip = R.comparison.rows.find((r) => r.id === "inPct");
-check(ip.best.length >= 1, "inPct has a best player");
+// H5: best marks only on rates with a direction, a minimum sample and a significant difference.
+for (const row of R.comparison.rows) {
+  if (!row.best.length && !row.bestTeam.length) continue;
+  check(row.better && row.fmt === "pct", `${row.id}: only directed rates are marked`);
+  for (const id of row.best) check(row.players[id].den >= MARK.minN, `${row.id}: marked best has n >= ${MARK.minN}`);
+}
+for (const id of ["winners", "errors", "faults", "aces", "unforced"]) check(!R.comparison.rows.find((r) => r.id === id)?.better, `${id}: a raw count has no direction`);
+{
+  const st = (k, n) => ({ v: k / n, num: k, den: n });
+  check(marked({ P1: st(45, 50), P2: st(20, 50), P3: st(22, 50), P4: st(21, 50) }, "high").join() === "P1", "marked: a clear best rate");
+  check(marked({ P1: st(26, 50), P2: st(24, 50), P3: st(25, 50), P4: st(23, 50) }, "high").length === 0, "marked: no mark on a small difference");
+  check(marked({ P1: st(9, 10), P2: st(2, 10), P3: st(2, 10), P4: st(2, 10) }, "high").length === 0, "marked: no mark below the minimum sample");
+  check(marked({ P1: st(5, 50), P2: st(25, 50), P3: st(24, 50), P4: st(26, 50) }, "low").join() === "P1", "marked: lower is better");
+  check(marked({ P1: st(5, 50), P2: st(25, 50), P3: st(24, 50), P4: st(26, 50) }, "low", "worst").length === 0, "marked: worst needs its own test");
+}
 
 // registry run() memoises and never throws
 check(run(match, "hits") === run(match, "hits"), "run() memoises");

@@ -6,7 +6,7 @@ import {
   h, s, clear, chips, section, empty, tip, play, playable, teamName, teamColour, playerTag, teamTag,
   fmtTime, fmtNum, cmp, listen, legend, fmtStat, exportBar,
 } from "./common.js";
-import { rallyTeamLabel } from "../analyses/lineups.js";
+import { rallyTeamLabel, pairName, setsLabel } from "../analyses/lineups.js";
 import { isTentative, isCorrected, winnerConfidence, confText, scoreSure } from "../confidence.js";
 
 const COLS = [
@@ -33,13 +33,15 @@ export default function ralliesView() {
     if (!R.rows.length) { root.append(empty("No rallies in this match.")); return; }
 
     const sm = R.summary;
+    const noShots = "no shot data (run the Astra stages)";
     root.append(h("div.pv-tiles",
-      tileEl("Rallies", fmtNum(sm.count.v)), tileEl("Average shots", fmtNum(sm.meanShots.v, "num1")),
-      tileEl("Median shots", fmtNum(sm.medianShots.v, "num1")), tileEl("Average duration", fmtNum(sm.meanDuration.v, "s")),
+      tileEl("Points", fmtNum(sm.count.v), sm.notPoints.v ? `+ ${sm.notPoints.v} not a point (left out of the stats)` : null),
+      tileEl("Average shots", R.byShots ? fmtNum(sm.meanShots.v, "num1") : "n/a", R.byShots ? null : noShots),
+      tileEl("Median shots", R.byShots ? fmtNum(sm.medianShots.v, "num1") : "n/a", R.byShots ? null : noShots), tileEl("Average duration", fmtNum(sm.meanDuration.v, "s")),
       tileEl("Total play", fmtNum(sm.playTime.v, "s"))));
 
     root.append(h("div.pv-split.pv-split-even",
-      section("Rally length (shots)", distChart(ctx, R.byShots, "shots")),
+      section("Rally length (shots)", R.byShots ? distChart(ctx, R.byShots, "shots") : empty(`Rally length in shots: ${noShots}.`)),
       section("Rally length (seconds)", distChart(ctx, R.bySeconds, "seconds"))));
 
     // --- table
@@ -75,10 +77,12 @@ export default function ralliesView() {
         h("td.pv-num", fmtNum(r.index)), h("td.pv-num", fmtTime(r.start_t)), h("td.pv-num", fmtNum(r.duration, "s")), h("td.pv-num", fmtNum(r.shots)),
         h("td", r.server ? playerTag(match, r.server) : "n/a"),
         h("td", winnerCell(match, rec(r), r)),
-        h("td", END_REASON_LABELS[r.end_reason] ?? r.end_reason),
+        h("td", END_REASON_LABELS[r.end_reason] ?? r.end_reason,
+          r.point ? null : h("span.pv-nap", { title: "Not a point (a let, judged not a point, or skipped by the score): shown here, left out of every stat" }, " · not a point")),
         h("td", r.last_hitter ? playerTag(match, r.last_hitter) : "n/a"),
         h("td.pv-muted", r.score ?? "", r.score && !scoreSure(rec(r)) ? h("span.pv-q", { title: "Score reconstructed from uncertain results" }, " ?") : null));
       if (r.id === state.current) tr.classList.add("pv-current");
+      if (!r.point) tr.classList.add("pv-not-point");
       playable(tr, ctx, r.clip ? [r.clip] : [], `Rally ${r.index}`);
       tb.append(tr);
     }
@@ -111,12 +115,20 @@ function winnerCell(match, r, row) {
   return tag;
 }
 
-function tileEl(label, value) { return h("div.pv-tile", h("div.pv-tile-label", label), h("div.pv-tile-value", value)); }
+function tileEl(label, value, sub) {
+  return h("div.pv-tile", h("div.pv-tile-label", label), h("div.pv-tile-value", value), sub ? h("div.pv-tile-sub", sub) : null);
+}
 
 /** Count bars per length bin, and below each a 100% bar of who won (team A | team B). */
 function distChart(ctx, bins, unit) {
   const { match } = ctx;
-  const W = 640, H = 220, padL = 34, padB = 52, padT = 18;
+  // One strip per line-up: the pair names of each (team letters only when partners never change).
+  const lus = bins[0]?.lineupWin ?? [];
+  const rotating = lus.length > 1;
+  const strips = rotating
+    ? lus.map((lu, k) => ({ sub: setsLabel(lu.sets), name: (t) => pairName(match, lu.teams[t]), win: (b) => b.lineupWin[k] }))
+    : [{ sub: "", name: (t) => teamName(match, t), win: (b) => b.win ?? b.lineupWin?.[0] ?? { A: {}, B: {} } }];
+  const W = 640, padL = 34, padB = 30 + strips.length * 14, padT = 18, H = 168 + padB;
   const plotH = H - padB - padT, bw = (W - padL - 8) / Math.max(1, bins.length);
   const max = Math.max(1, ...bins.map((b) => b.count.v ?? 0));
   const svgEl = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "pv-chart", role: "img", "aria-label": `Rally length distribution in ${unit}` });
@@ -137,25 +149,30 @@ function distChart(ctx, bins, unit) {
     tip(g, [`${b.label} ${unit === "shots" ? "shots" : ""}`.trim(), `${n} rallies`, n ? "Click to play them" : ""].filter(Boolean));
     if (n) { g.classList.add("pv-play"); g.addEventListener("click", () => play(ctx, b.count.clips, `Rallies of ${b.label} ${unit === "shots" ? "shots" : ""}`)); }
     svgEl.append(g);
-    // win split bar
-    const a = b.win.A, bb = b.win.B, dec = a.den ?? 0;
-    const y = padT + plotH + 24;
-    if (dec) {
+    // Win split strips: one per line-up (the pairs of that line-up), so "team A" never mixes pairs.
+    strips.forEach((st, k) => {
+      const a = st.win(b).A, bb = st.win(b).B, dec = a.den ?? 0;
+      const y = padT + plotH + 24 + k * 14;
+      if (!dec) return;
       const wa = (a.num / dec) * w;
       const ga = s("g", { class: "pv-play" });
       if (a.num) ga.append(s("rect", { x, y, width: Math.max(0, wa - 1), height: 10, rx: 2, fill: teamColour("A") }));
       const gb = s("g", { class: "pv-play" });
       if (bb.num) gb.append(s("rect", { x: x + wa + 1, y, width: Math.max(0, w - wa - 1), height: 10, rx: 2, fill: teamColour("B") }));
-      tip(ga, [`${b.label}: ${teamName(match, "A")} won ${a.num}/${dec}`, fmtStat(a, "pct")]);
-      tip(gb, [`${b.label}: ${teamName(match, "B")} won ${bb.num}/${dec}`, fmtStat(bb, "pct")]);
-      ga.addEventListener("click", () => play(ctx, a.clips, `${teamName(match, "A")} won, ${b.label}`));
-      gb.addEventListener("click", () => play(ctx, bb.clips, `${teamName(match, "B")} won, ${b.label}`));
-      svgEl.append(ga, gb, s("text", { x: x + w / 2, y: y + 22, class: "pv-axis-text", "text-anchor": "middle" }, `A ${fmtStat(a, "pct")}`));
-    }
+      tip(ga, [`${b.label}${st.sub ? ` (${st.sub})` : ""}: ${st.name("A")} won ${a.num}/${dec}`, fmtStat(a, "pct")]);
+      tip(gb, [`${b.label}${st.sub ? ` (${st.sub})` : ""}: ${st.name("B")} won ${bb.num}/${dec}`, fmtStat(bb, "pct")]);
+      ga.addEventListener("click", () => play(ctx, a.clips, `${st.name("A")} won, ${b.label}`));
+      gb.addEventListener("click", () => play(ctx, bb.clips, `${st.name("B")} won, ${b.label}`));
+      svgEl.append(ga, gb);
+    });
   });
   return h("div.pv-card", svgEl,
-    legend([{ colour: teamColour("A"), label: `${teamName(match, "A")} won` }, { colour: teamColour("B"), label: `${teamName(match, "B")} won` }]),
-    h("p.pv-note", "Bars: number of rallies (click to play). Strip below: who won rallies of that length."));
+    rotating
+      ? h("div.pv-legend-lines", strips.map((st, k) => h("div.pv-note", `Strip ${k + 1} (${st.sub || `line-up ${k + 1}`}): `,
+          h("span.pv-ptag", h("i.pv-dot.pv-dot-sq", { style: { background: teamColour("A") } }), st.name("A")), " vs ",
+          h("span.pv-ptag", h("i.pv-dot.pv-dot-sq", { style: { background: teamColour("B") } }), st.name("B")))))
+      : legend([{ colour: teamColour("A"), label: `${teamName(match, "A")} won` }, { colour: teamColour("B"), label: `${teamName(match, "B")} won` }]),
+    h("p.pv-note", `Bars: number of points (click to play). ${rotating ? "Strips below, one per line-up" : "Strip below"}: who won points of that length.`));
 }
 
 function roundTop(x, y, w, hgt, r) {

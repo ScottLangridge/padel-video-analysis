@@ -1,7 +1,8 @@
 // Rally stats: one row per rally, length distributions (shots and seconds),
 // win % by rally length, and the longest rallies.
 import { settings } from "./settings.js";
-import { rallies, rallyClip, countStat, pctStat, isNum, mean, median, sum, TEAMS, isServeFault, isServeLet } from "./util.js";
+import { allRallies, rallyClip, countStat, pctStat, isNum, mean, median, sum, TEAMS, isServeFault, isServeLet, isPoint, hasShots, decided } from "./util.js";
+import { lineups, rallyLineup, lineupKey } from "./lineups.js";
 
 /** Shots played in the point: faulted and let serves do not count (a double fault is 0). */
 export function rallyLength(r) {
@@ -19,25 +20,33 @@ export default {
   description: "Every rally (duration, shots, server, winner, end reason), length distributions, win % by rally length and the longest rallies.",
   compute(match, opts) {
     const s = settings(opts);
-    const rows = rallies(match).map((r) => ({
+    // Every rally is a row (the table marks the ones that are not a point); the summary and the
+    // histograms count points only.
+    const known = hasShots(match);
+    const rows = allRallies(match).map((r) => ({
       id: r.id, index: r.index ?? null, start_t: num0(r.start_t), end_t: num0(r.end_t),
       duration: isNum(r.end_t) && isNum(r.start_t) ? r.end_t - r.start_t : null,
-      shots: rallyLength(r), server: r.server ?? null, serving_team: r.serving_team ?? null,
+      shots: known ? rallyLength(r) : null, server: r.server ?? null, serving_team: r.serving_team ?? null, point: isPoint(r),
+      lineup: lineupKey(rallyLineup(match, r)),
       winner_team: r.winner_team ?? null, end_reason: r.end_reason ?? "unknown", last_hitter: r.last_hitter ?? null,
       score: scoreText(r.score_before), clip: rallyClip(r),
     }));
-    const played = rows.filter((r) => r.end_reason !== "let");
+    const played = rows.filter((r) => r.point);
+    const lus = lineups(match);
 
     const dist = (bins, key, unit, inclusive) => bins.map((b) => {
       const inBin = played.filter((r) => isNum(r[key]) && r[key] >= b[0] && (inclusive ? r[key] <= b[1] : r[key] < b[1]));
-      const decided = inBin.filter((r) => r.winner_team);
+      const dec = inBin.filter(decided);
+      const winOf = (list) => Object.fromEntries(TEAMS.map((t) => {
+        const w = list.filter((r) => r.winner_team === t);
+        return [t, pctStat(w.length, list.length, w.map((r) => r.clip).filter(Boolean))];
+      }));
       return {
         label: binLabel(b, unit), lo: b[0], hi: b[1],
         count: countStat(inBin.map((r) => r.clip).filter(Boolean)),
-        win: Object.fromEntries(TEAMS.map((t) => {
-          const w = decided.filter((r) => r.winner_team === t);
-          return [t, pctStat(w.length, decided.length, w.map((r) => r.clip).filter(Boolean))];
-        })),
+        // By team letter: one pair each only while the line-up is fixed; else per line-up.
+        win: lus.length > 1 ? null : winOf(dec),
+        lineupWin: lus.map((lu) => ({ key: lu.key, teams: lu.teams, sets: lu.sets, ...winOf(dec.filter((r) => r.lineup === lu.key)) })),
       };
     });
 
@@ -47,11 +56,11 @@ export default {
     return {
       rows,
       summary: {
-        count: { v: rows.length }, played: { v: played.length },
+        count: { v: played.length }, rallies: { v: rows.length }, notPoints: { v: rows.length - played.length },
         meanShots: { v: mean(played.map((r) => r.shots)) }, medianShots: { v: median(played.map((r) => r.shots)) },
         meanDuration: { v: mean(durations) }, playTime: { v: durations.some(isNum) ? sum(durations) : null },
       },
-      byShots: dist(s.rally.shotBins, "shots", "", true),
+      byShots: known ? dist(s.rally.shotBins, "shots", "", true) : null,
       bySeconds: dist(s.rally.secondBins, "duration", " s", false),
       longest,
     };

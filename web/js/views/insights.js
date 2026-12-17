@@ -4,7 +4,7 @@
 // list of findings with filters. Every finding plays its clips. Findings come from
 // insights/engine.js (rules in insights/rules/).
 import { run } from "../analyses/index.js";
-import { generate, CATEGORIES } from "../insights/engine.js";
+import { report as insightReport, CATEGORIES } from "../insights/engine.js";
 import { matchSummary } from "../insights/summary.js";
 import { pairName } from "../analyses/lineups.js";
 import { h, clear, playerName, playerColour, teamColour, play, chips, empty, fmtTime, fracText, fmtStat } from "./common.js";
@@ -20,6 +20,14 @@ if (typeof document !== "undefined" && !document.querySelector("link[data-pv-ins
   document.head.append(link);
 }
 
+/** "tested: p = 0.003" / "descriptive, not tested" */
+function testText(f) {
+  if (f.descriptive) return "descriptive, not tested";
+  if (!isNum(f.p)) return "";
+  const p = f.p < 0.001 ? "p < 0.001" : `p = ${f.p.toFixed(3)}`;
+  return f.mergedFrom ? `every player: each tested, largest ${p}` : `tested: ${p}`;
+}
+
 const POLARITY = {
   strength: { mark: "+", label: "Strength" },
   weakness: { mark: "−", label: "Work on" },
@@ -28,7 +36,7 @@ const POLARITY = {
 
 export default function insightsView() {
   let root = null, offs = [];
-  const state = { player: "all", category: "all", polarity: "all" };
+  const state = { player: "all", category: "all", polarity: "all", open: false };
 
   function playBtn(ctx, f, label) {
     const n = f.clips.length;
@@ -51,7 +59,8 @@ export default function insightsView() {
         compact ? null : h("div.pv-ins-meta",
           h("span.pv-ins-cat", f.category),
           f.players.map((id) => h("span.pv-ptag", h("i.pv-dot", { style: { background: playerColour(ctx.match, id) } }), playerName(ctx.match, id))),
-          h("span.pv-ins-n", `${f.clips.length} clip${f.clips.length === 1 ? "" : "s"}`)),
+          h("span.pv-ins-n", `${f.clips.length} clip${f.clips.length === 1 ? "" : "s"}`),
+          h("span.pv-ins-test", testText(f))),
         !compact && note ? h("div.pv-ins-note", `⚠ ${note}`) : null));
   }
 
@@ -71,23 +80,25 @@ export default function insightsView() {
     const pairTag = (ids, team) => h("span.pv-ins-pair", h("i.pv-dot.pv-dot-sq", { style: { background: teamColour(team) } }), pairName(match, ids));
     const scoreBox = score ? h("div.pv-ins-score",
       h("table.pv-ins-sets", h("tbody", score.sets.map((st) => {
-        const [a, b] = st.games, wA = st.done && a > b, wB = st.done && b > a;
+        const [a, b] = st.games, wA = st.done && !st.invalid && a > b, wB = st.done && !st.invalid && b > a;
         return h("tr",
-          h("th", { scope: "row" }, `Set ${st.set}`, st.done ? null : h("span.pv-ins-unf", " unfinished")),
+          h("th", { scope: "row" }, `Set ${st.set}`, st.invalid ? h("span.pv-ins-unf", { title: `${a}-${b} is not a possible set result: rallies were probably deleted or missed.` }, " incomplete (rallies deleted?)") : st.done ? null : h("span.pv-ins-unf", " unfinished")),
           h("td.pv-ins-side.pv-ins-left", pairTag(st.pairs.A, "A")),
           h(`td.pv-ins-games${wA ? ".won" : ""}`, String(a)),
           h("td.pv-ins-dash", "–"),
           h(`td.pv-ins-games${wB ? ".won" : ""}`, String(b)),
           h("td.pv-ins-side", pairTag(st.pairs.B, "B")));
       }))),
-      !score.sure ? h("div.pv-ins-q", `? Score reconstructed from the video (confidence ${isNum(score.confidence) ? `${Math.round(score.confidence * 100)}%` : "unknown"}); it may be off by a game.`) : null)
+      score.invalid ? h("div.pv-ins-q.pv-ins-bad-score", "⚠ A set ends on a score that is not a possible set result: rallies were probably deleted or missed, so the score is incomplete.") : null,
+      !score.sure ? h("div.pv-ins-q", `? Score reconstructed from the video (average confidence ${isNum(score.confidence) ? `${Math.round(score.confidence * 100)}%` : "unknown"}); it may be off by a game.`) : null)
       : h("div.pv-ins-q", "No score in the data.");
 
     const L = S.longest;
     const stats = h("div.pv-ins-stats",
       stat("Duration", isNum(S.duration) ? fmtTime(S.duration) : "n/a", isNum(S.playTime) ? `${fmtTime(S.playTime)} of it in play` : null),
-      stat("Rallies", String(S.rallies), `${S.decided} decided${S.unsure ? `, ${S.unsure} unsure` : ""}`),
-      L ? stat("Longest rally", `${L.shots} shots`, `rally ${L.rally.index ?? L.rally.id}, ${L.duration.toFixed(0)} s · ▶ play`, () => play(ctx, [L.clip], L.clip.label)) : null);
+      stat("Points", String(S.rallies), `${S.decided} decided${S.unsure ? `, ${S.unsure} unsure` : ""}${S.notPoints ? `; ${S.notPoints} rall${S.notPoints === 1 ? "y" : "ies"} not a point (left out)` : ""}`),
+      L ? stat("Longest rally", `${L.shots} shots`, `rally ${L.rally.index ?? L.rally.id}, ${L.duration.toFixed(0)} s · ▶ play`, () => play(ctx, [L.clip], L.clip.label))
+        : !S.hasShots ? stat("Longest rally", "n/a", "no shot data (run the Astra stages)") : null);
 
     const pairs = S.pairs.length ? h("div.pv-ins-pairs", S.pairs.map((p) => {
       const won = p.won, w = isNum(won.v) ? won.v : 0;
@@ -132,28 +143,47 @@ export default function insightsView() {
     const card = h("section.pv-ins-card",
       h("div.pv-ins-card-head", h("i.pv-dot", { style: { background: playerColour(match, pid) } }), h("h3", playerName(match, pid))),
       list("Strengths", "pv-ins-good", rep.strengths),
-      list("Work on", "pv-ins-bad", rep.weaknesses));
+      list("Work on", "pv-ins-bad", rep.weaknesses),
+      rep.partner?.length ? list("With your partner", "pv-ins-pairs-list", rep.partner) : null);
     card.style.setProperty("--pc", playerColour(match, pid));
     return card;
+  }
+
+  function method(report) {
+    const kept = report.findings.length + report.observations.filter((f) => !f.descriptive).length;
+    return h("p.pv-note.pv-ins-method",
+      `How findings are chosen: each one compares a player or pair with the other players (or the other pairs, or the opponents of the same line-up), `,
+      `with Fisher's exact test for counts and a permutation test over rallies for shares and rates measured over time. `,
+      `${report.tested} comparison${report.tested === 1 ? " was" : "s were"} tested on this match; ${kept} pass${kept === 1 ? "es" : ""} a Benjamini–Hochberg false-discovery control at q = ${report.q}, `,
+      `which means that on average about ${Math.round(report.q * 100)}% of the findings shown may still be chance. `,
+      `${report.rejected} did not pass and are not shown${report.small ? `; ${report.small} more had too small a sample to test` : ""}. `,
+      `A pattern that holds for every player is shown once, as a match observation. Observations marked "descriptive" are not tested. `,
+      `Ranked by size of the effect × data confidence × sample size.`);
   }
 
   function render(ctx) {
     const { match } = ctx;
     clear(root);
     let report;
-    try { report = generate(match, { run }); } catch (e) { root.append(empty(`Insights unavailable: ${e.message}`)); return; }
+    try { report = insightReport(match); } catch (e) { root.append(empty(`Insights unavailable: ${e.message}`)); return; }
     const S = matchSummary(match, { partnerships: run(match, "partnerships") });
     root.append(summarySection(ctx, S, report));
     if (!match.rallies?.length) { root.append(empty("No rallies in this match yet, so there is nothing to report.")); return; }
 
-    if (report.top.length) {
-      root.append(h("section.pv-ins-section", h("h3.pv-h3", "Key takeaways"), h("div.pv-ins-top", report.top.map((f) => finding(ctx, f)))));
-    }
+    root.append(h("section.pv-ins-section", h("h3.pv-h3", "Key takeaways"),
+      report.top.length ? h("div.pv-ins-top", report.top.map((f) => finding(ctx, f)))
+        : h("div.pv-ins-none", "No difference between the players holds up statistically in this match."),
+      method(report)));
     const pids = (match.players ?? []).map((p) => p.id);
     root.append(h("section.pv-ins-section", h("h3.pv-h3", "Players"),
-      h("div.pv-ins-cards", pids.map((pid) => playerCard(ctx, pid, report.players[pid] ?? { strengths: [], weaknesses: [] })))));
+      h("div.pv-ins-cards", pids.map((pid) => playerCard(ctx, pid, report.players[pid] ?? { strengths: [], weaknesses: [], partner: [] })))));
+    if (report.observations.length) {
+      root.append(h("section.pv-ins-section", h("h3.pv-h3", "Match observations"),
+        h("p.pv-note", "Patterns of the whole match, not of one player: either the same for everyone, or a plain description that is not tested."),
+        h("div.pv-ins-all", report.observations.map((f) => finding(ctx, f)))));
+    }
 
-    // --- all findings, with filters
+    // --- all findings, with filters (collapsed: the cards above already show the best ones)
     const listEl = h("div.pv-ins-all"), countEl = h("span.pv-ins-count");
     const cats = CATEGORIES.filter((c) => report.findings.some((f) => f.category === c));
     if (state.category !== "all" && !cats.includes(state.category)) state.category = "all";
@@ -167,14 +197,15 @@ export default function insightsView() {
     };
     const types = [{ id: "all", label: "All" }, { id: "strength", label: "Strengths" }, { id: "weakness", label: "Work on" }, { id: "info", label: "Notes" }]
       .filter((o) => o.id === "all" || report.findings.some((f) => f.polarity === o.id));
-    root.append(h("section.pv-ins-section",
-      h("div.pv-ins-allhead", h("h3.pv-h3", "All findings, ranked"), countEl),
+    const details = h("details.pv-ins-section.pv-ins-allwrap", { open: state.open || null },
+      h("summary", h("span.pv-h3", "All findings, ranked"), countEl),
       h("div.pv-toolbar",
         chips("Player", [{ id: "all", label: "All" }, ...pids.map((p) => ({ id: p, label: playerName(match, p), colour: playerColour(match, p) }))], state.player, (v) => { state.player = v; draw(); }),
         chips("Type", types, state.polarity, (v) => { state.polarity = v; draw(); }),
         chips("Category", [{ id: "all", label: "All" }, ...cats.map((c) => ({ id: c, label: c }))], state.category, (v) => { state.category = v; draw(); })),
-      listEl,
-      h("p.pv-note", `Ranked by size of the effect × data confidence × sample size. A finding needs at least 8–20 points or shots behind it (depending on the rule), and a difference must hold up statistically (80% Wilson intervals that do not overlap).${report.rejected ? ` ${report.rejected} weaker candidate${report.rejected === 1 ? " was" : "s were"} left out.` : ""}`)));
+      listEl);
+    details.addEventListener("toggle", () => { state.open = details.open; });
+    root.append(details);
     draw();
   }
 

@@ -5,9 +5,10 @@
 // middle gap (lateral distance >= gapMin), points won with the gap open or closed when
 // the point-ending shot was hit, and winners the opponents hit through the middle lane.
 import { settings } from "./settings.js";
-import { playerPlaySamples, rallyById, rallies, isNum, mean, median, pctStat, countStat, rallyClip, playerIds } from "./util.js";
+import { rallies, isNum, mean, median, pctStat, countStat, rallyClip, playerIds, lastShot, endingShot, decided, hasTracks } from "./util.js";
 import { rallyLineup, pairId } from "./lineups.js";
-import { positionAt, lastShot, decided } from "./moments.js";
+import { positionAt, pairRows } from "./common/formation.js";
+import { runClips } from "./common/clips.js";
 import placement from "./placement.js";
 
 /** Pearson correlation of paired numbers, or null (fewer than 10 pairs or no variance). */
@@ -29,21 +30,10 @@ function thin(events) {
   return out.slice(0, 40);
 }
 
-/** Runs of joined samples where pred holds for >= minLen s, as clips. */
-function runClips(rows, pred, rate, minLen, rally_id, label) {
-  const out = [];
-  let start = null, prev = null;
-  const close = () => { if (start !== null && prev - start >= minLen) out.push({ t0: Math.max(0, start - 1), t1: prev + 1, rally_id, label }); start = null; };
-  for (const p of rows) {
-    if (pred(p)) { if (start === null || p.t - prev > 1.5 / rate) { close(); start = p.t; } prev = p.t; } else close();
-  }
-  close();
-  return out;
-}
-
 export default {
   id: "coordination",
   title: "Partner coordination",
+  needs: ["placement"],
   description: "Per pair: lateral spacing, moving together (correlation of the partners' sideways and forward/back movement over 1 s, and how often one partner's move up or back is followed by the other), share of play with a big middle gap (lateral distance >= 6 m), points won with that gap open or closed at the point-ending shot, and opponents' winners through the middle lane.",
   compute(match, opts) {
     const s = settings(opts);
@@ -56,55 +46,40 @@ export default {
       return acc.get(id);
     };
 
-    // --- tracks: joined partner samples per play window
-    let available = false, rate = 5;
-    const cache = new Map(playerIds(match).map((p) => [p, playerPlaySamples(match, p, s)]));
-    for (const [, d] of cache) if (d?.windows?.length) { available = true; rate = d.rate; }
-    if (available) {
-      const nWin = Math.max(...[...cache.values()].map((d) => d?.windows?.length ?? 0));
-      for (let wi = 0; wi < nWin; wi++) {
-        const anyWin = [...cache.values()].find((d) => d?.windows?.[wi])?.windows[wi];
-        const r = rallyById(match, anyWin?.rally_id);
-        const lu = rallyLineup(match, r);
-        for (const t of ["A", "B"]) {
-          const pair = lu[t];
-          if (pair.length !== 2) continue;
-          const [wa, wb] = pair.map((p) => cache.get(p)?.windows?.[wi]);
-          if (!wa?.samples?.length || !wb?.samples?.length) continue;
-          const bt = new Map(wb.samples.map((p) => [Math.round(p.t * 1000), p]));
-          const rows = [];
-          for (const pa of wa.samples) {
-            const pb = bt.get(Math.round(pa.t * 1000));
-            if (pb && Math.sign(pa.y) === Math.sign(pb.y)) rows.push({ t: pa.t, a: pa, b: pb, lat: Math.abs(pa.x - pb.x) });
-          }
-          if (!rows.length) continue;
-          const A = get(pair);
-          A.rallies.add(anyWin.rally_id);
-          for (const q of rows) { A.n++; A.lat.push(q.lat); if (q.lat >= c.gapMin) A.gap++; }
-          // Movement over `lag` samples, only across contiguous samples (no gap) and no tracking jumps.
-          const step = c.lag / rate;
-          for (let i = c.lag; i < rows.length; i++) {
-            const p = rows[i - c.lag], q = rows[i];
-            if (Math.abs(q.t - p.t - step) > 0.5 / rate) continue;
-            const dxa = q.a.x - p.a.x, dxb = q.b.x - p.b.x, dya = q.a.y - p.a.y, dyb = q.b.y - p.b.y;
-            if (Math.hypot(dxa, dya) / step > s.tracks.maxSpeed || Math.hypot(dxb, dyb) / step > s.tracks.maxSpeed) continue;
-            A.dxa.push(dxa); A.dxb.push(dxb); A.dya.push(dya); A.dyb.push(dyb);
-            // A move up or back by the pair (once per step, by the partner who moved more): did the other follow?
-            const [m1, m2] = Math.abs(dya) >= Math.abs(dyb) ? [dya, dyb] : [dyb, dya];
-            if (Math.abs(m1) >= c.moveMin) {
-              A.moves++;
-              if (Math.sign(m2) === Math.sign(m1) && Math.abs(m2) >= c.followMin) A.follows++;
-              else if (A.apart.length < 400) A.apart.push({ t: q.t, rally_id: anyWin.rally_id });
-            }
-          }
-          A.gapClips.push(...runClips(rows, (q) => q.lat >= c.gapMin, rate, c.minRun, anyWin.rally_id,
-            `${pair.join("+")}: middle gap (rally ${r?.index ?? "?"})`));
+    // --- tracks: joined partner samples per play window (common/formation.js pairRows), both
+    // partners in the same half
+    const available = hasTracks(match, s.tracks.group);
+    let rate = 5;
+    for (const e of available ? pairRows(match, s) : []) {
+      rate = e.rate;
+      const rows = e.rows.filter((q) => Math.sign(q.a.y) === Math.sign(q.b.y)).map((q) => ({ t: q.t, a: q.a, b: q.b, lat: Math.abs(q.a.x - q.b.x) }));
+      if (!rows.length) continue;
+      const pair = e.pair, A = get(pair);
+      const r = match.index?.rallies?.get?.(e.rally_id);
+      A.rallies.add(e.rally_id);
+      for (const q of rows) { A.n++; A.lat.push(q.lat); if (q.lat >= c.gapMin) A.gap++; }
+      // Movement over `lag` samples, only across contiguous samples (no gap) and no tracking jumps.
+      const step = c.lag / rate;
+      for (let i = c.lag; i < rows.length; i++) {
+        const p = rows[i - c.lag], q = rows[i];
+        if (Math.abs(q.t - p.t - step) > 0.5 / rate) continue;
+        const dxa = q.a.x - p.a.x, dxb = q.b.x - p.b.x, dya = q.a.y - p.a.y, dyb = q.b.y - p.b.y;
+        if (Math.hypot(dxa, dya) / step > s.tracks.maxSpeed || Math.hypot(dxb, dyb) / step > s.tracks.maxSpeed) continue;
+        A.dxa.push(dxa); A.dxb.push(dxb); A.dya.push(dya); A.dyb.push(dyb);
+        // A move up or back by the pair (once per step, by the partner who moved more): did the other follow?
+        const [m1, m2] = Math.abs(dya) >= Math.abs(dyb) ? [dya, dyb] : [dyb, dya];
+        if (Math.abs(m1) >= c.moveMin) {
+          A.moves++;
+          if (Math.sign(m2) === Math.sign(m1) && Math.abs(m2) >= c.followMin) A.follows++;
+          else if (A.apart.length < 400) A.apart.push({ t: q.t, rally_id: e.rally_id });
         }
       }
+      A.gapClips.push(...runClips(rows, (q) => q.lat >= c.gapMin, { dt: 1 / rate, minLen: c.minRun, rally_id: e.rally_id,
+        label: `${pair.join("+")}: middle gap (rally ${r?.index ?? "?"})` }));
     }
 
     // --- points: gap at the point-ending shot, and winners against through the middle
-    const P = placement.compute(match, opts);
+    const P = opts?.deps?.placement ?? placement.compute(match, opts);
     const landing = new Map(P.bounces.map((b) => [b.shot_id, b]));
     const pts = new Map();   // pair id -> { open: {won, n, clips}, closed, wa: winners against located, wm: through the middle }
     const getP = (pair) => {
@@ -126,7 +101,7 @@ export default {
         }
         // Winner hit by the other pair: where did it land in our half?
         if (!won && r.end_reason === "winner" && r.last_hitter && !pair.includes(r.last_hitter)) {
-          const shot = [...(r.shots ?? [])].reverse().find((x) => x.player === r.last_hitter);
+          const shot = endingShot(r);   // a rally shot: aces are serve stats
           const L = shot && landing.get(shot.id);
           if (L?.norm && L.norm[1] > 0) {
             rec.against.push(clip);

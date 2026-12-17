@@ -1,10 +1,11 @@
 // Match summary for the Insights view: the score set by set (with the pairs of each set),
 // points won per pair, duration, rally counts, the longest rally and how sure the data is.
 // Pure, no DOM.
-import { rallies, rallyClip, isNum, TEAMS } from "../analyses/util.js";
+import { rallies, allRallies, rallyClip, isNum, TEAMS, decided as isDecided, hasShots, shots, isPoint } from "../analyses/util.js";
+import { CONFIDENCE } from "../config.js";
 import { rallyLineup, setOf } from "../analyses/lineups.js";
 import { rallyLength } from "../analyses/rallies.js";
-import { isTentative, fieldConfidence, scoreSure } from "../confidence.js";
+import { isTentative, fieldConfidence } from "../confidence.js";
 import { typeConfidence } from "../analyses/moments.js";
 import { goldenForSet } from "../score.js";
 
@@ -21,10 +22,19 @@ export function winsGame(points, w, format = {}) {
 }
 
 const setDone = ([a, b]) => (a >= 6 || b >= 6) && (Math.abs(a - b) >= 2 || a === 7 || b === 7);
+/** Is [a, b] a possible final set score (6-x by 2, 7-5, 7-6)? */
+export const validSet = ([a, b]) => {
+  const [hi, lo] = a >= b ? [a, b] : [b, a];
+  return (hi === 6 && lo <= 4) || (hi === 7 && (lo === 5 || lo === 6));
+};
 
 /**
- * The score at the end: completed sets from the last rally's score_before, plus that rally's
- * point. Returns { sets: [{ games: [a, b], pairs: {A, B}, set, done }], confidence, sure } or null.
+ * The score at the end: completed sets from the last point's score_before, plus that point.
+ * Returns { sets: [{ games: [a, b], pairs: {A, B}, set, done, invalid }], confidence, sure,
+ * invalid } or null. `invalid` marks a "completed" set whose games are not a possible set
+ * result (e.g. 6-6 after rallies were deleted): the view says the set is incomplete instead of
+ * showing an impossible score as final. `confidence` is the mean score confidence over all
+ * points with a score (the last rally alone says little).
  */
 export function finalScore(match) {
   const rs = rallies(match).filter((r) => r.score_before);
@@ -40,34 +50,38 @@ export function finalScore(match) {
     const r = rallies(match).find((x) => setOf(x) === n);
     return r ? rallyLineup(match, r) : rallyLineup(match, null);
   };
-  return {
-    sets: all.map((g, i) => ({ set: i + 1, games: g, pairs: pairsOfSet(i + 1), done: i < sets.length || done })),
-    confidence: fieldConfidence(last, "score_before"), sure: scoreSure(last),
-  };
+  const confs = rs.map((r) => fieldConfidence(r, "score_before")).filter(isNum);
+  const confidence = confs.length ? confs.reduce((a, b) => a + b, 0) / confs.length : null;
+  const out = all.map((g, i) => {
+    const completed = i < sets.length || done;
+    return { set: i + 1, games: g, pairs: pairsOfSet(i + 1), done: completed, invalid: i < sets.length && !validSet(g) };
+  });
+  return { sets: out, confidence, sure: isNum(confidence) && confidence >= CONFIDENCE.score, invalid: out.some((x) => x.invalid) };
 }
 
 /** Summary numbers for the top of the report. */
 export function matchSummary(match, results = {}) {
   const rs = rallies(match);
-  const timed = rs.filter((r) => isNum(r.start_t) && isNum(r.end_t));
-  const decided = rs.filter((r) => r.winner_team === "A" || r.winner_team === "B");
-  const unsure = decided.filter((r) => isTentative(r)).length + rs.filter((r) => !r.winner_team && r.end_reason !== "let").length;
+  const timed = allRallies(match).filter((r) => isNum(r.start_t) && isNum(r.end_t));
+  const decided = rs.filter(isDecided);
+  const unsure = decided.filter((r) => isTentative(r)).length + rs.filter((r) => !isDecided(r)).length;
   const scoreConf = rs.filter((r) => r.score_before).map((r) => fieldConfidence(r, "score_before")).filter(isNum);
-  const typed = (match?.shots ?? []).filter((x) => x.type && x.type !== "serve").map(typeConfidence).filter(isNum);
+  const typed = shots(match).filter((x) => x.type && x.type !== "serve").map(typeConfidence).filter(isNum);
   let longest = null;
-  for (const r of rs) {
+  for (const r of hasShots(match) ? rs : []) {
     const n = rallyLength(r);
     if (!isNum(n)) continue;
     const d = isNum(r.end_t) && isNum(r.start_t) ? r.end_t - r.start_t : 0;
     if (!longest || n > longest.shots || (n === longest.shots && d > longest.duration)) longest = { rally: r, shots: n, duration: d, clip: rallyClip(r, `Longest rally (rally ${r.index ?? r.id})`) };
   }
-  const durations = timed.map((r) => r.end_t - r.start_t);
+  const durations = timed.filter(isPoint).map((r) => r.end_t - r.start_t);
   return {
     title: match?.title ?? match?.id ?? "Match",
     recorded: match?.recorded_at ?? null,
     duration: timed.length ? timed[timed.length - 1].end_t - timed[0].start_t : null,
     playTime: durations.length ? durations.reduce((a, b) => a + b, 0) : null,
-    rallies: rs.length, decided: decided.length, unsure,
+    rallies: rs.length, decided: decided.length, unsure, notPoints: allRallies(match).filter((r) => !isPoint(r)).length,
+    hasShots: hasShots(match),
     pairs: (results.partnerships?.pairs ?? []).map((p) => ({ id: p.id, players: p.players, sets: p.sets, won: p.winPct, clips: p.won.clips, tentative: p.tentative.v })),
     longest,
     score: finalScore(match),
