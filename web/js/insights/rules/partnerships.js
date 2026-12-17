@@ -3,7 +3,7 @@
 import { rallyLength } from "../../analyses/rallies.js";
 import { rallyLineup, pairId, setsLabel } from "../../analyses/lineups.js";
 import { rallyClip, rallies, decided } from "../../analyses/util.js";
-import { name, pairName, frac, clipsConfidence, WINNER_NOTE } from "../util.js";
+import { name, pairName, frac, clipsConfidence, bothBig, winnerNote } from "../util.js";
 import { kn, rate } from "../../analyses/common/stats.js";
 
 const partnerCompare = {
@@ -24,7 +24,7 @@ const partnerCompare = {
         headline: `${name(match, pid)} won ${frac(best.winPct.num, best.winPct.den)} points with ${name(match, partner(best))} (${setsLabel(best.sets).toLowerCase()}), and ${frac(worst.winPct.num, worst.winPct.den)} with ${name(match, partner(worst))} (${setsLabel(worst.sets).toLowerCase()}).`,
         detail: "Different opponents and a different stage of the match too, so this is not only the partner. Clips: the points won with the first partner.",
         magnitude: best.winPct.v - worst.winPct.v, confidence: c, n: Math.min(best.winPct.den, worst.winPct.den),
-        evidence: { a: kn(best.winPct), b: kn(worst.winPct) }, clips: best.won.clips, dataNote: c < 0.5 ? WINNER_NOTE : undefined,
+        evidence: { a: kn(best.winPct), b: kn(worst.winPct) }, clips: best.won.clips, dataNote: winnerNote(c),
       });
     }
     return out;
@@ -54,7 +54,7 @@ const rallyLengthRule = {
     const out = [];
     for (const p of acc.values()) {
       const { short, long } = p;
-      if (!(short.n >= cfg.minN && long.n >= cfg.minN)) continue;
+      if (!bothBig(short, long, cfg.minN)) continue;
       const longBetter = rate(long) > rate(short);
       const c = clipsConfidence(match, [...short.all, ...long.all]);
       out.push({
@@ -64,7 +64,7 @@ const rallyLengthRule = {
         magnitude: Math.abs(rate(long) - rate(short)), confidence: c, n: Math.min(short.n, long.n),
         evidence: { a: { k: short.k, n: short.n }, b: { k: long.k, n: long.n } },
         clips: longBetter ? short.all.filter((x) => !short.won.includes(x)) : long.all.filter((x) => !long.won.includes(x)),
-        dataNote: c < 0.5 ? WINNER_NOTE : undefined,
+        dataNote: winnerNote(c),
       });
     }
     return out;

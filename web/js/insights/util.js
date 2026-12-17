@@ -61,3 +61,25 @@ export const clamp01 = (x) => Math.max(0, Math.min(1, x));
 /** Note text for findings that rest on the video model's shot types. */
 export const TYPE_NOTE = "Shot types come from a low-resolution video model and are often wrong; treat the shot names as a hint.";
 export const WINNER_NOTE = "Many rally winners were detected with low confidence; check the clips.";
+
+// When a finding carries a data note. These cut-offs are not engine.lowConfidence (0.6, the ⚠
+// on any finding whose overall confidence is low): they look at one input (the winners of the
+// clips, or the shot types) and add a sentence explaining it.
+/** Mean winner confidence of the clips (clipsConfidence) below this: WINNER_NOTE. */
+export const WINNER_NOTE_BELOW = 0.5;
+/** Shot-type confidence below this: TYPE_NOTE. */
+export const TYPE_NOTE_BELOW = 0.7;
+export const winnerNote = (c) => (c < WINNER_NOTE_BELOW ? WINNER_NOTE : undefined);
+export const typeNote = (c) => (c < TYPE_NOTE_BELOW ? TYPE_NOTE : undefined);
+
+/**
+ * Confidence of a finding from the winner confidence of its clips c: weight * c + floor (a
+ * floor because the counts behind it do not depend on the winners alone).
+ */
+export const CLIP_BLEND = { zone: [0.85, 0.1], errors: [0.75, 0.2] };
+export const blendConfidence = ([weight, floor], c) => weight * c + floor;
+
+/** Both sides of a comparison have at least minN. */
+export const bothBig = (a, b, minN) => a.n >= minN && b.n >= minN;
+/** n (the smaller side) and evidence of a counts-against-counts candidate (Fisher in the engine). */
+export const versus = (a, b) => ({ n: Math.min(a.n, b.n), evidence: { a, b } });

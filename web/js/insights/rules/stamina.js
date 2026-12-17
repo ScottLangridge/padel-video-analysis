@@ -6,7 +6,7 @@
 //     worded descriptively and with the partner change when partners rotated.
 import { setOf, rotates, rallyLineup } from "../../analyses/lineups.js";
 import { rallies, shots } from "../../analyses/util.js";
-import { name, pct, num1, frac, clipsConfidence } from "../util.js";
+import { name, pct, num1, frac, clipsConfidence, CLIP_BLEND, blendConfidence, bothBig, versus } from "../util.js";
 import { rate, permutationTest, seedOf } from "../../analyses/common/stats.js";
 
 /** First and last set numbers among the points, or null. */
@@ -93,7 +93,7 @@ const staminaErrors = {
       const nShots = (s) => shots(match).filter((x) => x.player === pid && x.type !== "serve" && rallySet.get(x.rally_id) === s).length;
       const errs = (s) => E.errors.filter((e) => e.player === pid && rallySet.get(e.rally_id) === s);
       const a = { k: errs(s0).length, n: nShots(s0) }, b = { k: errs(s1).length, n: nShots(s1) };
-      if (!(a.n >= cfg.minN && b.n >= cfg.minN)) continue;
+      if (!bothBig(a, b, cfg.minN)) continue;
       const worse = rate(b) > rate(a);
       const clips = errs(worse ? s1 : s0).map((e) => e.clip).filter(Boolean);
       const p0 = partnersIn(match, pid, s0), p1 = partnersIn(match, pid, s1);
@@ -102,8 +102,8 @@ const staminaErrors = {
         polarity: changed ? "info" : worse ? "weakness" : "strength", players: [pid],
         headline: `${name(match, pid)}'s point-ending errors: ${frac(a.k, a.n)} of rally shots in set ${s0}, ${frac(b.k, b.n)} in set ${s1}.`,
         detail: `${changed ? `The partner changed between those sets (${p0.map((q) => name(match, q)).join(", ")} → ${p1.map((q) => name(match, q)).join(", ")}), and with it the side and the opponents, so this is not only fatigue or focus. ` : ""}Clips: the errors in set ${worse ? s1 : s0}.`,
-        magnitude: Math.min(1, Math.abs(rate(b) - rate(a)) * 3), confidence: 0.75 * clipsConfidence(match, clips) + 0.2,
-        n: Math.min(a.n, b.n), evidence: { a, b }, clips,
+        magnitude: Math.min(1, Math.abs(rate(b) - rate(a)) * 3), confidence: blendConfidence(CLIP_BLEND.errors, clipsConfidence(match, clips)),
+        ...versus(a, b), clips,
       });
     }
     return out;

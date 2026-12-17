@@ -2,7 +2,7 @@
 //   reaction-delay  time to get moving after an opponent's hit (permutation test of the delays)
 //   first-step      first steps towards where the ball went (Fisher)
 //   recovery        in a good position when the opponents hit back after one's own shot (Fisher)
-import { name, pct, frac, vsOthers, uniqClips } from "../util.js";
+import { name, pct, frac, vsOthers, uniqClips, bothBig, versus } from "../util.js";
 import { permutationTest, seedOf } from "../../analyses/common/stats.js";
 
 const TRACK_NOTE = "From 5 Hz player tracks: movement onsets are interpolated to about ±0.1 s, and the delay includes the time to accelerate to 1.2 m/s.";
@@ -43,13 +43,12 @@ function rateRule({ id, title, key, good, describe, detail }) {
     evaluate({ reaction: R }, match, cfg) {
       if (!R.available) return [];
       const stats = Object.fromEntries(Object.entries(R.players).map(([p, x]) => [p, x[key]]));
-      return vsOthers(stats).filter((x) => x.a.n >= cfg.minN && x.b.n >= cfg.minN).map((x) => {
+      return vsOthers(stats).filter((x) => bothBig(x.a, x.b, cfg.minN)).map((x) => {
         const higher = x.a.k / x.a.n > x.b.k / x.b.n;
         return {
           polarity: higher === good ? "strength" : "weakness", players: [x.pid], key: `${id}|${x.pid}`,
           headline: `${name(match, x.pid)} ${describe} ${frac(x.a.k, x.a.n)}, vs ${pct(x.b.k / x.b.n)} for the other players.`,
-          detail, magnitude: Math.min(1, Math.abs(x.a.k / x.a.n - x.b.k / x.b.n) * 2), confidence: 0.6, n: Math.min(x.a.n, x.b.n),
-          evidence: { a: x.a, b: x.b }, clips: x.st?.clips ?? [], dataNote: TRACK_NOTE,
+          detail, magnitude: Math.min(1, Math.abs(x.a.k / x.a.n - x.b.k / x.b.n) * 2), confidence: 0.6, ...versus(x.a, x.b), clips: x.st?.clips ?? [], dataNote: TRACK_NOTE,
         };
       });
     },

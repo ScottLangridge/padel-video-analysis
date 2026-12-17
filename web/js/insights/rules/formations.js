@@ -4,7 +4,7 @@
 import { lineups, setsLabel } from "../../analyses/lineups.js";
 import { ZONES } from "../../config.js";
 import { FORMATION_IDS } from "../../analyses/common/formation.js";
-import { frac, pct, pairName, clipsConfidence, uniqClips, WINNER_NOTE } from "../util.js";
+import { frac, pct, pairName, clipsConfidence, uniqClips, bothBig, versus, winnerNote } from "../util.js";
 import { kn, rate, pooled, signFlipTest, seedOf } from "../../analyses/common/stats.js";
 
 const NET_MAX = ZONES.find((z) => z.id === "net")?.max ?? 4.5;
@@ -25,14 +25,13 @@ const formationPoints = {
       for (const f of FORMATION_IDS) {
         const st = p.beforeEnd[f];
         const a = kn(st), b = pooled(FORMATION_IDS.filter((g) => g !== f).map((g) => kn(p.beforeEnd[g])));
-        if (!(a.n >= cfg.minN && b.n >= cfg.minN)) continue;
+        if (!bothBig(a, b, cfg.minN)) continue;
         const conf = clipsConfidence(match, st.allClips);
         out.push({
           polarity: "info", players: p.players, key: `formation-points|${p.id}|${f}`,
           headline: `Points where ${pairName(match, p.players)} were ${LABEL[f]} one shot before the end: won ${frac(a.k, a.n)}, vs ${frac(b.k, b.n)} in their other formations.`,
           detail: "The formation when the second-to-last shot of the point was hit (points of 3 shots or more), so it is not just the result of the final shot. It describes where the points were won and lost; it does not show that the formation caused it. Clips: those points.",
-          magnitude: Math.abs(rate(a) - rate(b)), confidence: 0.9 * conf, n: Math.min(a.n, b.n),
-          evidence: { a, b }, clips: st.allClips, dataNote: conf < 0.5 ? WINNER_NOTE : undefined,
+          magnitude: Math.abs(rate(a) - rate(b)), confidence: 0.9 * conf, ...versus(a, b), clips: st.allClips, dataNote: winnerNote(conf),
         });
       }
     }
