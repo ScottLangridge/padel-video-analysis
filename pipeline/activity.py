@@ -1,0 +1,208 @@
+"""Cheap per-second activity signal for a padel match video.
+
+Produces work/activity.csv with one row per second:
+  t            second index (start of the 1 s window)
+  rms_db       audio RMS level in dBFS
+  onsets       count of sharp, high-frequency audio onsets (ball-hit candidates)
+  onset_peak   strongest onset strength in the second (normalised)
+  motion       fraction of court-ROI pixels that changed between frames (mean over the second)
+  motion_near  same, near half of the court (camera side, below the net)
+  motion_far   same, far half of the court (beyond the net)
+
+Then prints a summary: activity per 5-minute block and candidate rally bursts,
+and writes work/rallies_candidates.csv.
+
+Usage:
+  .venv/bin/python pipeline/activity.py            # compute + summarise
+  .venv/bin/python pipeline/activity.py --summary  # summarise existing CSV only
+"""
+from __future__ import annotations
+
+import argparse
+import sys
+from pathlib import Path
+
+import cv2
+import numpy as np
+import pandas as pd
+import soundfile as sf
+from scipy import signal
+
+ROOT = Path(__file__).resolve().parents[1]
+WAV = ROOT / "work/proxy/audio_16k.wav"
+VIDEO = ROOT / "work/proxy/match_360p10.mp4"
+OUT = ROOT / "work/activity.csv"
+RALLIES = ROOT / "work/rallies_candidates.csv"
+
+# Court polygon in 640x360 proxy coordinates (fixed camera). Far baseline is
+# near y~87, net near y~115-130, near court runs off the bottom of the frame.
+COURT_POLY = np.array([[240, 80], [395, 80], [625, 360], [15, 360]], np.int32)
+NET_Y = 125  # split between far and near halves
+
+# ---------------------------------------------------------------- audio
+
+
+def audio_features(wav: Path) -> pd.DataFrame:
+    y, sr = sf.read(wav, dtype="float32")
+    if y.ndim > 1:
+        y = y.mean(axis=1)
+    n_sec = len(y) // sr
+
+    # RMS per second
+    frames = y[: n_sec * sr].reshape(n_sec, sr)
+    rms = np.sqrt(np.mean(frames**2, axis=1) + 1e-12)
+    rms_db = 20 * np.log10(rms)
+
+    # Onsets: positive spectral flux in 1.5-6 kHz band (ball pops are sharp,
+    # broadband, bright; voices and HVAC hum sit lower), 10 ms hop.
+    hop, nfft = 160, 512
+    sos = signal.butter(4, 1500, "highpass", fs=sr, output="sos")
+    yh = signal.sosfilt(sos, y).astype(np.float32)
+    flux_parts = []
+    chunk = sr * 600  # process 10 min at a time to bound memory
+    prev_mag = None
+    for start in range(0, len(yh), chunk):
+        seg = yh[start : start + chunk + nfft]
+        _, _, Z = signal.stft(seg, fs=sr, nperseg=nfft, noverlap=nfft - hop,
+                              boundary=None, padded=False)
+        mag = np.log1p(100 * np.abs(Z))
+        freqs = np.fft.rfftfreq(nfft, 1 / sr)
+        band = (freqs >= 1500) & (freqs <= 6000)
+        mag = mag[band]
+        n_keep = min(mag.shape[1], chunk // hop)
+        mag = mag[:, :n_keep]
+        if prev_mag is not None:
+            mag_prev = np.concatenate([prev_mag[:, None], mag[:, :-1]], axis=1)
+        else:
+            mag_prev = np.concatenate([mag[:, :1], mag[:, :-1]], axis=1)
+        flux_parts.append(np.maximum(mag - mag_prev, 0).sum(axis=0))
+        prev_mag = mag[:, -1]
+    flux = np.concatenate(flux_parts)
+    fps_env = sr / hop  # 100 Hz envelope
+
+    # Adaptive threshold: local median + k * local MAD over ~3 s
+    win = int(3 * fps_env) | 1
+    med = pd.Series(flux).rolling(win, center=True, min_periods=1).median().to_numpy()
+    mad = pd.Series(np.abs(flux - med)).rolling(win, center=True, min_periods=1).median().to_numpy()
+    glob = np.median(flux)
+    thresh = med + 6 * (mad + 1e-6)
+    thresh = np.maximum(thresh, glob * 3)
+    peaks, _ = signal.find_peaks(flux, height=thresh, distance=int(0.12 * fps_env))
+    norm = np.percentile(flux, 99.9)
+    onsets = np.zeros(n_sec, int)
+    onset_peak = np.zeros(n_sec)
+    for p in peaks:
+        s = int(p / fps_env)
+        if s < n_sec:
+            onsets[s] += 1
+            onset_peak[s] = max(onset_peak[s], flux[p] / norm)
+    return pd.DataFrame({"t": np.arange(n_sec), "rms_db": rms_db.round(2),
+                         "onsets": onsets, "onset_peak": onset_peak.round(3)})
+
+
+# ---------------------------------------------------------------- motion
+
+
+def motion_features(video: Path, n_sec: int) -> pd.DataFrame:
+    cap = cv2.VideoCapture(str(video))
+    fps = cap.get(cv2.CAP_PROP_FPS) or 10
+    w = int(cap.get(cv2.CAP_PROP_FRAME_WIDTH))
+    h = int(cap.get(cv2.CAP_PROP_FRAME_HEIGHT))
+    sx, sy = w / 640, h / 360
+    poly = (COURT_POLY * [sx, sy]).astype(np.int32)
+    mask = np.zeros((h, w), np.uint8)
+    cv2.fillPoly(mask, [poly], 1)
+    net_y = int(NET_Y * sy)
+    far = mask.copy(); far[net_y:] = 0
+    near = mask.copy(); near[:net_y] = 0
+    m_all, m_far, m_near = mask.astype(bool), far.astype(bool), near.astype(bool)
+
+    acc = np.zeros((n_sec, 3)); cnt = np.zeros(n_sec)
+    prev = None; i = 0
+    while True:
+        ok, frame = cap.read()
+        if not ok:
+            break
+        g = cv2.GaussianBlur(cv2.cvtColor(frame, cv2.COLOR_BGR2GRAY), (5, 5), 0)
+        if prev is not None:
+            d = cv2.absdiff(g, prev) > 18
+            s = int(i / fps)
+            if s < n_sec:
+                acc[s] += (d[m_all].mean(), d[m_near].mean(), d[m_far].mean())
+                cnt[s] += 1
+        prev = g; i += 1
+        if i % 6000 == 0:
+            print(f"  motion: {i / fps / 60:.0f} min", file=sys.stderr)
+    cap.release()
+    acc /= np.maximum(cnt, 1)[:, None]
+    return pd.DataFrame({"motion": acc[:, 0].round(5), "motion_near": acc[:, 1].round(5),
+                         "motion_far": acc[:, 2].round(5)})
+
+
+# ---------------------------------------------------------------- summary
+
+
+def find_bursts(df: pd.DataFrame) -> pd.DataFrame:
+    """Candidate rallies: runs of seconds with hits + movement, small gaps bridged."""
+    mot_thr = df["motion"].quantile(0.5)
+    active = (df["onsets"] > 0) & (df["motion"] > mot_thr)
+    idx = np.flatnonzero(active.to_numpy())
+    bursts = []
+    if len(idx):
+        start = prev = idx[0]
+        for t in idx[1:]:
+            if t - prev > 3:  # gap > 3 s ends the burst
+                bursts.append((start, prev)); start = t
+            prev = t
+        bursts.append((start, prev))
+    rows = []
+    for a, b in bursts:
+        seg = df.iloc[a : b + 1]
+        hits = int(seg["onsets"].sum())
+        dur = b - a + 1
+        if dur >= 4 and hits >= 3:
+            rows.append({"start": a, "end": b + 1, "dur": dur, "hits": hits,
+                         "mean_motion": round(seg["motion"].mean(), 4)})
+    return pd.DataFrame(rows)
+
+
+def summarise(df: pd.DataFrame) -> None:
+    df = df.copy()
+    df["block"] = (df["t"] // 300) * 5
+    g = df.groupby("block").agg(rms_db=("rms_db", "mean"), onsets=("onsets", "sum"),
+                                motion=("motion", "mean"))
+    bursts = find_bursts(df)
+    bursts.to_csv(RALLIES, index=False)
+    if len(bursts):
+        bursts["block"] = (bursts["start"] // 300) * 5
+        g["rallies"] = bursts.groupby("block").size()
+        g["rally_s"] = bursts.groupby("block")["dur"].sum()
+    g = g.fillna(0)
+    pd.set_option("display.width", 120)
+    print("Per 5-minute block (minute offset):")
+    print(g.round(3).to_string())
+    print(f"\nTotal seconds: {len(df)}, total onsets: {df['onsets'].sum()}")
+    print(f"Candidate rally bursts: {len(bursts)}; total {bursts['dur'].sum() if len(bursts) else 0} s; "
+          f"median dur {bursts['dur'].median() if len(bursts) else 0} s; "
+          f"median hits {bursts['hits'].median() if len(bursts) else 0}")
+    print(f"Wrote {RALLIES}")
+
+
+def main() -> None:
+    ap = argparse.ArgumentParser()
+    ap.add_argument("--summary", action="store_true", help="only summarise existing CSV")
+    args = ap.parse_args()
+    if not args.summary:
+        print("audio features...", file=sys.stderr)
+        a = audio_features(WAV)
+        print("motion features...", file=sys.stderr)
+        m = motion_features(VIDEO, len(a))
+        df = pd.concat([a, m], axis=1)
+        df.to_csv(OUT, index=False)
+        print(f"Wrote {OUT} ({len(df)} rows)", file=sys.stderr)
+    df = pd.read_csv(OUT)
+    summarise(df)
+
+
+if __name__ == "__main__":
+    main()

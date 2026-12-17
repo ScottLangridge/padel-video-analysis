@@ -1,0 +1,13 @@
+# Python CV env for padel-video-coach (CPU-only). Install with:
+#   uv venv --python 3.12 .venv
+#   VIRTUAL_ENV=.venv uv pip install -r requirements.txt
+--extra-index-url https://download.pytorch.org/whl/cpu
+torch==2.16.0+cpu
+torchvision==0.29.2+cpu
+numpy==2.5.5
+opencv-python-headless==5.1.0
+ultralytics==8.4.244
+scipy==1.18.1
+pandas==3.1.2
+soundfile==0.14.0
+librosa==1.0.1

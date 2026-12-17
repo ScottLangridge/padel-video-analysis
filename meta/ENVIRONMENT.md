@@ -1,0 +1,110 @@
+# Environment
+
+Machine: WSL2 Linux, 8 cores, 11 GB RAM, no GPU. Node 24, ffmpeg, `uv` at `~/.local/bin/uv`.
+
+## Python CV env
+
+```bash
+# create (once)
+~/.local/bin/uv venv --python 3.12 .venv
+VIRTUAL_ENV=.venv ~/.local/bin/uv pip install -r requirements.txt
+# use
+source .venv/bin/activate        # or call .venv/bin/python directly
+```
+
+`requirements.txt` pins: torch 2.16.0+cpu and torchvision 0.29.2+cpu (CPU wheels from
+https://download.pytorch.org/whl/cpu), numpy, opencv-python-headless, ultralytics 8.4.244, scipy, pandas,
+soundfile, librosa. `torch.cuda.is_available()` is False, as expected.
+YOLO weights (`yolo11n.pt`, `yolov8n.pt`) download automatically to whatever folder you run in. Keep them in
+`work/models/` (`*.pt` is gitignored).
+
+## Proxies (`work/proxy/`, gitignored, made from the untouched source in `assets/`)
+
+| file | spec | size | use |
+|---|---|---|---|
+| `match_360p10.mp4` | 640x360, 10 fps, H.264 crf 28 veryfast, AAC mono 64k, faststart, 5354.0 s | ~102 MB (152 kb/s) | local CV workhorse, Astra overviews |
+| `match_720p25.mp4` | 1280x720, 25 fps, H.264 crf 26 veryfast, GOP 50, AAC 96k, faststart | see `ls -la` | web viewer, finer ball CV |
+| `audio_16k.wav` | 16 kHz mono PCM s16, 5354 s | 171 MB | audio analysis |
+
+Proxy times line up 1:1 with source times (t=0 is the first source frame).
+Stills: `work/frames/f_SSSSS.jpg`, one every 300 s, 1280x720.
+
+Encode cost: decoding the 1080p50 source is the bottleneck. The 360p encode took about 50 min, because it ran
+alongside the 720p encode and other agents. Run long encodes in the background. To check progress, read
+`pos` in `/proc/<ffmpeg pid>/fdinfo/<fd of the source>` and compare it with the file size.
+
+## YOLO person detection, CPU speed (measured)
+
+Frame `work/frames/f_01800.jpg` (1280x720), class 0 only. Measured while a 720p ffmpeg encode and other agents
+were running (load average ~10), so treat these as conservative numbers.
+
+| model | threads | imgsz 640 | imgsz 960 | imgsz 1280 |
+|---|---|---|---|---|
+| yolo11n | 4 | 173 ms (5.8 fps), 2 persons | 286 ms (3.5 fps), 4 persons | 408 ms (2.4 fps), 4 persons |
+| yolov8n | 4 | 158 ms (6.3 fps), 3 persons | 308 ms (3.2 fps), 3 persons | 506 ms (2.0 fps), 4 persons |
+| yolo11n | 8 (torch default) | 2826 ms (0.4 fps) | 5487 ms | 6523 ms |
+
+Takeaways:
+- **Call `torch.set_num_threads(4)`** (or fewer when running jobs in parallel). With the default of 8 threads on
+  a busy machine, oversubscription made inference about 15x slower.
+- **At imgsz 640 the far-court players are missed**: they are only ~25-40 px tall in a 1280-wide frame.
+  imgsz 960 finds all 4 with yolo11n. Options: imgsz 960 on the full frame, or crop the court region (roughly
+  x 230-1050, y 150-720 in 1280x720) and run at 640.
+- Budget: 1 detection/s over 89 min = 5354 frames, which is about 25 min at imgsz 960 with 4 threads.
+  5 fps sampling is about 2 h.
+
+## Camera view
+
+- Fixed, elevated camera behind and above the **near** back glass, looking down the length of court 7.
+  The wide-angle lens bends straight lines towards the frame edges.
+- The near court fills the lower two thirds of the frame. The near service line runs across at y≈495 (of 720).
+  The near baseline and back glass are **below the bottom edge**: players at the near back wall go partly out
+  of frame, so the full court is **not** visible.
+- Net at y≈230-265 (of 720), centred in x≈420-845. The far court is strongly compressed: the far baseline is at
+  y≈175, x≈500-770, and the far back glass and fence are visible behind it.
+- Glass side walls with black mesh fencing and posts. The neighbouring courts on both sides are visible through
+  the glass, with their players. **Expect person detections from other courts**: filter by a court polygon
+  in image or court coordinates.
+- Lighting: indoor LED, even and bright. Some haze and glare at the top left. Blue court surface, white lines,
+  clear shadows under the players.
+- Players (they swap ends during the session): one in an **orange/coral** shirt with black shorts, one in a
+  **dark grey/charcoal** t-shirt with black shorts, one in a **white/light** shirt, one in **black/navy** with
+  dark shorts.
+- Burned-in overlays, all static: "playsight" logo top right; "Nuffield Health / Leeds Hospital" bottom left;
+  "optimum padel" bottom right. There is no clock or scoreboard overlay. The bottom-corner logos sit over the
+  near-court corners.
+
+## Activity signal (`pipeline/activity.py` → `work/activity.csv`)
+
+Run: `.venv/bin/python pipeline/activity.py`. It takes about 5 min: audio ~1.5 min, motion ~3.5 min.
+Add `--summary` to re-summarise the existing CSV only.
+Columns per second: `rms_db`, `onsets` (peaks in high-pass spectral flux, which are ball-hit candidates),
+`onset_peak`, `motion` / `motion_near` / `motion_far` (share of court-polygon pixels that changed by more than
+18 grey levels, from the 360p proxy). It also writes `work/rallies_candidates.csv`, where a burst is a run of
+seconds with onsets and above-median motion, gaps of 3 s or less bridged, at least 4 s long and at least 3 onsets.
+
+Findings:
+- Play runs for **the whole 89 min**. No block is quiet, and every 5-minute block has 7-14 candidate bursts.
+  Neither signal separates warmup from match. The stills at 2 and 5 min already show both pairs hitting.
+  Reviewing video around 0-10 min (for example with Astra) is needed to place the warmup/match boundary.
+- **Motion lulls** (15 s mean below 0.007): **30:20-30:54**, **37:38-38:12** and **64:09-65:15**. At 64:30
+  all four players stand together at the net, which looks like a set break or changeover. The near pair at
+  30:00 (orange + charcoal) differs from the near pair at 37:30 (white + navy), so the teams changed ends
+  between those times.
+- 218 candidate bursts, 2366 s in total. Median 9 s with 14 onsets; the longest is 49 s. Treat these as rough
+  only: the onset counts include hits from other courts.
+- Motion is busiest at 0-25 min and 75-85 min (30 s mean ≈0.02) and quietest at 35-60 min (≈0.012-0.015).
+
+## Gotchas
+
+- **The source audio is 8 kHz mono AAC at 36 kb/s.** `audio_16k.wav` is upsampled, so there is no content
+  above 4 kHz. Ball "pops" are band-limited, so the onset band is in effect 1.5-4 kHz.
+- **The audio picks up the whole hall.** About 1.4 onsets/s happen everywhere, and the audio has essentially
+  no correlation with on-court motion (r≈0.04). Audio cannot detect hits on this court by itself. Gate it with
+  vision, for example ball or player motion near the hit time.
+- `motion_far` has spikes up to 0.45, possibly from glare or lighting flicker, or from fence motion that falls
+  inside the far polygon. `motion_near` (r=0.99 with total) is the more trustworthy signal.
+- The court polygon in `activity.py` (`COURT_POLY`, in 640x360 coordinates) is a hand-fitted approximation.
+  Replace it with a proper homography when court calibration exists.
+- Faststart MP4s keep their moov atom only at the end of encoding: `ffprobe` fails on a partial file.
+- Thread oversubscription (see YOLO above) also applies to OpenCV and numpy when several jobs run at once.
