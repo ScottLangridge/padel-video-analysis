@@ -2,7 +2,7 @@
 // Built once (rebuilt on player renames); sync() reflects state without touching the
 // controls being used, so dragging the slider is never interrupted.
 import { h } from "./dom.js";
-import { END_REASON_LABELS } from "../config.js";
+import { endReasonLabel } from "./rallytext.js";
 import { DEFAULT_FILTERS, rallyPasses, filtersActive } from "./rallyfilter.js";
 import { rallyShotCount } from "../model.js";
 
@@ -22,7 +22,7 @@ export function renderFilters(el, match, state) {
     refs = {
       seg: segBtns,
       server: select("server", [["all", "Anyone"], ...match.players.map((p) => [p.id, p.name])]),
-      reason: select("endReason", [["all", "Any way"], ...reasons.map((r) => [r, END_REASON_LABELS[r] ?? r])]),
+      reason: select("endReason", [["all", "Any way"], ...reasons.map((r) => [r, endReasonLabel(r)])]),
       conf: select("confidence", [["all", "Any"], ["unsure", "Unsure only"], ["checked", "Checked by you"]]),
       range: h("input", { type: "range", min: 0, max: maxShots, step: 1, "aria-label": "Minimum shots",
                           on: { input: (e) => set("minShots", Number(e.target.value)) } }),

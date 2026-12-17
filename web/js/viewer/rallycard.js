@@ -3,13 +3,13 @@
 // ui/results.js) and the "Review N unsure results" shortcut. The Viewer decides when it renders.
 
 import { h, fmtDuration } from "../ui/dom.js";
-import { END_REASON_LABELS, OUTCOME_LABELS, TEAM_COLOURS } from "../config.js";
-import { resultColour, resultText } from "./timeline.js";
+import { OUTCOME_LABELS, TEAM_COLOURS } from "../config.js";
+import { resultColour, resultText, endedText, endReasonLabel, sureText } from "../ui/rallytext.js";
 import { rallyShotCount } from "../model.js";
-import { isTentative, isCorrected, winnerConfidence, winnerCandidates, candidatesDisagree, confText } from "../confidence.js";
+import { isTentative, isCorrected, winnerCandidates } from "../confidence.js";
 import { END_REASONS } from "../corrections.js";
 import { setResult, revertToPipeline } from "../ui/results.js";
-import { rallyLineup } from "../analyses/lineups.js";
+import { rallyLineup, pairName } from "../analyses/lineups.js";
 import { hasBallTrack } from "./balltrack.js";
 
 export class RallyCard {
@@ -28,7 +28,6 @@ export class RallyCard {
       this._shotEls = [];
       return;
     }
-    const reason = END_REASON_LABELS[r.end_reason] ?? r.end_reason;
     const name = (id) => P.get(id)?.name ?? "?";
     this._shotEls = r.shots.map((s) => {
       const p = P.get(s.player);
@@ -51,7 +50,7 @@ export class RallyCard {
       h("div.rc-meta",
         h("span", fmtDuration(r.duration)), h("span", `${rallyShotCount(r)} shots`),
         h("span", `${name(r.server)} served`),
-        h("span", r.end_reason === "let" ? reason : `${reason}${r.last_hitter ? `, ${name(r.last_hitter)}` : ""}`),
+        h("span", endedText(m, r)),
         hasBallTrack(m, r) ? null : h("span.rc-noball", { title: "The ball tracker has not covered this rally yet" }, "no ball track")),
       this._resultEditor(r),
       h("ol.shots", this._shotEls));
@@ -62,7 +61,7 @@ export class RallyCard {
   _resultEditor(r) {
     const m = this.match, state = this.state;
     const lu = rallyLineup(m, r);
-    const pair = (t) => lu[t].map((id) => m.index.players.get(id)?.name ?? id).join(" & ");
+    const pair = (t) => pairName(m, lu[t]);
     const tentative = isTentative(r), corrected = isCorrected(r);
     const winner = r.winner_team ?? (r.end_reason === "let" ? "let" : "unknown");
     const btn = (id, text, opts = {}) => h(`button.rw-btn${winner === id ? ".on" : ""}`, {
@@ -70,16 +69,15 @@ export class RallyCard {
       style: opts.colour ? { "--c": opts.colour } : null,
       on: { click: () => setResult(m, state, r, { winner: id }) },
     }, opts.colour ? h("i.rw-dot") : null, h("span.rw-text", text), opts.key ? h("kbd", opts.key) : null);
-    const conf = winnerConfidence(r);
     const cands = winnerCandidates(r);
     const status = corrected ? h("span.rw-status.ok", "✓ checked by you")
       : r.winner_team ? h(`span.rw-status${tentative ? ".unsure" : ""}`,
           { title: cands.length ? cands.map((c) => `${c.label}: ${pair(c.team)}`).join("\n") : null },
-          `${confText(conf)} sure${candidatesDisagree(r) ? ", methods disagree" : ""}`)
+          sureText(r))
       : h("span.rw-status.unsure", "no winner");
     const select = h("select.rw-reason", { "aria-label": "End reason",
       on: { change: (e) => setResult(m, state, r, { endReason: e.target.value }) } },
-      END_REASONS.map((id) => h("option", { value: id, selected: id === (r.end_reason ?? "unknown") }, END_REASON_LABELS[id] ?? id)));
+      END_REASONS.map((id) => h("option", { value: id, selected: id === (r.end_reason ?? "unknown") }, endReasonLabel(id))));
     return h(`div.rc-edit${tentative ? ".tentative" : ""}`,
       h("div.rw-head", h("span", "Who won?"), status),
       h("div.rw-btns",

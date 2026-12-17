@@ -85,7 +85,8 @@ const conf = await import("../../web/js/confidence.js");
 const corr = await import("../../web/js/corrections.js");
 const { rallyPasses, filtersActive } = await import("../../web/js/ui/rallyfilter.js");
 const { hasBallTrack } = await import("../../web/js/viewer/balltrack.js");
-const { scoreLine, shortPair } = await import("../../web/js/ui/scoreboard.js");
+const { scoreLine } = await import("../../web/js/ui/rallytext.js");
+const { shortPair } = await import("../../web/js/ui/names.js");
 const { readLocalOverrides } = await import("../../web/js/model.js");
 {
   const r = { id: "R1", winner_team: "A", end_reason: "net", confidence: 0.9,
@@ -178,6 +179,21 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
   }
 
   check(scoreLine({ sets: [[6, 4]], games: [2, 1], points: ["30", "15"] }) === "6–4 · 2–1 · 30–15", "scoreLine");
+  // One rally text for card, tooltip, toasts and review (W-5): same edge-case output everywhere.
+  {
+    const rt = await import("../../web/js/ui/rallytext.js");
+    const tm = { teams: { A: { name: "Reds" }, B: { name: "Blues" } }, players: [{ id: "P1", name: "Ann", team: "A" }, { id: "P3", name: "Cy", team: "B" }], rallies: [] };
+    check(rt.endedText(tm, { end_reason: "error", last_hitter: "P1" }) === "Error, Ann", "endedText: reason and hitter");
+    check(rt.endedText(tm, { end_reason: "error", last_hitter: "P9" }) === "Error", "endedText: unknown hitter id left out");
+    check(rt.endedText(tm, { last_hitter: "P1" }) === "?, Ann" && rt.endedText(tm, {}) === "?", "endedText: missing end reason is ?");
+    check(rt.endedText(tm, { end_reason: "let", last_hitter: "P1" }) === "Let (point replayed)", "endedText: no hitter on a let");
+    check(rt.resultSummary(tm, { winner_team: "A", end_reason: "error", error_type: "unforced", last_hitter: "P3" }) === "Reds won (unforced error, Cy)", "resultSummary: error with hitter");
+    check(rt.resultSummary(tm, { winner_team: "B", end_reason: "net", last_hitter: "P9" }) === "Blues won (net)", "resultSummary: unknown hitter left out");
+    check(rt.resultSummary(tm, { winner_team: null, end_reason: "let" }) === "let, point replayed", "resultSummary: let");
+    check(rt.resultSummary(tm, { winner_team: null, end_reason: "net" }) === "result unknown (net)" && rt.resultSummary(tm, { winner_team: null }) === "result unknown", "resultSummary: unknown winner");
+    check(rt.resultSummary(tm, { not_a_point: true, winner_team: "A" }) === "not a point", "resultSummary: not a point");
+    check(rt.endReasonLabel(undefined) === "?" && rt.endReasonLabel("out_back") === "Out back", "endReasonLabel");
+  }
   const sm = { players: [{ id: "P1", name: "Ann Lee" }, { id: "P2", name: "Bob Ray" }, { id: "P3", name: "Cy" }, { id: "P4", name: "Di" }] };
   sm.index = { players: new Map(sm.players.map((p) => [p.id, p])) };
   check(shortPair(sm, ["P1", "P2"]) === "Ann & Bob", "shortPair uses first names when unique");

@@ -8,14 +8,14 @@
 // result corrected by hand gets a white cap. Game boundaries get a tick above the ribbon,
 // labelled with the game score where there is room (set starts always win the space).
 
-import { TEAM_COLOURS, END_REASON_LABELS } from "../config.js";
+import { TEAM_COLOURS } from "../config.js";
 import { h, fmtTime, fmtDuration, clamp } from "../ui/dom.js";
 import { rallyPasses } from "../ui/rallyfilter.js";
 import { rallyShotCount } from "../model.js";
 import { tooltip } from "../ui/tooltip.js";
-import { isTentative, isCorrected, isVerified, winnerConfidence, winnerCandidates, candidatesDisagree, confText, scoreSure } from "../confidence.js";
+import { isTentative, isCorrected, isVerified, winnerCandidates, candidatesDisagree, scoreSure } from "../confidence.js";
 import { rallyTeamLabel } from "../analyses/lineups.js";
-import { scoreLine } from "../ui/scoreboard.js";
+import { scoreLine, resultColour, resultText, endedText, sureText } from "../ui/rallytext.js";
 import { hasBallTrack } from "./balltrack.js";
 
 export class Timeline {
@@ -223,14 +223,11 @@ export class Timeline {
   _tip(r, t) {
     const m = this.match, players = m.index.players;
     const name = (id) => players.get(id)?.name ?? "?";
-    const last = players.get(r.last_hitter)?.name;
-    const reason = END_REASON_LABELS[r.end_reason] ?? r.end_reason ?? "?";
     const sure = !isTentative(r);
-    const conf = winnerConfidence(r);
     const cands = winnerCandidates(r);
     const disagree = candidatesDisagree(r);
     const winnerLine = isVerified(r) ? "Verified by you" : isCorrected(r) ? "Corrected by hand"
-      : r.winner_team ? `${confText(conf)} sure${disagree ? ", methods disagree" : ""}` : null;
+      : r.winner_team ? sureText(r) : null;
     const score = r.score_before ? scoreLine(r.score_before) : null;
     return h("div.tip-rally",
       h("div.tip-head", { style: { "--c": resultColour(r) } },
@@ -242,7 +239,7 @@ export class Timeline {
         h("dt", "Duration"), h("dd", fmtDuration(r.duration)),
         h("dt", "Shots"), h("dd", rallyShotCount(r)),
         h("dt", "Served by"), h("dd", name(r.server)),
-        h("dt", "Ended"), h("dd", last && r.end_reason !== "let" ? `${reason}, ${last}` : reason),
+        h("dt", "Ended"), h("dd", endedText(m, r)),
         score && [h("dt", "Score before"), h("dd", score, scoreSure(r) ? null : h("span.tip-q", { title: "Reconstructed from uncertain results" }, " ?"))],
         hasBallTrack(m, r) ? null : [h("dt", "Ball"), h("dd.tip-faint", "no ball track")],
         h("dt", "At"), h("dd", fmtTime(t))),
@@ -251,17 +248,3 @@ export class Timeline {
 }
 
 const pct = (f) => `${(f * 100).toFixed(4)}%`;
-
-/** Colour for a rally's result: the winning team, a let, or unknown (winner_team null
- *  means "let OR unknown"; only end_reason "let" makes it a let). */
-export function resultColour(r) {
-  if (r.winner_team) return TEAM_COLOURS[r.winner_team];
-  return r.end_reason === "let" ? "var(--let)" : "var(--unknown)";
-}
-
-/** "Team A won" style text for a rally's result (the pair's names when partners rotate). */
-export function resultText(match, r, suffix = "") {
-  if (r.winner_team) return `${rallyTeamLabel(match, r, r.winner_team)}${suffix}`;
-  if (r.not_a_point === true) return "Not a point";
-  return r.end_reason === "let" ? "No point (let)" : "Result unknown";
-}
