@@ -7,8 +7,10 @@ import { run } from "../analyses/index.js";
 import { report as insightReport, CATEGORIES } from "../insights/engine.js";
 import { matchSummary } from "../insights/summary.js";
 import { pairName } from "../analyses/lineups.js";
-import { h, clear, playerName, playerColour, teamColour, play, chips, empty, fmtTime, fracText, fmtStat } from "./common.js";
+import { h, clear, playerName, playerColour, teamColour, play, chips, empty, fmtTime, fracText, fmtStat, rerenderOn } from "./common.js";
 
+// Analysis keys this view reads (analyses/jobs.js); the shell waits for them before mount.
+const NEEDS = ["insights", "partnerships"];
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 // The view's own stylesheet, loaded once in the browser.
@@ -210,15 +212,12 @@ export default function insightsView() {
   }
 
   return {
-    id: "insights", title: "Insights",
+    id: "insights", title: "Insights", needs: NEEDS,
     mount(el, ctx) {
       root = h("div.pv-view.pv-insights");
       el.append(root);
       render(ctx);
-      for (const evt of ["players", "results"]) {
-        const off = ctx.state?.on?.(evt, () => { if (root) render(ctx); });
-        if (typeof off === "function") offs.push(off);
-      }
+      offs.push(...rerenderOn(ctx, NEEDS, () => !!root, render));
     },
     unmount() { offs.forEach((f) => f()); offs = []; root?.remove(); root = null; },
   };

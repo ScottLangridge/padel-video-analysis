@@ -252,13 +252,13 @@ export class Overlay {
     stage.append(this.canvas);
     this.g = this.canvas.getContext("2d");
     this.rect = { x: 0, y: 0, w: 1, h: 1 };
-    FONT = getComputedStyle(document.body).getPropertyValue("--font-ui").trim() || FONT;
     this._dirty = true;
     this._lastT = NaN;
+    // Sized by the ResizeObserver (its first call comes before the first paint): measuring here
+    // would force a layout of the page while it is being built.
     new ResizeObserver(() => this.resize()).observe(stage);
     state.on("layers", () => (this._dirty = true));
     state.on("players", () => (this._dirty = true));
-    this.resize();
   }
 
   isOn(layer) {
@@ -276,6 +276,7 @@ export class Overlay {
   setForce(ids) { this.force = new Set(ids); this._dirty = true; }
 
   resize() {
+    FONT = getComputedStyle(document.body).getPropertyValue("--font-ui").trim() || FONT;
     const dpr = window.devicePixelRatio || 1;
     const { clientWidth: cw, clientHeight: ch } = this.stage;
     this.canvas.width = Math.round(cw * dpr);
@@ -291,6 +292,7 @@ export class Overlay {
   }
 
   draw(t, rally) {
+    if (!this.rect.s) return;                 // not sized yet (the ResizeObserver has not run)
     if (!this._dirty && t === this._lastT) return;
     this._dirty = false;
     this._lastT = t;

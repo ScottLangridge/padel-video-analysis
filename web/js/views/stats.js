@@ -118,6 +118,7 @@ export default function statsView() {
 
   return {
     id: "stats",
+    needs: ["comparison", "hits", "partnerships"],   // analyses/jobs.js keys; the shell waits for them
     title: "Stats",
     mount(el, ctx) { root = h("div.pv-view.pv-stats"); el.append(root); render(ctx); },
     unmount() { root?.remove(); root = null; },

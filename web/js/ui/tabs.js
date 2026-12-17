@@ -61,8 +61,8 @@ export function createTabs(nav, views, { onSelect, groupStarts = new Set() }) {
     if (nav.clientWidth === lastW) return;
     lastW = nav.clientWidth; close(); layout();
   }) : null;
-  ro?.observe(nav);
-  layout();
+  ro?.observe(nav);                        // its first call lays the tabs out (no forced layout now)
+  if (!ro) layout();
   document.fonts?.ready?.then(layout);     // tab widths change when the UI font arrives
 
   return {

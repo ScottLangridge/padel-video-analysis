@@ -6,7 +6,10 @@ import { run } from "../analyses/index.js";
 import { playlistLabel } from "../analyses/highlights.js";
 import { buildUrl } from "../ui/urlstate.js";
 import { copyLink } from "../ui/share.js";
-import { h, clear, section, empty, play, playerTag, playerName, fmtNum, fmtTime, listen } from "./common.js";
+import { h, clear, section, empty, play, playerTag, playerName, fmtNum, fmtTime, listen, rerenderOn } from "./common.js";
+
+// Analysis keys this view reads (analyses/jobs.js); the shell waits for them before mount.
+const NEEDS = ["highlights"];
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
@@ -78,17 +81,14 @@ export default function highlightsView() {
   }
 
   return {
-    id: "highlights", title: "Highlights",
+    id: "highlights", title: "Highlights", needs: NEEDS,
     mount(el, ctx) {
       root = h("div.pv-view.pv-highlights"); el.append(root); render(ctx);
       offs.push(listen(ctx, "rally", (r) => {
         state.current = r?.id ?? null;
         for (const li of root?.querySelectorAll("li.pv-hl-item") ?? []) li.classList.toggle("pv-current", li.dataset.rally === state.current);
       }));
-      for (const evt of ["players", "results"]) {
-        const off = ctx.state?.on?.(evt, () => { if (root) render(ctx); });
-        if (typeof off === "function") offs.push(off);
-      }
+      offs.push(...rerenderOn(ctx, NEEDS, () => !!root, render));
     },
     unmount() { offs.forEach((f) => f()); offs = []; root?.remove(); root = null; },
   };

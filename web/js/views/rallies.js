@@ -94,6 +94,7 @@ export default function ralliesView() {
 
   return {
     id: "rallies",
+    needs: ["rallies"],   // analyses/jobs.js keys; the shell waits for them
     title: "Rallies",
     mount(el, ctx) {
       root = h("div.pv-view.pv-rallies"); el.append(root); render(ctx);

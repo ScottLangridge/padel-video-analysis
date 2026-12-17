@@ -331,3 +331,42 @@
   the cache: the wrist side hurts the forehand/backhand call. Pose cache is now a declared input.
 - Left: a detection-level hit test in ball.py (one ballistic path across the claimed hit?) to catch
   in-play phantoms; ball v3 re-track still running at the time of the last fuse run.
+
+## 2026-12-17 09:20 Analyses in a Web Worker (Claude subagent)
+
+- `analyses/client.js` + `worker.js` / `worker-core.js` + `jobs.js`: a module worker parses and
+  prepares the match (the page fetches the three files and transfers the bytes) and computes
+  every analysis key and the Insights report. The page assembles the model from six part
+  messages (`model.js prepareModel` / `finishModel`, equal to `loadMatch`). Views declare
+  `needs`. The shell waits for `analyses.ready(needs)`, which asks the worker for those keys
+  only and seeds `run()` / `report()`. Corrections send the rally state; the worker re-tallies
+  the score and recomputes, with generations so stale answers are dropped. Fallback: page-side
+  load and computation (no module workers, a dead worker, `?worker=0`).
+- Viewer start-up: no forced layouts (Overlay, ribbon game labels and tabs are sized by their
+  ResizeObservers); the ribbon's shot ticks are background images, one element per rally
+  instead of 1,323 nodes; `app.js` yields between stages and opens the match before importing
+  the views. `worker.js` imports its load path one level deep: worker start-up went from 0.3-0.9 s
+  to 0.13 s after the page starts it.
+- Measured with Playwright (headless Chromium, real match, no video, before = HEAD copy,
+  after = this change, interleaved, 4 runs each, load average 2-6 on 8 cores):
+  - Cold `?view=insights`, longest main-thread task: before 341-621 ms (1-2 above 200 ms per
+    run, 0.55-1.08 s of long tasks in total); after 93-118 ms (none above 200 ms). Insights on
+    screen: median 1.05 s before, 0.89 s after.
+  - Viewer, then Insights clicked as soon as the tabs show: longest task after the click
+    723-987 ms before, 131-183 ms after. Insights shown 0.94-1.29 s after the click before,
+    0.77-0.97 s after.
+  - Click 2.5 s after load: before, prewarm tasks during load reach 178-524 ms; after, 95-119 ms.
+  - Left: the page's first style + layout + paint is 100-290 ms depending on machine load
+    (above 200 ms at load average 6). At load average ~25-30 everything stretches: before had
+    1.8-3.0 s tasks; after, 290-460 ms first paints.
+- `tests/analyses/worker.mjs` drives worker-core directly (messages structured-cloned). It
+  checks that the model, all 40 keys, the results after a correction and after `verified`
+  verdicts equal the main-thread path. A tampered result makes it fail.
+- Adversarial review (subagent) fixes:
+  - A `verified`-only "no recompute" shortcut was wrong: `confidence.js` reads `verified`.
+  - Serves `needs` missed the whole-match key when partners rotate.
+  - `ready()` could hang on an unknown analysis id, or when the worker failed to apply a
+    correction.
+- `tests/model/score.mjs` and `tests/pipeline/test_score.py` fail on the current
+  `data/court7_2026-12-16/match.json`, and they also fail without this change. That file is
+  being rewritten by the pipeline agents; with the 08:47 copy of the match, both versions pass.

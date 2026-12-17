@@ -8,6 +8,7 @@ import {
   fmtStat, fmtNum, fracText, fmtTime, legend, markerSwatch, marker, heatOpacity, heatLegend,
 } from "./common.js";
 import { teamColumns } from "../analyses/lineups.js";
+import { sliceKey } from "../analyses/jobs.js";
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
@@ -145,6 +146,8 @@ export default function servesView() {
 
   return {
     id: "serves",
+    // analyses/jobs.js keys (the match and each line-up slice); the shell waits for them
+    needs: (match) => [...new Set(["serves", ...teamColumns(match).map((c) => sliceKey(match, "serves", c.slice))])],
     title: "Serves",
     mount(el, ctx) { root = h("div.pv-view.pv-serves"); el.append(root); render(ctx); },
     unmount() { root?.remove(); root = null; },

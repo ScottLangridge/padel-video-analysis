@@ -44,6 +44,7 @@ export function run(match, id, opts) {
   if (!m) cache.set(match, (m = new Map()));
   const key = `${id}|${opts ? JSON.stringify(opts) : ""}`;
   if (!m.has(key)) {
+    computeHook?.(match, id, opts);
     try {
       let o = opts;
       // A plugin may declare `needs: [ids]`: their memoised results arrive as opts.deps.
@@ -60,6 +61,24 @@ export function run(match, id, opts) {
   }
   return m.get(key);
 }
+
+/**
+ * Store a result computed elsewhere (the analysis worker, analyses/client.js) as the memoised
+ * result of run(match, id): it must be what run(match, id) would return.
+ */
+export function seed(match, id, result) {
+  if (!match || typeof match !== "object" || !byId[id]) return;
+  let m = cache.get(match);
+  if (!m) cache.set(match, (m = new Map()));
+  m.set(`${id}|`, result);
+}
+
+/** Is run(match, id) memoised (no opts)? */
+export const isMemoised = (match, id) => !!cache.get(match)?.has(`${id}|`);
+
+let computeHook = null;
+/** Call fn(match, id, opts) whenever run() computes instead of returning a memoised result (null: none). */
+export function onCompute(fn) { computeHook = fn; }
 
 /**
  * Forget memoised results for a match (and its line-up slices) after its data changed in

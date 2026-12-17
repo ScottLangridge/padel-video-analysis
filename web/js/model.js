@@ -6,7 +6,9 @@
 // loadMatch() does: fetch match.json -> fetch sidecars (tracks.json) -> fetch overrides.json
 // (optional) -> apply the localStorage override layer -> hydrate derived fields -> decode
 // tracks into typed arrays -> build indexes. buildModel() is the synchronous core and
-// works in Node too (handy for tests and analysis scripts).
+// works in Node too (handy for tests and analysis scripts). The app loads through the analysis
+// worker (analyses/client.js), which uses the same steps split in two: fetchMatch + prepareModel
+// in the worker, finishModel on the page.
 
 import { zoneOf, courtHalf, DATA_BASE, PLAYER_COLOURS, TEAM_NAMES } from "./config.js";
 import * as geo from "./geometry.js";
@@ -33,23 +35,39 @@ const LOCAL_KEY = (id) => `padel.overrides.${id}`;
  * @param {string} [opts.base]            data base URL (default DATA_BASE)
  * @param {boolean} [opts.overrides]      fetch overrides.json (default true)
  * @param {boolean} [opts.local]          apply the localStorage layer (default true)
+ * @param {object|null} [opts.localLayer] that layer as an object instead of reading localStorage
+ *                                        (the analysis worker has no localStorage; client.js passes it)
  * @param {object[]} [opts.extraOverrides] more layers applied last
  */
 export async function loadMatch(matchId, opts = {}) {
+  const { raw, layers, warnings } = await fetchMatch(matchId, opts);
+  return buildModel(raw, { overrides: layers, warnings });
+}
+
+/**
+ * The fetching half of loadMatch (same options): resolves to { raw (tracks inlined), layers
+ * (the override layers to apply, in order), warnings }. The analysis worker uses it with
+ * prepareModel / finishModel to hand the match to the main thread in parts.
+ * opts.fetchJson(url, init): JSON or null on a 404 (default: fetch); the worker's reads bytes
+ * the page fetched (analyses/client.js).
+ */
+export async function fetchMatch(matchId, opts = {}) {
+  const get = opts.fetchJson ?? fetchJson;
+  const urls = matchUrls(matchId, opts.base);
   const base = `${opts.base ?? DATA_BASE}/${matchId}`;
   // All three files in parallel: the usual sidecar name is fetched before match.json says
   // so (and dropped if it names another file); overrides.json does not depend on either.
-  const guess = "tracks.json";
-  const tracksP = fetchJson(`${base}/${guess}`).catch((e) => ({ error: e }));
+  const guess = TRACKS_GUESS;
+  const tracksP = get(urls.tracks).catch((e) => ({ error: e }));
   const overridesP = opts.overrides === false ? Promise.resolve(null)
-    : fetchJson(`${base}/overrides.json`, { cache: "no-store" }).catch((e) => ({ error: e }));
-  const raw = await fetchJson(`${base}/match.json`);
+    : get(urls.overrides, { cache: "no-store" }).catch((e) => ({ error: e }));
+  const raw = await get(urls.match);
   if (!raw) throw new Error(`match not found: ${base}/match.json`);
 
   if (!raw.tracks && raw.sidecars?.tracks) {
     let side = raw.sidecars.tracks === guess ? await tracksP : null;
     if (side?.error) throw side.error;
-    if (raw.sidecars.tracks !== guess) side = await fetchJson(`${base}/${raw.sidecars.tracks}`);
+    if (raw.sidecars.tracks !== guess) side = await get(`${base}/${raw.sidecars.tracks}`);
     raw.tracks = side?.groups ?? null;
   }
   // Override layers never make the load fail: a broken layer is skipped with a warning.
@@ -59,7 +77,7 @@ export async function loadMatch(matchId, opts = {}) {
   if (ov?.error) warnings.push(`overrides.json could not be read (${ov.error.message}); ignored`);
   else if (ov) layers.push(ov);
   if (opts.local !== false) {
-    const lo = readLocalOverrides(matchId, warnings);
+    const lo = "localLayer" in opts ? opts.localLayer : readLocalOverrides(matchId, warnings);
     if (lo) {
       // Removals the server has not confirmed yet (corrections.js): drop those keys from the
       // server layer, so an unsaved revert does not come back on reload.
@@ -71,10 +89,18 @@ export async function loadMatch(matchId, opts = {}) {
     }
   }
   layers.push(...(opts.extraOverrides ?? []));
-  return buildModel(raw, { overrides: layers, warnings });
+  return { raw, layers, warnings };
 }
 
-async function fetchJson(url, init) {
+const TRACKS_GUESS = "tracks.json";
+/** The files loadMatch fetches at once: match.json, the usual tracks sidecar, overrides.json (no-store). */
+export function matchUrls(matchId, base = DATA_BASE) {
+  const dir = `${base ?? DATA_BASE}/${matchId}`;
+  return { match: `${dir}/match.json`, tracks: `${dir}/${TRACKS_GUESS}`, overrides: `${dir}/overrides.json` };
+}
+
+/** GET a JSON file: the parsed body, or null on a 404. */
+export async function fetchJson(url, init) {
   const res = await fetch(url, init);
   if (res.status === 404) return null;
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
@@ -86,7 +112,16 @@ async function fetchJson(url, init) {
  * The raw dict is not modified. Track arrays are never copied (overrides do not touch them).
  * Problems with override layers end up in `match.warnings` (strings).
  */
-export function buildModel(raw, { overrides = [], warnings = [] } = {}) {
+export function buildModel(raw, opts = {}) {
+  return finishModel(prepareModel(raw, opts));
+}
+
+/**
+ * First half of buildModel: overrides applied, normalised, re-scored, tracks decoded, but the
+ * records not linked yet (no rally.shots, shot.events, index): plain data without cycles, which
+ * the analysis worker posts to the main thread one collection at a time. finishModel completes it.
+ */
+export function prepareModel(raw, { overrides = [], warnings = [] } = {}) {
   const { tracks, ...rest } = raw;
   let m = upgrade(structuredClone(rest));
   // The pipeline's rally results before any correction, so the UI can revert one.
@@ -101,12 +136,17 @@ export function buildModel(raw, { overrides = [], warnings = [] } = {}) {
   }
   normalise(m);
   rescore(m, pipelineScore);   // corrected winners -> score_before (no-op without manual winners)
-  hydrate(m);
   m.tracks = decodeTracks(tracks);
-  m.index = buildIndex(m);
   m.warnings = warnings;
   m.pipelineResults = pipelineResults;
   m.pipelineScore = pipelineScore;   // rescore(match, match.pipelineScore) after an in-place correction
+  return m;
+}
+
+/** Second half of buildModel, in place: derived fields (hydrate) and indexes. */
+export function finishModel(m) {
+  hydrate(m);
+  m.index = buildIndex(m);
   return m;
 }
 

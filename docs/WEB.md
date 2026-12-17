@@ -15,8 +15,10 @@ URL parameters: `?match=<id>` (default: the match opened last time if it still e
 first entry of `/api/matches`, real matches before synthetic), `?view=<id>` (open a tab),
 `?t=<s>` (seek to a match time), `?rally=<id>` (seek to a rally's start when there is no `t`),
 `?playlist=<id>` (install a named playlist, a Highlights reel such as `best` or `winners-P2`,
-paused), `?video=<url>` (play a different file; a dev aid) and `?video_offset=<s>` (match time of
-that file's first frame, so a short excerpt lines up with the data; a dev aid for headless QA).
+paused), `?video=<url>` (play a different file; a dev aid), `?video_offset=<s>` (match time of
+that file's first frame, so a short excerpt lines up with the data; a dev aid for headless QA) and
+`?worker=0` (load the match and compute the analyses on the page instead of the analysis worker;
+a QA aid).
 
 **Deep links** (`ui/urlstate.js`, pure: `parseUrlState`, `buildUrl`, `momentUrl`). `app.js`
 restores `playlist`, then `t` or `rally`, after the views mount; an unknown rally or playlist is a
@@ -71,7 +73,9 @@ CSV), `node tests/review/run.mjs` (Review queue).
 ## Architecture
 
 ```
-app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
+app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.js)
+   │        the analysis worker loads the match and computes the analyses (docs/ANALYSES.md
+   │        "Where the analyses run"); without module workers: loadMatch (model.js) on the page
    │
    ├─ Player (viewer/player.js) ── MediaClock (viewer/clock.js) ── <video> | simulated clock
    │     one requestAnimationFrame loop: read t once → enforce playlist → emit "frame"(t)
@@ -126,9 +130,9 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
 * **Correcting results** (`corrections.js` pure, `ui/results.js` UI). The rally card's "Who
   won?" box sets the winner (the pair buttons, Let, ?) and the end reason; the keys A and B set
   (or confirm) the winner of the rally on screen. A correction is applied to the loaded match in
-  place (`prov.<field> = manual`, the ribbon gets a white cap), the analysis caches are dropped
-  (`analyses/index.js invalidate`) and the state signal `"results"` redraws the ribbon,
-  scoreboard, filters and card. It is saved like a rename (local layer, then PATCH of the whole
+  place (`prov.<field> = manual`, the ribbon gets a white cap), the analyses are recomputed
+  (`analyses/client.js rallyChanged`, in the analysis worker) and the state signal `"results"` redraws the ribbon, scoreboard, filters and card
+  (open analysis views re-render when their recomputed results arrive). It is saved like a rename (local layer, then PATCH of the whole
   layer). Undo (in the toast) and "Back to the detected result" must *remove* override keys:
   in an override a null deletes the field, and the server's PATCH keeps nulls. So a change is
   `{rallyId, set, remove}`; a removal reads `overrides.json`, applies the local layer and the
@@ -316,12 +320,13 @@ export const views = [{ id: "serves", title: "Serves", mount(el, ctx) { ... }, u
 ```
 
 The shell adds a tab per entry, creates a pane for it, and calls `mount(el, ctx)` when the tab
-opens and `unmount()` when it closes (the pane is emptied afterwards). The pane first shows a
-"Computing …" spinner and `mount` runs on the next frame (a view may compute its analyses on first
-open; a tab switch meanwhile cancels it). After load, `analyses/prewarm.js` computes the analyses of
-Insights, Stats and the Player card in idle time while the video is paused (restarted after a
-correction), so those tabs usually open from the cache. The registry import is
-dynamic and wrapped in a catch, so the app works without it.
+opens and `unmount()` when it closes (the pane is emptied afterwards). A view that shows analyses
+declares the keys it reads, `needs: ["comparison", "insights"]` (or a function of the match;
+docs/ANALYSES.md "Where the analyses run"). The pane first shows a "Computing …" spinner; the
+shell waits for `ctx.analyses.ready(needs)` (the analysis worker computes them, so the page stays
+responsive) and mounts on the next frame (a tab switch meanwhile cancels it). `ctx.analyses` is
+the client of `analyses/client.js`. The registry import is dynamic and wrapped in a catch, so the
+app works without it.
 
 **Tab order and groups.** The registry's order is the tab order: Viewer (built in) | Insights,
 Review, Stats, Player card | Rally replay, Shot explorer, Serves, Heatmaps | Rallies, Momentum,
@@ -391,8 +396,21 @@ needs: `match.json`, `tracks.json` (the usual sidecar name, fetched speculativel
 before `/api/matches` answers (`app.js`); `<link rel="modulepreload">` for the Viewer's whole
 static import graph in `index.html` (tests/viewer checks that list against the imports; update
 it when the Viewer imports a new module). The analyses load lazily with the tabs.
-Per-frame cost of the `frame` handlers while playing: median 0.6 ms, p95 1.1 ms. Opening Stats
-costs ~0.6 s once (the comparison runs on the match and on each line-up slice), then it is cached.
+Per-frame cost of the `frame` handlers while playing: median 0.6 ms, p95 1.1 ms.
+
+**Main-thread long tasks.** The analyses and the Insights report (2–5 s of CPU on the real
+match) run in the analysis worker, and so does parsing and preparing the match (the page only
+fetches the bytes and transfers them); the page reads the match in six messages and each view's
+results as one message per key. `app.js` opens the match before importing the views, so the
+worker starts before the views' modules keep the page busy. Start-up yields between
+building the Viewer, the scoreboard and the tabs (`app.js nextTask`), and nothing measures the
+layout while the page is being built: the Overlay canvas, the ribbon's game labels and the tab
+overflow are sized by their ResizeObservers, and the ribbon's shot ticks are one background
+image per shot on one element per rally (a node per shot was 1,300 of the page's 1,900 nodes).
+Measured 2026-12-17 (Playwright, headless Chromium, real match, no video, a machine at load
+average ~25 on 8 cores, so absolute times are inflated): see meta/LOGBOOK.md for the before /
+after numbers. What remains above 200 ms there is the first style + layout + paint of the page
+and the first layout of a big view (Insights, Stats), not script.
 
 ## QA notes
 

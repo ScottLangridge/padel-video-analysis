@@ -199,6 +199,10 @@ export function generate(match, opts = {}) {
 const reports = new WeakMap();
 onInvalidate((m) => reports.delete(m));
 
+/** Store a report computed elsewhere (the analysis worker) as report(match). */
+export function seedReport(match, rep) { if (match && typeof match === "object") reports.set(match, rep); }
+export const hasReport = (match) => reports.has(match);
+
 /** generate(match, { run }) memoised per match object. */
 export function report(match) {
   if (!match || typeof match !== "object") return generate(match, { run: runAnalysis });

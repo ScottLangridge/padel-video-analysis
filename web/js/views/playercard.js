@@ -8,9 +8,11 @@ import { describePlayer } from "../insights/descriptive.js";
 import { ZONES } from "../config.js";
 import {
   h, s, clear, court, P, chips, empty, tip, play, playable, playerName, playerColour, playerIds,
-  fmtStat, fmtNum, fracText, heatOpacity, legend, marker, markerSwatch, fmtTime,
+  fmtStat, fmtNum, fracText, heatOpacity, legend, marker, markerSwatch, fmtTime, rerenderOn,
 } from "./common.js";
 
+// Analysis keys this view reads (analyses/jobs.js); the shell waits for them before mount.
+const NEEDS = ["heatmap", "movement", "serves", "error-map", "comparison", "partnerships", "insights"];
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 // Key stats: comparison row ids, in display order.
@@ -227,13 +229,10 @@ export default function playerCardView() {
   }
 
   return {
-    id: "playercard", title: "Player card",
+    id: "playercard", title: "Player card", needs: NEEDS,
     mount(el, ctx) {
       root = h("div.pv-view.pv-playercard"); el.append(root); render(ctx);
-      for (const evt of ["players", "results"]) {
-        const off = ctx.state?.on?.(evt, () => { if (root) render(ctx); });
-        if (typeof off === "function") offs.push(off);
-      }
+      offs.push(...rerenderOn(ctx, NEEDS, () => !!root, render));
     },
     unmount() { offs.forEach((f) => f()); offs = []; root?.remove(); root = null; },
   };

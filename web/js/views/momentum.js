@@ -167,6 +167,7 @@ export default function momentumView() {
 
   return {
     id: "momentum",
+    needs: ["momentum"],   // analyses/jobs.js keys; the shell waits for them
     title: "Momentum",
     mount(el, ctx) {
       root = h("div.pv-view.pv-momentum-view"); el.append(root); render(ctx);

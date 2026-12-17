@@ -1,23 +1,12 @@
-// Prewarm: run the analyses in idle time after the match loads, one small task per idle
-// callback, so a stats tab opened later finds its results memoised (analyses/index.js run).
-// Order: what Insights needs, then the Stats table (each line-up slice), then the rest.
-import { analyses, run } from "./index.js";
-import { DEPENDS } from "./comparison.js";
-import { teamColumns } from "./lineups.js";
-import { rules } from "../insights/rules/index.js";
-import { report } from "../insights/engine.js";
+// Main-thread fallback (no module workers): run the analyses in idle time after the match
+// loads, one small task per idle callback, so a stats tab opened later finds its results
+// memoised (analyses/index.js run). Order: jobs.js planKeys (Insights first). With a worker
+// (client.js) the worker computes the same keys instead and this is not used.
+import { planKeys, computeKey } from "./jobs.js";
 
 /** The task list: [() => void], cheapest-to-skip last. */
 export function prewarmTasks(match) {
-  const tasks = [], seen = new Set();
-  const add = (m, id) => { const k = `${m === match ? "" : m.lineup?.key}|${id}`; if (!seen.has(k)) { seen.add(k); tasks.push(() => run(m, id)); } };
-  for (const id of new Set(rules.flatMap((r) => r.needs ?? []))) add(match, id);
-  tasks.push(() => report(match));
-  for (const c of teamColumns(match)) for (const d of DEPENDS) add(c.slice, d.id);
-  for (const d of DEPENDS) add(match, d.id);
-  add(match, "comparison");
-  for (const a of analyses) add(match, a.id);
-  return tasks;
+  return planKeys(match).map((key) => () => computeKey(match, key));
 }
 
 /**

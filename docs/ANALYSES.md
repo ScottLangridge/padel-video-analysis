@@ -55,10 +55,61 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
   a corrected hitter moves serve and error stats with it. Analyses read `r.server` / `r.last_hitter`.
 * `playerPlaySamples` is cached per match object (zones, movement, partners and heatmap share it); a
   line-up slice filters its parent's samples instead of recomputing them.
-* **Speed.** `analyses/prewarm.js` runs the analyses the Insights, Stats and Player card need in
-  idle time while the video is paused; the app shows a "Computing …" placeholder while a tab mounts.
+* **Speed.** The analyses and the Insights report run in a Web Worker, never on the page's thread
+  (see "Where the analyses run" below); the app shows a "Computing …" placeholder until a tab's
+  results are there.
 * `run(match, id)` in `analyses/index.js` memoises results per match object and returns
   `{ error }` instead of throwing. Views use `run`.
+* **Pure and portable.** Analyses, `insights/` and everything they import must run in node (the
+  tests) and in a module worker: no DOM, `window`, `localStorage` or `fetch`. A result must be
+  plain data that survives `structuredClone` (no functions, no class instances; references shared
+  between two results arrive as copies), and must not keep match records (rallies, shots, events)
+  in it: those would be copied to the page with all their links.
+
+## Where the analyses run
+
+`analyses/client.js openMatch(id)` (called by `app.js`) starts a module worker
+(`analyses/worker.js`; logic and message protocol in `analyses/worker-core.js`):
+
+1. The page fetches `match.json`, `tracks.json` and `overrides.json` at once (`model.js
+   matchUrls`) and transfers the raw bytes to the worker, which is still loading its modules
+   (`worker.js` imports the whole load path one level deep, so those modules arrive in one round
+   trip; the analysis modules load while the match is parsed). The worker parses them
+   (`model.js fetchMatch` with its `fetchJson` reading those bytes, plus the page's localStorage
+   override layer) and runs `prepareModel`. It posts the result to the page one part per
+   message (rallies, shots, events, segments, tracks, the rest) before linking its own records, so
+   each part is a short task for the page to read; the page runs `finishModel` on the parts. The
+   model is the same as `loadMatch` gives (checked by the test below).
+2. The worker computes every **key** of `analyses/jobs.js planKeys(match)` in order: the analyses
+   the Insights rules need, the report (`"insights"`), the Stats analyses per line-up slice
+   (`"serves@<line-up key>"`) and on the match, the comparison, then every other analysis. One key
+   per task, so the worker answers requests between keys.
+3. A view declares the keys it reads (`needs: [...]` on the view, or a function of the match;
+   views/registry.js). The shell calls `analyses.ready(needs)` before `mount`: the client asks
+   the worker for those keys only (computed first if not done yet), each arrives as its own
+   message, and is stored as the memoised result of `run(match, id)` / `report(match)`
+   (`index.js seed`, `engine.js seedReport`). The view then calls `run` as usual and gets it at
+   once. Results a view does not need stay in the worker. A `run` call for something the view did
+   not declare is computed on the page (correct, but slow) and logs a console warning naming it.
+4. A correction (`ui/results.js`: result editor, A/B keys, Review queue verdicts) is applied on the
+   page, then `rallyChanged` drops the memoised results, bumps the generation, and sends the
+   rally's corrected fields (`corrections.js snapshotResult(r, REVIEW_FIELDS)`); the worker applies
+   them in place, re-tallies the score (`score.js rescore`, as the page did) and recomputes every
+   key from its loaded match (no re-fetch, no rebuild); answers of an older generation are dropped.
+   Every correction recomputes, a `verified` verdict included (it feeds `confidence.js`, so
+   tentative clips and confidences change). Views that stay open re-render once their keys are
+   back (`views/common.js rerenderOn`). Renames go to the worker too (no recompute, as before).
+
+Fallback: without module workers, or when the worker fails to start or dies, the client loads the
+match on the page (`loadMatch`) and computes there: `ready(keys)` one key per task, plus
+`analyses/prewarm.js` (the same `planKeys`) in idle time while the video is paused. `?worker=0`
+forces this (a QA aid). Both paths call the same functions on the same model.
+`tests/analyses/worker.mjs` drives `worker-core.js` directly (each message structured-cloned, as
+`postMessage` does) and checks the model, every key, the results after a correction and after a
+few `verified` verdicts against the main-thread computation (deep equality).
+
+A new analysis needs nothing extra here: `planKeys` lists every registered analysis. A new key of
+another kind (an analysis with `opts`, a slice) goes into `planKeys` and `jobs.js` resolves it.
 
 ## Add an analysis
 
@@ -91,6 +142,7 @@ import { h, playable, playerName, fmtStat } from "./common.js";
 export default function lobsView() {
   let root;
   return { id: "lobs", title: "Lobs",
+    needs: ["lobs"],
     mount(el, ctx) {
       const r = run(ctx.match, "lobs");
       root = h("div.pv-view", Object.entries(r.players ?? {}).map(([p, x]) =>
@@ -100,6 +152,11 @@ export default function lobsView() {
     unmount() { root?.remove(); } };
 }
 ```
+
+Give the view `needs: ["lobs"]` (the analysis keys it reads, see "Where the analyses run"): the
+shell waits for them before `mount`. A view that re-renders on `"results"` (a correction) or
+`"players"` subscribes with `common.js rerenderOn(ctx, needs, isMounted, render)`, which waits for
+the recomputed results first.
 
 Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has the shared parts:
 `h`/`s` (DOM/SVG), `court()` (top-down court in metres, near end at the bottom), `chips()` filters,
@@ -215,7 +272,8 @@ with a real reference such as "a third of the lanes"), or `{p, test}` (a p-value
 values of two groups; rates over time are per second of play, not per point). `{descriptive: true}`
 marks a labelled observation that is not tested (shown under "Match observations" only).
 
-`generate(match, { run })` (memoised as `report(match)`, cleared on `invalidate`) runs every rule and:
+`generate(match, { run })` (memoised as `report(match)`, cleared on `invalidate`; computed in the
+analysis worker as the key `"insights"`) runs every rule and:
 
 * drops a candidate below `max(cfg.minN, engine.floorN)` on any side (`small`);
 * computes every comparative candidate's p-value (`tested`), and keeps those that pass

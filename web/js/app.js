@@ -8,8 +8,9 @@
 //   ?playlist=<id>   install a named playlist (a Highlights reel), paused (ui/urlstate.js)
 //   ?video=<url>     play another video file (dev aid; e.g. a proxy with another name)
 //   ?video_offset=<s> match time of that file's first frame (dev aid: a short excerpt for QA)
+//   ?worker=0        load the match and compute the analyses on the main thread (QA aid)
 
-import { loadMatch } from "./model.js";
+import { openMatch } from "./analyses/client.js";
 import * as config from "./config.js";
 import { h } from "./ui/dom.js";
 import { toast } from "./ui/toast.js";
@@ -48,31 +49,38 @@ function fatal(title, detail) {
 }
 
 const LAST_MATCH = "padel.lastMatch";
+// Start-up runs in several tasks, so no single one blocks the page for long (the match arrives
+// in a message; building the Viewer, the views' tabs and the first layout come after).
+const nextTask = () => new Promise((res) => setTimeout(res, 0));
 
 async function main() {
-  // Start everything that does not depend on anything else at once: the match list, the
-  // views (their modules), and the match we will most likely open (?match, else the one
-  // opened last time). The list only decides when there is no such guess.
-  const viewsP = loadViews();
-  const matchesP = listMatches();
+  // Start everything that does not depend on anything else at once: the match we will most
+  // likely open (?match, else the one opened last time; first, so the analysis worker that
+  // loads it starts before the views' modules keep the page busy), the match list and the
+  // views (their modules). The list only decides when there is no such guess.
   let guess = params.get("match");
   try { guess ??= localStorage.getItem(LAST_MATCH); } catch { /* private mode */ }
-  const guessP = guess ? loadMatch(guess).then((m) => ({ m }), (err) => ({ err })) : null;
+  const open = (mid) => openMatch(mid, { worker: params.get("worker") !== "0" });
+  const guessP = guess ? open(guess).then((got) => ({ got }), (err) => ({ err })) : null;
+  const matchesP = listMatches();
+  const viewsP = loadViews();
 
   const matches = await matchesP;
   if (!matches.length) return fatal("No matches yet", "Put a match in data/<id>/match.json (see docs/SCHEMA.md), then reload.");
   const explicit = params.get("match");
   const id = explicit ?? (guess && matches.some((m) => m.id === guess) ? guess : matches[0].id);
 
-  let match;
+  let match, analyses;
   try {
-    const got = id === guess ? await guessP : null;
-    if (got?.err) throw got.err;
-    match = got?.m ?? await loadMatch(id);
+    const g = id === guess ? await guessP : null;
+    if (g?.err) throw g.err;
+    if (guessP && id !== guess) guessP.then((x) => x.got?.analyses.dispose());   // a guess we do not use
+    ({ match, analyses } = g?.got ?? await open(id));
   } catch (err) {
     return fatal(`Couldn't load match "${id}"`, String(err.message ?? err));
   }
   try { localStorage.setItem(LAST_MATCH, id); } catch { /* private mode */ }
+  await nextTask();
   document.title = `${match.title} | Padel Video Coach`;
   // Load problems the model survived (bad override layers, override keys that match
   // nothing, incomplete records skipped): never fatal, but say so.
@@ -107,12 +115,14 @@ async function main() {
   const viewerPane = h("section.pane.viewer", { role: "tabpanel", id: "pane-viewer" });
   main.append(viewerPane);
   const viewer = new Viewer(viewerPane, { match, player, state, video });
+  await nextTask();
   renderScoreboard(scoreEl, match, player, state);
 
   // --- views ------------------------------------------------------------------------
   const app = { showView };
-  const ctx = { match, player: player.facade(app), config, state };
+  const ctx = { match, player: player.facade(app), config, state, analyses };
   const { list: viewList, aliases: viewAliases, groupStarts } = await viewsP;
+  await nextTask();
   const views = [{ id: "viewer", title: "Viewer", builtin: true }, ...viewList];
   const panes = new Map([["viewer", viewerPane]]);
   let active = null;
@@ -133,8 +143,8 @@ async function main() {
       let pane = panes.get(v.id);
       if (!pane) { pane = h("section.pane.view", { role: "tabpanel", id: `pane-${v.id}` }); panes.set(v.id, pane); main.append(pane); }
       pane.hidden = false;
-      // Show the tab and a "Computing…" note first, mount on the next frame: a view may compute
-      // its analyses on first open (cached afterwards), and the page must not look frozen.
+      // Show the tab and a "Computing…" note first; mount once the view's analyses are memoised
+      // (`needs`, computed by the analysis worker; analyses/client.js), on the next frame.
       pane.replaceChildren(h("div.view-loading", { role: "status" }, h("span.view-spinner", { "aria-hidden": "true" }), `Computing ${v.title}…`));
       const mount = () => {
         if (token !== mountToken) return;   // another tab was opened meanwhile
@@ -147,7 +157,9 @@ async function main() {
         const ms = performance.now() - t0;
         if (ms > 300) console.info(`view ${v.id}: mounted in ${ms.toFixed(0)} ms`);
       };
-      requestAnimationFrame(() => setTimeout(mount, 0));
+      const keys = typeof v.needs === "function" ? v.needs(match) : v.needs ?? [];
+      analyses.ready(keys).catch((err) => console.error(err))
+        .then(() => { if (token === mountToken) requestAnimationFrame(() => setTimeout(mount, 0)); });
     }
     viewer.setHidden(!v.builtin);
     active = v;
@@ -163,20 +175,20 @@ async function main() {
   showView(params.get("view") ?? "viewer");
 
   bindKeys({ player, state, viewer, isViewerActive: () => active?.id === "viewer" });
-  // Compute the analyses in idle time while the video is paused, so opening a stats tab later
-  // is instant (results are memoised per match; a corrected result invalidates and restarts).
-  import("./analyses/prewarm.js").then(({ prewarm }) => {
-    let cancel = prewarm(match, { canRun: () => player.paused });
-    state.on("results", () => { cancel(); cancel = prewarm(match, { canRun: () => player.paused }); });
-  }).catch((err) => console.warn("prewarm:", err));
-  await restoreMoment(match, player, parseUrlState(location.search));
+  // Renames reach the worker; without one, the analyses are computed in idle time while the
+  // video is paused (prewarm.js), so opening a stats tab later is instant.
+  analyses.bind(state, { canRun: () => player.paused });
+  // A deep link's playlist waits for the Highlights analysis; the seek waits for the playlist.
+  const st = parseUrlState(location.search);
+  const restoring = restoreMoment(match, analyses, player, st);
+  if (!st.playlist) await restoring;
 
   // Video last: the UI is usable before the (big) proxy starts loading.
   const proxy = match.video.proxy?.path ?? null;
   player.clock.load(params.get("video") ?? (proxy ? `/${proxy}` : null));
 
   // Handy in the console.
-  Object.assign(window, { padel: { match, player, state, ctx, viewer } });
+  Object.assign(window, { padel: { match, player, state, ctx, viewer, analyses } });
 }
 
 /**
@@ -184,10 +196,10 @@ async function main() {
  * keeps only match / view, plus playlist while that named playlist is installed: the Viewer's
  * "Copy link to this moment" button makes a full link.
  */
-async function restoreMoment(match, player, st) {
+async function restoreMoment(match, analyses, player, st) {
   if (st.playlist) {
     try {
-      const [{ run }, { playlistLabel }] = await Promise.all([import("./analyses/index.js"), import("./analyses/highlights.js")]);
+      const [{ run }, { playlistLabel }] = await Promise.all([import("./analyses/index.js"), import("./analyses/highlights.js"), analyses.ready(["highlights"])]);
       const pl = run(match, "highlights")?.byId?.[st.playlist];
       if (pl?.rallyIds?.length) player.playlist(pl.rallyIds, { label: playlistLabel(match, pl), id: pl.id, autoplay: false });
       else toast(`Playlist "${st.playlist}" is empty or not in this match`, { kind: "warn" });

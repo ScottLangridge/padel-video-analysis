@@ -87,6 +87,7 @@ export default function heatmapsView() {
 
   return {
     id: "heatmaps",
+    needs: ["heatmap", "zones", "movement"],   // analyses/jobs.js keys; the shell waits for them
     title: "Heatmaps",
     mount(el, ctx) { root = h("div.pv-view.pv-heatmaps"); el.append(root); render(ctx); },
     unmount() { root?.remove(); root = null; },

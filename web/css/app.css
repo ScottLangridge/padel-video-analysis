@@ -238,7 +238,8 @@ body.one-view { --head-h: 54px; }
 .rb-block.off { opacity: .16; }
 .rb-block:hover { filter: brightness(1.18); }
 .rb-block.cur { top: 0; bottom: 0; box-shadow: inset 0 0 0 2px #fff; z-index: 1; }
-.rb-shot { position: absolute; bottom: 0; width: 1px; height: 30%; background: rgba(255, 255, 255, .45); }
+.rb-shots { position: absolute; left: 0; right: 0; bottom: 0; height: 30%; pointer-events: none;
+  --tick: rgba(255, 255, 255, .45); background-repeat: no-repeat; background-size: 1px 100%; }
 .rb-playhead {
   position: absolute; top: -4px; bottom: -4px; width: 2px; margin-left: -1px; z-index: 3;
   background: var(--ball); box-shadow: 0 0 8px rgba(228, 242, 92, .6); pointer-events: none;

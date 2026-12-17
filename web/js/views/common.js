@@ -342,3 +342,25 @@ export function listen(ctx, evt, cb) {
     return typeof off === "function" ? off : () => {};
   } catch { return () => {}; }
 }
+
+/** A view's analysis keys (analyses/jobs.js): its `needs`, an array or a function of the match. */
+export const needsOf = (view, match) => (typeof view?.needs === "function" ? view.needs(match) : view?.needs) ?? [];
+
+/**
+ * Re-render a view on state signals ("players": a rename, "results": a corrected rally), once
+ * its analyses are memoised again (ctx.analyses.ready: after a correction they are recomputed,
+ * in the analysis worker when there is one). render() runs only while isMounted(). Returns the
+ * unsubscribe functions.
+ */
+export function rerenderOn(ctx, keys, isMounted, render, events = ["players", "results"]) {
+  let ticket = 0;
+  return events.map((evt) => {
+    const off = ctx.state?.on?.(evt, () => {
+      const mine = ++ticket;
+      const go = () => { if (mine === ticket && isMounted()) render(ctx); };
+      if (ctx.analyses?.ready) ctx.analyses.ready(keys).then(go, (e) => { console.error(e); go(); });
+      else go();
+    });
+    return typeof off === "function" ? off : () => {};
+  });
+}

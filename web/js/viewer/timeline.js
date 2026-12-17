@@ -35,9 +35,10 @@ export class Timeline {
     for (const k of ["condensed", "filters", "players", "results"]) state.on(k, () => this.render());
     player.on("rally", (r) => this._markCurrent(r));
     player.on("playlist", () => this.render());
-    // Game labels depend on the pixel width (they are thinned out to avoid overlaps).
-    let w = 0;
-    new ResizeObserver(() => { const nw = this.track.clientWidth; if (Math.abs(nw - w) > 4) { w = nw; this._games(); } }).observe(this.track);
+    // Game labels depend on the pixel width (they are thinned out to avoid overlaps). The width
+    // comes from the ResizeObserver (after layout): reading it here would force a layout.
+    this.width = 0;
+    new ResizeObserver(() => { const nw = this.track.clientWidth; if (Math.abs(nw - this.width) > 4) { this.width = nw; this._games(); } }).observe(this.track);
     this.render();
   }
 
@@ -90,11 +91,15 @@ export class Timeline {
       else if (isTentative(r)) b.classList.add("tentative");
       if (isCorrected(r)) b.classList.add("manual");
       if (isVerified(r)) b.classList.add("verified");
-      // Shot ticks (condensed layout only: in raw mode blocks are too thin).
+      // Shot ticks (condensed layout only: in raw mode blocks are too thin). One element per
+      // block, a 1 px background image per shot: a node per shot made the first layout slow.
       if (this.condensed && r.duration > 0) {
-        for (const s of r.shots) {
-          if (s.t == null) continue;
-          b.append(h("i.rb-shot", { style: { left: pct((s.t - r.start_t) / r.duration) } }));
+        const xs = r.shots.filter((s) => s.t != null).map((s) => pct((s.t - r.start_t) / r.duration));
+        if (xs.length) {
+          const ticks = h("i.rb-shots");
+          ticks.style.backgroundImage = xs.map(() => "linear-gradient(var(--tick), var(--tick))").join(",");
+          ticks.style.backgroundPosition = xs.map((x) => `${x} 100%`).join(",");
+          b.append(ticks);
         }
       }
       frag.append(b);
@@ -108,7 +113,8 @@ export class Timeline {
   /** Game ticks above the ribbon: every game start gets a tick; labels only where they fit. */
   _games() {
     this.games.replaceChildren();
-    const width = this.track.clientWidth || 1000;
+    const width = this.width;
+    if (!width) return;                       // not laid out yet: the ResizeObserver calls again
     const MIN_GAP = 34;                       // px between label starts
     let prevKey = null, lastLabelX = -Infinity;
     const ticks = [];
