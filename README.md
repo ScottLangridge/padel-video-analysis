@@ -205,7 +205,6 @@ re-requests a cached answer, so re-running anything on this match costs no credi
 | `docs/` | [PIPELINE](docs/PIPELINE.md), [SCHEMA](docs/SCHEMA.md), [WEB](docs/WEB.md), [ANALYSES](docs/ANALYSES.md), [BALL](docs/BALL.md), [BALL_BENCH](docs/BALL_BENCH.md), [PLAYERS](docs/PLAYERS.md), [CALIBRATION](docs/CALIBRATION.md) |
 | `tests/` | Node and Python suites, run by `scripts/test.sh` |
 | `scripts/` | `test.sh` (all tests), `golden.sh` (pipeline/analysis regression check), `ui-snapshots.mjs` (UI regression check), `ball-bench.mjs` + `ballbench-lib.mjs` + `ball-marker.mjs` (ball overlay benchmark), `browser.cjs` (Playwright helper) |
-| `prototype/` | The earlier throwaway prototype. Reference only, nothing here depends on it |
 | `meta/` | Project notes, listed below |
 
 `meta/`: [PLAN](meta/PLAN.md) (architecture and decisions) · [TASKS](meta/TASKS.md) (what is

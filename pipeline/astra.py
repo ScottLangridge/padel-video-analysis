@@ -5,10 +5,12 @@ The wrapper:
   1. cuts the clip locally with ffmpeg (trim, scale, keep or drop audio) into
      work/<match>/astra/clips/<source tag>_s<start>_d<dur>_h<height>_<a|na>.mp4; the source is
      match_config.json `astra.source` unless given,
-  2. hashes (clip bytes, prompt, schema, view params, model, effort, source path) -> key,
+  2. hashes (clip bytes, prompt, schema, view params, model, effort, the frozen KEY_FLAGS string,
+     source path) -> key,
   3. if work/<match>/astra/cache/<key>/result.json exists, returns it: no call. Every paid answer
      is cached, including malformed ones and ones whose frames did not all arrive
-     (result["status"] says which), so nothing is ever paid for twice by accident,
+     (result["status"] says which), so nothing is ever paid for twice by accident. With a `tag`,
+     the tag file work/<match>/astra/<tag>.json is (re)pointed at the cached answer,
   4. otherwise takes the per-match lock, runs `codex exec` from an empty temp dir containing only
      the clip and the schema, with a hard timeout, verifies from the JSONL event log that every
      frame was delivered (independently of the model's own `frames_complete`), caches
@@ -62,12 +64,12 @@ CALL_OVERHEAD_TOKENS = 23000   # fixed input per call: 2 model requests x ~11.6k
 PANEL_FRAME_TOKENS = 229       # one 838x240 panel frame (astra_clips), measured on e01: (61,495 - 23k) / 168
 PANEL_FRAME_TOKENS_R2 = 222    # the per-frame figure adjudication round 2's plan estimate has always used
 
-# Context-trimming overrides. All accepted by codex-cli 0.178 (see ASTRA.md).
+# Context-trimming overrides, passed to every `codex exec`. All accepted by codex-cli 0.178 (see ASTRA.md).
+# Changing this list does NOT change cache keys: the key hashes KEY_FLAGS below instead.
 CODEX_FLAGS = [
     "-c", "skills.include_instructions=false",
     "-c", "include_permissions_instructions=false",
     "-c", "include_environment_context=false",
-    "-c", "mcp_servers.local-video.enabled=false",
     # Code mode caps media forwarded by one exec (~20-35 frames, "session output limit
     # reached ... discarded N images"). Lift the cap so every requested frame reaches the model.
     "--disable", "code_mode_host_output_truncation",
@@ -76,6 +78,16 @@ CODEX_FLAGS = [
     "--skip-git-repo-check",
     "--json",
 ]
+
+# FROZEN. The flag string hashed into every cache key: ' '.join() of CODEX_FLAGS as it was when
+# the cached answers were made, including `-c mcp_servers.local-video.enabled=false`, which is no
+# longer passed (that MCP server was removed from ~/.codex/config.toml, so codex rejects the
+# flag). Changing one byte of this string re-keys every cached answer, so each one would be paid
+# for again: never edit it, even when CODEX_FLAGS changes.
+KEY_FLAGS = ("-c skills.include_instructions=false -c include_permissions_instructions=false "
+             "-c include_environment_context=false -c mcp_servers.local-video.enabled=false "
+             "--disable code_mode_host_output_truncation -c tool_output_token_limit=200000 "
+             "--sandbox read-only --skip-git-repo-check --json")
 
 EXEC_OUTPUT_CAP = 60e6     # bytes; codex refuses exec output above 64 MiB
 # Measured base64 PNG size per frame: 230 KB at 427x240, 397 KB at 640x360 -> linear fit.
@@ -313,9 +325,12 @@ def _record_attempt(cdir: Path, status: str, usage: dict) -> None:
     jsonio.write_json(cdir / "attempts.json", att)
 
 
-def _cached(cdir: Path) -> dict | None:
-    """The cached result of a key, or None. A dir with answer.json but no result.json (process
-    died between the two writes, before result.json was written first) is rebuilt, not re-paid."""
+def _cached(cdir: Path, view: dict, aspect: float = DEFAULT_ASPECT) -> dict | None:
+    """The cached result of a key, or None. A dir with answer.json but no result.json (the process
+    died between the two writes) is rebuilt, not re-paid. The rebuild runs the same delivery check
+    as a fresh answer on the cached event log (events.jsonl is written before answer.json), so an
+    incomplete answer is never rebuilt as "ok"; without an event log it cannot be verified and
+    counts as incomplete."""
     if (cdir / "result.json").exists():
         r = json.loads((cdir / "result.json").read_text())
         r.setdefault("status", "ok")
@@ -324,13 +339,35 @@ def _cached(cdir: Path) -> dict | None:
     if (cdir / "answer.json").exists():
         txt = (cdir / "answer.json").read_text()
         try:
-            ans, status = json.loads(txt), "ok"
+            ans = json.loads(txt)
         except json.JSONDecodeError:
-            ans, status = None, "malformed"
-        return {"key": cdir.name, "status": status, "answer": ans, "answer_raw": txt,
-                "usage": parse_usage((cdir / "events.jsonl").read_text()) if (cdir / "events.jsonl").exists() else {},
-                "rebuilt": True, "cached": True}
+            ans = None
+        ev = cdir / "events.jsonl"
+        usage = parse_usage(ev.read_text()) if ev.exists() else {}
+        delivery = (verify_delivery(ev.read_text(), view, usage, aspect) if ev.exists()
+                    else {"ok": False, "unverified": True})
+        status = "malformed" if ans is None else "ok" if delivery["ok"] else "incomplete_delivery"
+        return {"key": cdir.name, "status": status, "answer": ans, "answer_raw": txt, "delivery": delivery,
+                "usage": usage, "rebuilt": True, "cached": True}
     return None
+
+
+def _index_tag(base: Path, tag: str | None, cdir: Path) -> None:
+    """Point the tag file <tag>.json at a cached answer, as a paid call does: write the cache dir's
+    result.json there unless the tag file already holds this key. A cache hit thus restores a
+    tag file that a later call with the same tag overwrote (e.g. after a re-plan gave a chunk id
+    a new window, A-4), so the answer is found again instead of looking missing forever."""
+    res = cdir / "result.json"
+    if not tag or not res.exists():
+        return
+    p = base / f"{tag}.json"
+    if p.exists():
+        try:
+            if json.loads(p.read_text()).get("key") == cdir.name:
+                return
+        except (json.JSONDecodeError, AttributeError):
+            pass
+    jsonio.write_text(p, res.read_text())
 
 
 def _ledger(purpose: str, clip_desc: str, u: dict, verdict: str) -> None:
@@ -377,15 +414,17 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
                          f"({EXEC_OUTPUT_CAP / 1e6:.0f} MB): shorten the window or lower fps/res")
     schema_b = json.dumps(schema, sort_keys=True).encode()
     parts = [clip.read_bytes(), task.encode(), schema_b,
-             json.dumps(view, sort_keys=True).encode(), f"{MODEL}|{effort}|{' '.join(CODEX_FLAGS)}".encode(),
+             json.dumps(view, sort_keys=True).encode(), f"{MODEL}|{effort}|{KEY_FLAGS}".encode(),
              _prompt("<CLIP>", "", view).encode()]
     key = _sha(*parts, f"source={_rel(source)}".encode())
     legacy_key = _sha(*parts)        # keys made before the source path was part of the key
     base = ROOT / "work" / match / "astra"
     cdir = base / "cache" / key
     for k in (key, legacy_key):      # the clip bytes are in both keys, so a legacy hit is the same clip
-        hit = _cached(base / "cache" / k)
+        hit = _cached(base / "cache" / k, view, aspect)
         if hit is not None:
+            if not dry_run:
+                _index_tag(base, tag, base / "cache" / k)
             return hit
 
     prompt = _prompt("<CLIP>", task, view)
@@ -406,8 +445,9 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
     except BlockingIOError:
         raise AstraRefused(f"another Astra call holds {base / '.astra.lock'}; not calling") from None
     try:
-        hit = _cached(cdir)          # a concurrent run may have just answered it
+        hit = _cached(cdir, view, aspect)   # a concurrent run may have just answered it
         if hit is not None:
+            _index_tag(base, tag, cdir)
             return hit
         return _call(_Call(key=key, cdir=cdir, base=base, cmd=cmd, clip=clip, source=source, task=task,
                            schema_b=schema_b, view=view, aspect=aspect, start=start, dur=dur,

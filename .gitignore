@@ -19,3 +19,9 @@ meta/scratch/
 .claude/
 # Temporary match folders of running tests (TEMP_PREFIX in tests/lib/harness.mjs, tests/pipeline/_lib.py)
 data/zz-test-*/
+# Empty folders some CLIs create in the repo; tool caches
+.aws/
+.codex/
+.agents/
+.ruff_cache/
+.pytest_cache/

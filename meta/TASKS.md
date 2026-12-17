@@ -13,7 +13,7 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 - [ ] Next steps in docs/BALL.md "Next steps" (verifier retrain with hard negatives, ending-constrained terminal flight, per-match restitution/drag).
 
 ## Astra tooling
-- [ ] pipeline/astra.py: stop sending `-c mcp_servers.local-video.enabled=false` (the server is gone from ~/.codex/config.toml, so codex rejects the config) WITHOUT changing cache keys: the key hashes `' '.join(CODEX_FLAGS)`, so first freeze a key-flags constant (or add a legacy-key fallback) and prove with `tests/pipeline/test_astra_cache.py --check` that the court7 cache still hits.
+- [x ] pipeline/astra.py: stop sending `-c mcp_servers.local-video.enabled=false` (the server is gone from ~/.codex/config.toml, so codex rejects the config) WITHOUT changing cache keys: the key hashes `' '.join(CODEX_FLAGS)`, so first freeze a key-flags constant (or add a legacy-key fallback) and prove with `tests/pipeline/test_astra_cache.py --check` that the court7 cache still hits. Done round 2 (G3: `KEY_FLAGS` frozen, flag dropped, `--check` keys identical).
 - [ ] Broken answers (incomplete delivery): find out when and why they happen and prevent them, rather than just detecting and re-asking. Known cases: exp 2 and exp 4 (partial frames), chunk c16 (rejected), visual QA v2 2026-12-17 06:12. Check what they share (clip length, frame count, res, payload size vs the exec caps, page count, timing). Supersedes unifying the per-job "usable answer" rules (user decision 2026-12-17).
 
 ## Web: match phases (user correction 2026-12-17: 2 sets, then unscored practice)
@@ -59,9 +59,9 @@ Details: meta/reviews/2026-12-17-tidy/PLAN.md "Deferred" and STATUS.md "Behaviou
 - [x] P-17 run.py stage inputs miss real dependencies (players ← overview/match_config; ball ← players.json, ball_flight/verify/weights, `ball_*.py`, court.py). Done round 2 (code inputs derived from imports, data inputs completed and checked by a static scan in test_stage_inputs.py; players reruns its export).
 - [ ] W-1 player rename saves overrides by hand (can resurrect an unsaved revert; races a result save).
 - [ ] W-5 rally text formats disagree in edge cases; W-22 stale scoreboard tooltip.
-- [ ] A-2/A-4/A-5/A-11 latent Astra merge-safety bugs (no current output affected).
+- [x] A-2/A-4/A-5/A-11 latent Astra merge-safety bugs (no current output affected). Done round 2 (overview skips/merges only status ok or legacy parts; ask re-points tag files on a cache hit; adjudication merges drop frames_complete false; rebuilt answers get the delivery check).
 - [ ] B-2 shared default-argument RNG in contact_grid (track not reproducible); B-12 silent skip of the proxy sync.
-- [ ] Stale codex flag `local-video` (see Astra tooling; needs the frozen cache-key constant first, A-1).
+- [x] Stale codex flag `local-video` (see Astra tooling; needs the frozen cache-key constant first, A-1). Done round 2 (frozen `astra.KEY_FLAGS` hashed instead of CODEX_FLAGS; flag dropped; every key unchanged).
 - [ ] Silent excepts that change error reporting (corrections.js "server not reachable", review.js undo).
 - [ ] hits_audit.py `default_match()` evaluated at parse time (latent crash with 2 matches); fps 50 default in the ball code.
 - [ ] Ball scripts' `--match` now defaults to `config.default_match()` instead of the hard-coded court7 id (identical today: court7 is the only match with a match_config).

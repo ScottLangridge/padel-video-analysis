@@ -112,6 +112,12 @@ def overview_parts(duration: float) -> list[tuple[float, float]]:
     return list(zip(edges, edges[1:]))
 
 
+def overview_usable(r: dict) -> bool:
+    """Can an overview part's answer be used (skipped by run, merged by astra_merge)? Status ok,
+    or no status at all: answers cached before ask() had a status (court7's, accepted by hand)."""
+    return r.get("status") in (None, "ok") and bool(r.get("answer"))
+
+
 def run_overview(m: Match, dry_run: bool = False) -> int:
     """One cached call per part (tag overview_<k>); part k > 1 is told part 1's players and which
     team was near at the end of the previous part, so ids stay consistent."""
@@ -124,9 +130,15 @@ def run_overview(m: Match, dry_run: bool = False) -> int:
     for k, (a, b) in enumerate(parts, start=1):
         tag = f"overview_{k}"
         done = m.answers / f"{tag}.json"
-        if done.exists():        # any tag file counts as done, whatever its status (A-2, deliberately preserved)
+        if done.exists():
             prev = json.loads(done.read_text())
-            continue
+            if overview_usable(prev):
+                continue
+            # A cached unusable answer: never re-asked here (ask() would return it again from its
+            # cache) and never used for the next part or the merge.
+            (print if dry_run else m.log)(f"overview part {k}: {prev.get('status')} (cached; not used). "
+                                          "Check the answer by hand.")
+            return 0 if dry_run else 4
         if k == 1:
             part = ("This clip is the whole recorded session (warmup, then a match)." if len(parts) == 1 else
                     "This clip is the FIRST part of a recorded session (warmup, then a match).")
@@ -254,7 +266,8 @@ def _same(a: float, b: float) -> bool:
 def answer_path(m: Match, c: dict, version: str) -> Path | None:
     """The tag file of this chunk's WINDOW for `version`: same start and duration (and, for answers
     that recorded it, the same near team and prompt), whatever the chunk id was when it was asked.
-    The wrapper writes the tag file only after a paid call."""
+    The wrapper writes the tag file after a paid call and on a cache hit (when it holds another
+    key), so an answer whose tag file a re-plan's call overwrote is found again on its next ask."""
     for p in m.index.glob(f"chunk_*_{version}.json"):
         r = m.index.read(p)
         if not _same(r.get("offset_s", -1), c["start_s"]):

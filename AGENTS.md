@@ -7,7 +7,7 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - Session history: `meta/sessions/` (detailed session reports + condensed transcripts; latest: 2026-12-17, ball overlay: `2026-12-17-ball-overlay-blind-benchmark.md`).
 - Data model: `docs/SCHEMA.md`. Environment and setup: `meta/ENVIRONMENT.md` (venv, Node, Playwright, proxies, CPU speeds).
 - GPT 6.3 Astra (video model): read `meta/ASTRA.md` before any Astra call. Log every call in `meta/ASTRA_USAGE.md`.
-- `prototype/` is a throwaway reference only (`meta/PROTOTYPE_NOTES.md`). Never reuse its data or assume its decisions.
+- The earlier throwaway prototype is summarised in `meta/PROTOTYPE_NOTES.md` (the zip is only in git history). Never reuse its data or assume its decisions.
 
 ## Commands
 - App: `node src/server.js` (http://localhost:3000). Tests: `scripts/test.sh` (every suite: node, python incl. .venv, `model.py validate` on each match; exits non-zero on any failure). Run it before committing.
@@ -29,7 +29,7 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 
 ## Rules
 - Only GPT 6.3 Astra can watch video. Claude must not try. Call Astra only through `pipeline/astra.py` (`astra.ask`); `meta/ASTRA.md` explains why (the old `codex exec` template there loses frames). Claude CAN inspect still frames (PNG/JPG) itself.
-- OpenAI credits are scarce (refresh every 5 h). Astra does ONLY work that needs video understanding: no coding, no file reading. Cache every Astra response under `work/<match>/astra/` and never re-request a cached answer. Anything that feeds a cache key (prompt text, `CODEX_FLAGS`, the exec script) changes every key: never edit it in place.
+- OpenAI credits are scarce (refresh every 5 h). Astra does ONLY work that needs video understanding: no coding, no file reading. Cache every Astra response under `work/<match>/astra/` and never re-request a cached answer. Anything that feeds a cache key (prompt text, the frozen `KEY_FLAGS` string in `astra.py`, the exec script) changes every key: never edit it in place. `CODEX_FLAGS` (the flags codex is actually given) is not in the key.
 - The source video and derived media live in `assets/` and `work/` (gitignored). Everything else is in git; commit with explicit paths.
 - Match-specific facts (paths, prompt descriptors, overrides, canonical changeovers) live in `data/<m>/match_config.json`, read via `pipeline/config.py`. Line-ups and changeovers come from players.json; do not hard-code times, ids or camera pixel boxes in stage code.
 - Match structure (warm-up / match / practice, best-of, the result) comes from the players, in match_config `phases`; never infer it, and never score play after the match ended. Partners can rotate and ends need not follow the official change-of-ends rule: check who partners whom with a still at each set start. (court7's facts: README "Data quality, honestly".)

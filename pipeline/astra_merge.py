@@ -63,8 +63,10 @@ END_FIELDS = ("end_s", "last_hitter", "end_reason", "out_wall", "winner_team", "
 def merge_overview(m: annotate.Match, write: bool = True) -> dict:
     tags = C.load(m.id).get("astra", {}).get("overview_parts") or \
         sorted(p.stem for p in m.answers.glob("overview_*.json"))
-    # every listed part is merged whatever its status (A-2, deliberately preserved)
     parts = [json.loads((m.answers / f"{p}.json").read_text()) for p in tags]
+    bad = [f"{t} ({p.get('status')})" for t, p in zip(tags, parts) if not annotate.overview_usable(p)]
+    if bad:
+        raise J.AstraJobError(f"overview: unusable answers, not merged: {', '.join(bad)}. Check them by hand.")
     parts.sort(key=lambda p: p["offset_s"])
     first = parts[0]["answer"]
     periods, changeovers, notes, structure = [], [], [], []
