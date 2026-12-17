@@ -11,7 +11,7 @@
 //   comebacks    games won after trailing by 2 or more points: the rallies from the low point
 //                to the game-winning point (games from score_before; points from the rally
 //                winners, so it needs no score confidence beyond the game grouping)
-import { rallies, rallyClip, isNum, playerIds, decided } from "./util.js";
+import { rallies, rallyClip, isNum, playerIds, decided, playerName } from "./util.js";
 import { winnerConfidence, isManual } from "../confidence.js";
 import { setOf } from "./lineups.js";
 import { goldenForSet, gameWonAt } from "../score.js";
@@ -24,8 +24,7 @@ const len = (r) => r.rally_length ?? r.n_shots ?? 0;
 export function playlistLabel(match, pl) {
   if (!pl) return "Highlights";
   if (!pl.player) return pl.title;
-  const name = match?.index?.players?.get?.(pl.player)?.name ?? (match?.players ?? []).find((p) => p.id === pl.player)?.name ?? pl.player;
-  return `${name}: winners`;
+  return `${playerName(match, pl.player) ?? pl.player}: winners`;
 }
 
 /** Score of a rally for the "best points" reel, with its parts. */

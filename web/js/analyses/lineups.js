@@ -10,7 +10,7 @@
 //   pairName(match, pair)   -> "Ann & Bob"
 // Pure functions, no DOM.
 import { buildIndex } from "../model.js";
-import { allRallies, isNum, TEAMS } from "./util.js";
+import { allRallies, isNum, TEAMS, playerName } from "./util.js";
 
 // Never invalidated (util.js matchCache explains why): a correction changes neither rally.teams nor
 // the set of rallies, so the line-ups and the slice objects stay right and their keys stable.
@@ -110,8 +110,7 @@ export function sliceMatch(match, lu) {
 
 /** Display name of a pair: "Ann & Bob". */
 export function pairName(match, pair) {
-  const name = (id) => match?.index?.players?.get?.(id)?.name ?? (match?.players ?? []).find((p) => p.id === id)?.name ?? id;
-  return (pair ?? []).map(name).join(" & ");
+  return (pair ?? []).map((id) => playerName(match, id) ?? id).join(" & ");
 }
 
 /** "Set 3", "Sets 1–2", "Sets 1, 3" or "" */

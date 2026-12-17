@@ -39,9 +39,15 @@ export function playerIds(match) {
   const ids = (match?.players ?? []).map((p) => p?.id).filter(Boolean);
   return ids.length ? ids : ["P1", "P2", "P3", "P4"];
 }
+/** The player record of an id (match.index, else players[]), or undefined. */
+export const playerById = (match, id) => match?.index?.players?.get?.(id) ?? (match?.players ?? []).find((p) => p.id === id);
+/**
+ * A player's display name (match.index, else players[]), or undefined: each caller picks its
+ * own fallback (the id, or "?").
+ */
+export const playerName = (match, id) => match?.index?.players?.get?.(id)?.name ?? (match?.players ?? []).find((p) => p.id === id)?.name;
 export function teamOf(match, pid) {
-  const p = match?.index?.players?.get?.(pid) ?? (match?.players ?? []).find((q) => q.id === pid);
-  return p?.team ?? null;
+  return playerById(match, pid)?.team ?? null;
 }
 export function teamPlayers(match) {
   const out = { A: [], B: [] };

@@ -2,7 +2,7 @@
 // formatting, player / pair names and data confidence. Pure, no DOM. The statistics
 // (wilson, kn, pooled, rate, tests) are in analyses/common/stats.js.
 import { winnerConfidence, isManual } from "../confidence.js";
-import { isNum } from "../analyses/util.js";
+import { isNum, playerName } from "../analyses/util.js";
 import { pooled, kn } from "../analyses/common/stats.js";
 
 export { isNum };
@@ -18,7 +18,7 @@ export const pct = (p) => (isNum(p) ? `${Math.round(p * 100)}%` : "n/a");
 export const frac = (k, n) => `${k}/${n} (${pct(n ? k / n : null)})`;
 export const num1 = (x) => (isNum(x) ? x.toFixed(1) : "n/a");
 
-export const name = (match, id) => match?.index?.players?.get?.(id)?.name ?? (match?.players ?? []).find((p) => p.id === id)?.name ?? id ?? "?";
+export const name = (match, id) => playerName(match, id) ?? id ?? "?";
 export const pairName = (match, ids) => (ids ?? []).map((id) => name(match, id)).join(" & ");
 
 const TYPE_NAMES = { forehand: "forehand", backhand: "backhand", volley: "volley", smash: "smash", bandeja: "bandeja",
