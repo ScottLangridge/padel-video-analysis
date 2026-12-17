@@ -75,6 +75,7 @@ ASTRA_SIDE_REL = 0.85   # P(Astra's serve_side_camera is right) before combining
 SIDE_REL_CAP = 0.98     # the two side observations are not fully independent (same serve time)
 P_UNFINISHED = 0.02     # a set before a set break ends unfinished in the score model
 P_UNFINISHED_LAST = 0.3 # the last set may stop at the end of the court booking
+P_UNFINISHED_COMPLETE = 1e-6  # match_config set_breaks_complete: a set that closes at a set break is complete
 EM_ITERS = 2            # source-reliability calibration rounds
 REL_PRIOR_N = 8.0       # pseudo-counts towards the stated confidence
 REL_MIN, REL_MAX = 0.52, 0.95
@@ -1157,8 +1158,17 @@ class Fuser:
             out.append({"set": sid, "rallies": rs, "lineup": rs[0]["teams"],
                         "open": (rs[0]["start_t"] - t_open, self.uncovered_s(t_open, rs[0]["start_t"])),
                         "close": (t_close - rs[-1]["end_t"], self.uncovered_s(rs[-1]["end_t"], t_close)),
-                        "last": i == len(ids) - 1})
+                        "last": i == len(ids) - 1, "at_break": i < len(cos)})
         return out
+
+    def set_end_prior(self, w):
+        """(P(set ends unfinished), closing gap informative) for one set window. With match_config
+        `set_breaks_complete: true` the players changed ends at a set break because the set was over:
+        a set that closes at a set break must be complete, and its closing dead time (last rally ->
+        changeover) is evidence about missed points like any other gap."""
+        if w["at_break"] and self.cfg.get("set_breaks_complete"):
+            return P_UNFINISHED_COMPLETE, True
+        return (P_UNFINISHED_LAST if w["last"] else P_UNFINISHED), False
 
     def observations(self, rs, rel):
         obs = []
@@ -1175,9 +1185,11 @@ class Fuser:
     def fit_match(self, windows, goldens, rel, orders=None):
         """The score model over every set (goldens: the scoring format per set); `orders` (one list
         per set) restricts the service orders."""
-        fits = [SM.fit_set(self.observations(w["rallies"], rel), w["lineup"], goldens[i], w["open"], w["close"],
-                           P_UNFINISHED_LAST if w["last"] else P_UNFINISHED, orders[i] if orders else None)
-                for i, w in enumerate(windows)]
+        fits = []
+        for i, w in enumerate(windows):
+            p_unf, close_inf = self.set_end_prior(w)
+            fits.append(SM.fit_set(self.observations(w["rallies"], rel), w["lineup"], goldens[i], w["open"], w["close"],
+                                   p_unf, orders[i] if orders else None, close_informative=close_inf))
         return self.assemble(windows, fits)
 
     @staticmethod

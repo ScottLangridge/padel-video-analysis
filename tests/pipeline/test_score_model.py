@@ -169,6 +169,25 @@ def test_forward_backward_exact():
             assert abs(p[k] - q[k]) < 1e-6, (k, p[k], q[k])
 
 
+def test_complete_set_closing_gap():
+    """A set known to be complete (set_breaks_complete) whose observed rallies leave it one point
+    short (the point before the set-winning one was not seen; the pause around it is 15 s). With the
+    closing gap uninformative the cheapest fix is a missed point after the last rally; with a short
+    (10 s) informative closing gap the missed point goes into the 15 s pause inside the set."""
+    pts = simulate(3, True)
+    obs = observe(pts)
+    k = len(pts) - 2
+    obs = obs[:k] + obs[k + 1:]
+    obs[k].gap_s = 15.0
+    obs[k].side = None                       # its side would tell (golden 40-40 points carry none)
+    for informative, want in ((False, (1, 0)), (True, (0, 1))):
+        m = SM.SetModel(obs, LINEUP, True, (30.0, 0.0), (10.0, 0.0), 1e-6, close_informative=informative)
+        _, fw = m.forward(ORDER)
+        path, end, n_end = m.viterbi(ORDER, fw[0])
+        assert end == SM.DONE
+        assert (n_end, path[k]["missed"]) == want, (informative, n_end, path[k]["missed"])
+
+
 def test_choose_formats():
     assert SM.choose_formats([-10, -10, -1], [-1, -1, -10], 0.1) == [True, True, False]
     assert SM.choose_formats([-10, -1, -10], [-9, -2, -9], 0.1) == [True, True, True]

@@ -370,3 +370,35 @@
 - `tests/model/score.mjs` and `tests/pipeline/test_score.py` fail on the current
   `data/court7_2026-12-16/match.json`, and they also fail without this change. That file is
   being rewritten by the pipeline agents; with the 08:47 copy of the match, both versions pass.
+
+## 2026-12-17 set 1 completeness, shots side-call variants, score tests as invariants
+
+- **Set 1 was "4-4, unfinished".** The game count is sound: 9 server changes; every set-1 game's
+  observed server (deeper teammate at the serve, Astra agrees) follows P2 P3 P1 P4, and set 2
+  opens with P3 (that rotation continued after 9 games). No missed or merged boundary. A finished
+  9-game set is 6-3 or 3-6; the evidence alone preferred unfinished by ~5 nats, over the 0.02
+  prior.
+- New match_config flag `set_breaks_complete: true` (court7 sets it): a set that closes at a set
+  break must be complete (P(unfinished) 1e-6), and its closing dead time (last rally ->
+  changeover) becomes an informative gap (`score_model.SetModel(close_informative=...)`).
+  Without the informative gap the forced finish was 3-6, via an unseen golden point in the 11 s
+  before the changeover. With it the result is **6-3** (P(won) 0.79 / 0.20), with an unseen point
+  before R051.
+- Stills confirm the unseen point: P2 serves from the ad side at ~1791 s (no Astra rally between
+  R050 and R051). R051 is served from the deuce side, so it is the 40-40 golden point, and endings
+  sees the near pair celebrate. The weak game is game 8 (R040, R045 given to A at 0.31 / 0.40).
+  Sets: 6-3, 7-5, 4-5 (set 3 unfinished).
+- **Shots side calls:** pose is not what cost the 3 labels. On the current inputs: ball + wrist
+  side 43/55 (24/33 fh/bh), wrist gated at keypoint conf 0.5/0.7 43, ball offset only 41, no pose
+  40, wrist replaces the ball 39; `pose_lat_soft` 0.2-1.6 gives 42-43. Leave-one-out over the
+  variant choice picks the current rule in 54-55/55 folds (LOO 42-43/55). Kept; documented in
+  PIPELINE.md.
+- `tests/model/score.mjs` and `tests/pipeline/test_score.py` no longer pin real-match values.
+  - Exact values are checked only on synthetic fixtures: the synthetic match (advantage) and a
+    golden-point fixture re-tallied from it.
+  - The real match gets invariants with rallies picked from the data. No overrides: fuse is
+    reproduced. Flipping any of the 187 points leaves earlier scores, later points and later sets
+    alone, and keeps games and servers when the game is not reconciled. buildModel agrees with
+    the tally and the corrected game is recomputed. Non-points leave the score unchanged, and
+    deleting them changes nothing.
+  - Both suites pass on the HEAD and the new match.json.

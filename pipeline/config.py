@@ -3,7 +3,9 @@
 `data/<match>/match_config.json` holds only what cannot be inferred from the data: file paths
 (`video.source.path`, `video.proxy.path`, `astra.source`, `activity_csv`), title and recording
 times, the Astra prompt descriptors that were actually sent (`players`), explicit overrides
-(`detect`, `warmup_end_s`, `lineups`), and the canonical changeover record (see `changeovers`). Everything else is read from the stage that owns it:
+(`detect`, `warmup_end_s`, `lineups`), facts about the match (`set_breaks_complete`: ends changed only
+at set breaks, so a set that closes at one is complete; fuse's score model), and the canonical changeover
+record (see `changeovers`). Everything else is read from the stage that owns it:
 
   line-ups (who partners whom, who is near)  players.json `lineups`  (detected by players.py)
   changeovers                                players.json `changeovers`, recorded in match_config

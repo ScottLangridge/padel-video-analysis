@@ -161,7 +161,7 @@ in a uniform sample about 1 hit in 10 is a phantom. shots.py types every hit; fu
 drops phantoms.
 
 Accuracy on the labels (court7, ball.json of 05:13 (v3, part of the rallies re-tracked since),
-pose cache complete: 109/109 rallies):
+pose cache complete: 195/195 rallies):
 
 | split | shots.py | Astra | coarse shots.py / Astra |
 |---|---|---|---|
@@ -169,10 +169,24 @@ pose cache complete: 109/109 rallies):
 | validation (16) | 11 | 5 | 14 / 7 |
 | all (55) | 43 | 28 | 49 / 31 |
 
-With the pose cache at 34/109 rallies the same rules scored 46 (33 + 13). The full cache cost 3
-labels (2 validation, all forehand/backhand side calls: the wrist side disagrees with the ball
-side). That is within the noise of 16 validation labels, but pose is not helping the side call;
-the `pose_lat` weight is the first thing to revisit. run.py lists the pose cache
+With the pose cache at 34/109 rallies the same rules once scored 46 (33 + 13), on an older
+ball.json. Side-call variants on the current inputs (all 55 typed labels / the 33 forehand-backhand
+labels):
+
+| side call | all | fh/bh |
+|---|---|---|
+| ball offset + wrist side (`pose_lat`, keypoints >= 0.3), current | 43 | 24 |
+| wrist side only when its keypoints are >= 0.5 or >= 0.7 | 43 | 24 |
+| `pose_lat_soft` 0.2 / 0.8 / 1.6 (current 0.4) | 43 / 42 / 43 | 24 / 23 / 24 |
+| ball offset only (pose off for the side call) | 41 | 22 |
+| ball offset only, no pose at all | 40 | 22 |
+| wrist side replaces the ball offset where present | 39 | 20 |
+
+Leave-one-out over the choice (pick the best variant on 54 labels, score the 55th): 43/55 among
+the first five, 42/55 over all nine; the current rule is picked in 54-55 of 55 folds. So the drop
+from 46 is not the pose cache: pose wins 3 side calls and loses 1 against the ball offset alone,
+and a keypoint-confidence gate changes nothing (the near-half hitters' wrists are confidently
+detected). The current rule stays. run.py lists the pose cache
 (`work/<m>/shots/pose/*.json`) as an input of the stage, so a pose run in the background makes
 shots stale.
 
@@ -303,6 +317,12 @@ set `warmup_end_s` in match_config.json to drop windows before it.
    court7). Emissions: the winner evidence, the observed server against the server the state
    implies (P(right) 0.85, P(partner) 0.12 before calibration), the observed side against the
    state's parity. A set before a set break must end (P(unfinished) 0.02; the last set 0.3).
+   *`set_breaks_complete`* (match_config, optional, default false): `true` states that the players
+   changed ends at a set break because the set was over (casual matches often change ends only
+   there). Then a set that closes at a set break must be complete (P(unfinished) 1e-6), and the
+   dead time from its last rally to the changeover is informative like any other gap: a short one
+   cannot hold the set's last points, so points nobody saw go where the pauses allow them. Without
+   the flag the closing gap carries only the missed-point prior, because a set may end unfinished.
    *Calibration:* two EM rounds (Dawid-Skene style) re-estimate each source's accuracy per
    stated-confidence bin, the server accuracy and the side accuracy per category from their
    expected agreement with the posterior, shrunk to the priors.
@@ -410,6 +430,17 @@ disagreed. Fuse v2 without endings (after the review fixes):
     `adjudicated_real_point_not_placed` (posterior not-a-point 0.92).
   * Winner confidence over 187 rallies: >= 0.9: 132, 0.8-0.9: 21, 0.7-0.8: 15, 0.6-0.7: 6,
     0.5-0.6: 9 (median 0.97); score_before confidence median 0.77.
+* Set 1 with `set_breaks_complete` (court7 sets it; 2026-12-17). Without it set 1 came out 4-4
+  unfinished (P(won) 0.18 / 0.05): the evidence alone prefers an unfinished set by about 5 nats.
+  The game count is sound: 9 server changes, every set-1 game's observed server (deeper teammate
+  at the serve, Astra agrees) matches the rotation P2 P3 P1 P4, and set 2 opens with P3, which is
+  that rotation continued after 9 games. A complete 9-game set is 6-3 or 3-6. Uninformative closing
+  gap: 3-6 (R008 to B and an unseen golden point after R051, in the 11 s before the changeover);
+  informative: **6-3** (P(won) 0.79 / 0.20), with game 8 (R040, R045 to A at 0.31 / 0.40, the weak
+  game) and one unseen point before R051. The stills support 6-3: P2 serves from the ad side at
+  about 1791 s (between R050 and R051, no Astra rally), so R051 (deuce side) is the 40-40 golden
+  point; endings sees the near pair celebrate and tap rackets after it, and the players leave for
+  the changeover. Sets now **6-3, 7-5, 4-5 (set 3 unfinished)**.
 
 ## Known limits
 

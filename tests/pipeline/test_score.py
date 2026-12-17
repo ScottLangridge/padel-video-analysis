@@ -2,7 +2,8 @@
 
 It must reproduce fuse's score_before exactly when nothing was corrected, follow padel rules
 (deuce, golden point, tie-break, set end) and carry a corrected game result forward through the
-loader. Python/JS parity is checked by tests/model/score.mjs. Standard library only.
+loader. Exact values are checked on synthetic fixtures; on the real match (re-fused often) only
+invariants, with rallies picked from the data. Python/JS parity is checked by tests/model/score.mjs. Standard library only.
 
 Run: python3 tests/pipeline/test_score.py
 """
@@ -93,18 +94,82 @@ def test_reproduces_fuse():
     assert [s["games"] for s in t["sets"]] == [s["games"] for s in m["ext"]["fuse"]["score"]["sets"]]
 
 
+def _game(r):
+    sb = r.get("score_before")
+    return (len(sb["sets"]), tuple(sb["games"])) if sb else None
+
+
+def test_real_flip_invariants():
+    """Real match (values change with every fuse run, so invariants only): flipping any point leaves
+    the earlier scores, the later points and the later sets' games alone; a non-point leaves the
+    score unchanged."""
+    m = raw(REAL)
+    snap = S.pipeline_snapshot(m)
+    plan = S.build_plan(snap["rallies"], m.get("format"), snap["setFinals"])
+    rs = m["rallies"]
+    pts = [i for i, r in enumerate(rs) if S.pipeline_act(r) in ("A", "B") and r.get("score_before")]
+    assert pts
+    bad = []
+    for i in pts:
+        p = rs[i]
+        flip = "B" if S.pipeline_act(p) == "A" else "A"
+        t = S.tally(plan, [{"id": r["id"], "act": flip if r["id"] == p["id"] else r["act"]} for r in snap["rallies"]])
+        g, st = _game(p), len(p["score_before"]["sets"])
+        for j, o in enumerate(rs):
+            if not o.get("score_before") or _game(o) == g:
+                continue
+            a, b = o["score_before"], t["rallies"][o["id"]]["score_before"]
+            if j < i:
+                if a != b:
+                    bad.append((p["id"], o["id"], "earlier"))
+            elif b is None:
+                if len(a["sets"]) != st:
+                    bad.append((p["id"], o["id"], "null in a later set"))
+            elif a["points"] != b["points"]:
+                bad.append((p["id"], o["id"], "points"))
+            elif len(a["sets"]) > st and a["games"] != b["games"]:
+                bad.append((p["id"], o["id"], "later set games"))
+    assert not bad, f"{len(bad)} violations, first {bad[:3]}"
+    for i, r in enumerate(rs[:-1]):
+        nxt = rs[i + 1]
+        if S.pipeline_act(r) == "skip" and r.get("score_before") and nxt.get("score_before") \
+                and len(nxt["score_before"]["sets"]) == len(r["score_before"]["sets"]):
+            assert nxt["score_before"] == r["score_before"], r["id"]
+
+
 def test_correction_through_loader():
-    """R008 (set 1, game 1, 40-40 golden point; fuse: A) corrected to B: the game and the set change."""
-    with tempfile.TemporaryDirectory() as d:
-        ov = os.path.join(d, "overrides.json")
-        with open(ov, "w") as fh:
-            json.dump({"schema": "padel-overrides/1", "rallies": {"R008": {"winner_team": "B"}}}, fh)
-        m = M.load_match_dict(str(REAL), overrides=ov, tracks=False)
-    by = {r["id"]: r for r in m["rallies"]}
-    assert by["R009"]["score_before"]["games"] == [0, 1]
-    assert by["R052"]["score_before"]["sets"] == [[3, 5]]
-    assert by["R008"]["prov"]["score_before"]["source"] == "recomputed"
-    assert by["R008"]["prov"]["score_before"]["confidence"] >= S.MANUAL_GAME_CONFIDENCE
+    """A golden-point 40-40 rally of the real match picked from the data, corrected to the other
+    team through the loader: the next game's games swap that game's winner, the corrected game is
+    high confidence; without overrides the loader keeps fuse's scores."""
+    m0 = raw(REAL)
+    rs = m0["rallies"]
+    pick = None
+    for i, r in enumerate(rs[:-1]):
+        sb, nxt = r.get("score_before"), rs[i + 1].get("score_before")
+        if (sb and nxt and r.get("winner_team") in ("A", "B") and S.pipeline_act(r) == r["winner_team"]
+                and sb["points"] == ["40", "40"] and S.golden_for_set(m0.get("format"), len(sb["sets"]) + 1)
+                and nxt["sets"] == sb["sets"] and nxt["points"] == ["0", "0"]):
+            pick = (r, rs[i + 1])
+            break
+    if pick:
+        r, nxt = pick
+        w = r["winner_team"]
+        flip = "B" if w == "A" else "A"
+        with tempfile.TemporaryDirectory() as d:
+            ov = os.path.join(d, "overrides.json")
+            with open(ov, "w") as fh:
+                json.dump({"schema": "padel-overrides/1", "rallies": {r["id"]: {"winner_team": flip}}}, fh)
+            m = M.load_match_dict(str(REAL), overrides=ov, tracks=False)
+        by = {x["id"]: x for x in m["rallies"]}
+        g = list(nxt["score_before"]["games"])
+        k, kf = "AB".index(w), "AB".index(flip)
+        g[k] -= 1
+        g[kf] += 1
+        assert by[nxt["id"]]["score_before"]["games"] == g, (r["id"], by[nxt["id"]]["score_before"], g)
+        assert by[r["id"]]["prov"]["score_before"]["source"] == "recomputed"
+        assert by[r["id"]]["prov"]["score_before"]["confidence"] >= S.MANUAL_GAME_CONFIDENCE
+    else:
+        print("  (no golden-point 40-40 game point in the real match: loader correction check skipped)")
     plain = M.load_match_dict(str(REAL), overrides=False, tracks=False)
     assert all(a["score_before"] == b.get("score_before") for a, b in zip(plain["rallies"], raw(REAL)["rallies"]))
 

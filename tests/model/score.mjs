@@ -1,5 +1,7 @@
 // Score tally (web/js/score.js, port pipeline/score.py): padel rules, exact reproduction of
 // fuse's score without corrections, corrections reaching score_before, and Python/JS parity.
+// Exact values are checked on synthetic fixtures only; on the real match (whose values change with
+// every fuse run) only invariants, with rallies picked from the data.
 //   node tests/model/score.mjs        (needs python3 on PATH)
 import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
@@ -119,80 +121,126 @@ for (const [id, m] of [[REAL, real], ["synthetic", syn]]) {
   check(eq(S.buildPlan(snap.rallies, { format: legacy, setFinals: snap.setFinals }), S.buildPlan(snap.rallies, { format: real.format, setFinals: snap.setFinals })), "format.ext.golden_point_by_set still read");
 }
 
-// --- corrections
-console.log("corrections");
+// --- corrections, exact values on synthetic fixtures: the synthetic match (advantage scoring) and
+// a golden-point fixture built from it (same rallies, R019 made a non-point, scores re-tallied)
+console.log("corrections: synthetic fixtures");
 const withLayer = (m, layer) => buildModel({ ...m, tracks: null }, { overrides: [layer] });
 const R = (m, id) => m.rallies.find((r) => r.id === id);
+const isTeam = (t) => t === "A" || t === "B";
+/** A fuse-like fixture: the match's rallies with new winners / format and score_before re-tallied. */
+function refit(m, format, winners = {}) {
+  const rallies = m.rallies.map((r) => {
+    const w = r.id in winners ? winners[r.id] : r.winner_team;
+    return { ...r, winner_team: w, ext: { ...(r.ext ?? {}), score: { map_winner: w, map_not_a_point: !isTeam(w) } } };
+  });
+  const items = rallies.map((r) => ({ id: r.id, set: 0, act: isTeam(r.winner_team) ? r.winner_team : "skip", serving_team: rallies[0].serving_team, score_before: null }));
+  const t = S.tally(S.buildPlan(items, { format }), items);
+  for (const r of rallies) r.score_before = t.rallies.get(r.id).score_before;
+  return { ...m, format, rallies, ext: { ...(m.ext ?? {}), fuse: { ...(m.ext?.fuse ?? {}), score: { sets: t.sets.map((s) => ({ games: s.games })) } } } };
+}
+const gold = refit(syn, { golden_point: true }, { R019: null });
 {
-  // R008: set 1, game 1 at 40-40 (golden point), fuse gave it to A. B won it instead.
-  check(R(real, "R008").winner_team === "A" && eq(R(real, "R008").score_before.points, ["40", "40"]), "fixture: R008 at 40-40, A won it");
-  const m = withLayer(real, { rallies: { R008: { winner_team: "B" } } });
-  check(eq(R(m, "R009").score_before.games, [0, 1]), `game result flips: R009 at 0-1 (${JSON.stringify(R(m, "R009").score_before.games)})`);
-  check(eq(R(m, "R009").score_before.points, ["0", "0"]) && R(m, "R009").score_before.serving_team === "B", "next game keeps its boundary and server");
-  check(eq(R(m, "R020").score_before.games, [1, 2]), `later games shift (R020 ${JSON.stringify(R(m, "R020").score_before.games)})`);
-  check(eq(R(m, "R052").score_before.sets, [[3, 5]]), `set 1 result follows (${JSON.stringify(R(m, "R052").score_before.sets)})`);
-  check(["R002", "R005", "R008"].every((id) => R(m, id).prov.score_before.source === "recomputed" && R(m, id).prov.score_before.confidence >= S.MANUAL_GAME_CONFIDENCE), "the corrected game's score is high confidence");
-  check(R(m, "R020").prov.score_before.confidence === real.rallies.find((r) => r.id === "R020").prov.score_before.confidence, "other changed games keep the pipeline's confidence");
-  const r126 = R(m, "R126"), f126 = R(real, "R126");
-  check(eq(r126.score_before.sets[0], [3, 5]) && eq(r126.score_before.points, f126.score_before.points) && eq(r126.score_before.games, f126.score_before.games)
-    && r126.prov.score_before.confidence === f126.prov.score_before.confidence, "a later set: the completed sets change, its games and points do not");
-  // revert in place (the UI path): the pipeline's values come back
-  revertResult(m, R(m, "R008"));
-  S.rescore(m, m.pipelineScore);
-  check(m.rallies.every((r) => eq(r.score_before, R(real, r.id).score_before) && eq(r.prov.score_before, R(real, r.id).prov.score_before)), "revert restores the pipeline's score");
-  // and applying in place gives the same as loading with the override
-  applyResult(R(m, "R008"), { winner_team: "B" });
-  S.rescore(m, m.pipelineScore);
-  const m2 = withLayer(real, { rallies: { R008: { winner_team: "B" } } });
-  check(m.rallies.every((r) => eq(r.score_before, R(m2, r.id).score_before)), "in-place correction = reload with the override");
+  // fixture: winners A A B A B A | B B A A A B A | A A A A | A - B A B A A | ... (golden point)
+  check(eq(R(gold, "R013").score_before.points, ["40", "40"]) && R(gold, "R013").winner_team === "A" && eq(R(gold, "R014").score_before.games, [2, 0]), "golden fixture: R013 at 40-40, A won the game");
+  const m = withLayer(gold, { rallies: { R013: { winner_team: "B" } } });
+  check(eq(R(m, "R014").score_before.games, [1, 1]) && eq(R(m, "R014").score_before.points, ["0", "0"]), `golden point flip changes the game (R014 ${JSON.stringify(R(m, "R014").score_before)})`);
+  check(eq(R(m, "R040").score_before.games, [4, 3]), `later games shift (R040 ${JSON.stringify(R(m, "R040").score_before.games)})`);
+  check(["R007", "R010", "R013"].every((id) => R(m, id).prov.score_before.source === "recomputed" && R(m, id).prov.score_before.confidence >= S.MANUAL_GAME_CONFIDENCE), "the corrected game's score is high confidence");
+  check(eq(R(gold, "R020").score_before, R(gold, "R019").score_before), "golden fixture: the non-point R019 leaves the score unchanged");
+  const nap = withLayer(gold, { rallies: { R019: { winner_team: "B" } } });
+  check(eq(R(nap, "R020").score_before.points, ["15", "15"]), "a manual winner on a non-point counts it");
+  const let_ = withLayer(gold, { rallies: { R020: { winner_team: null, end_reason: "let" } } });
+  check(eq(R(let_, "R021").score_before.points, ["15", "0"]), `a manual let removes the point (R021 ${JSON.stringify(R(let_, "R021").score_before.points)})`);
 }
 {
-  // R012: 40-0 game point won by A; B instead -> 40-15 when the next game starts: reconciled to A
-  const m = withLayer(real, { rallies: { R012: { winner_team: "B" } } });
-  check(eq(R(m, "R013").score_before.games, R(real, "R013").score_before.games), "unfinished game goes to the pair ahead (games unchanged)");
-  check(R(m, "R012").prov.score_before.confidence <= S.RECONCILED_CONFIDENCE && R(m, "R009").prov.score_before.confidence <= S.RECONCILED_CONFIDENCE, "reconciled game is low confidence");
-  check(R(m, "R013").prov.score_before.source === "fused", "the next game is untouched");
+  // advantage (the synthetic match): R014 at AD-40, A won the game; B instead -> deuce at the boundary
+  check(eq(R(syn, "R014").score_before.points, ["AD", "40"]) && R(syn, "R014").winner_team === "A", "fixture: R014 at AD-40, A won it");
+  const m = withLayer(syn, { rallies: { R014: { winner_team: "B" } } });
+  check(eq(R(m, "R015").score_before.games, [2, 0]) && R(m, "R014").prov.score_before.confidence <= S.RECONCILED_CONFIDENCE
+    && R(m, "R007").prov.score_before.confidence <= S.RECONCILED_CONFIDENCE && R(m, "R015").prov?.score_before?.source !== "recomputed",
+    "AD-40 lost is deuce: the unfinished game is reconciled to fuse's winner, the next game untouched");
+  // R012 at 40-30 (B won it); A instead finishes the game early: the rest of fuse's game is a new game
+  const e = withLayer(syn, { rallies: { R012: { winner_team: "A" } } });
+  check(eq(R(e, "R013").score_before.games, [2, 0]) && eq(R(e, "R013").score_before.points, ["0", "0"]), "early game end: the rest of fuse's game is a new game");
+  check(eq(R(e, "R015").score_before.games, [2, 0]), "an unfinished overflow game does not count");
+  // revert in place (the UI path): the pipeline's values come back; applying in place = reloading
+  revertResult(e, R(e, "R012"));
+  S.rescore(e, e.pipelineScore);
+  check(e.rallies.every((r) => eq(r.score_before, R(syn, r.id).score_before) && eq(r.prov.score_before, R(syn, r.id).prov?.score_before)), "revert restores the pipeline's score");
+  applyResult(R(e, "R012"), { winner_team: "A" });
+  S.rescore(e, e.pipelineScore);
+  const e2 = withLayer(syn, { rallies: { R012: { winner_team: "A" } } });
+  check(e.rallies.every((r) => eq(r.score_before, R(e2, r.id).score_before)), "in-place correction = reload with the override");
+  const del = withLayer(syn, { rallies: { R002: null } });
+  check(eq(R(del, "R003").score_before.points, ["15", "0"]) && del.rallies.length === syn.rallies.length - 1, "a deleted rally's point is gone");
+  const add = withLayer(syn, { rallies: { R900: { start_t: R(syn, "R002").end_t + 0.5, end_t: R(syn, "R002").end_t + 1, winner_team: "B", end_reason: "winner" } } });
+  check(eq(R(add, "R900").score_before.points, ["30", "0"]) && eq(R(add, "R003").score_before.points, ["30", "15"]), "an added rally joins its game");
 }
+
+// --- corrections on the real match: invariants only (fuse re-runs change its values)
+console.log("corrections: real match invariants");
 {
-  // a correction that finishes a game early: R007 (40-30 to A in game 1, fuse gave it to B)
-  const m = withLayer(real, { rallies: { R007: { winner_team: "A" } } });
-  check(eq(R(m, "R008").score_before.games, [1, 0]) && eq(R(m, "R008").score_before.points, ["0", "0"]), "early game end: the rest of fuse's game is a new game");
-  check(eq(R(m, "R009").score_before.games, [1, 0]), "an unfinished overflow game does not count");
-}
-{
-  // advantage set (3): R193 at AD-40 to A; fuse gave B the point (deuce). A wins the game at once.
-  check(eq(R(real, "R193").score_before.points, ["AD", "40"]) && R(real, "R193").winner_team === "B", "fixture: R193 at AD-40, B won it");
-  const m = withLayer(real, { rallies: { R193: { winner_team: "A" } } });
-  check(eq(R(m, "R194").score_before.games, [4, 5]) && eq(R(m, "R194").score_before.points, ["0", "0"]), `advantage game won at AD (R194 ${JSON.stringify(R(m, "R194").score_before)})`);
-  // and the point at AD going the other way is deuce, not a game (advantage, unlike golden point)
-  const d = withLayer(real, { rallies: { R168: { winner_team: "B" } } });
-  check(eq(R(real, "R168").score_before.points, ["AD", "40"]) && eq(R(d, "R169").score_before.games, [2, 4])
-    && R(d, "R168").prov.score_before.confidence <= S.RECONCILED_CONFIDENCE && R(d, "R169").prov.score_before.source === "fused",
-    "AD-40 lost is deuce: the game is unfinished at the boundary and reconciled");
-}
-{
-  // not a point / let, deleted and added rallies
-  const let_ = withLayer(real, { rallies: { R019: { winner_team: null, end_reason: "let" } } });
-  check(eq(R(let_, "R020").score_before.games, R(real, "R020").score_before.games) && R(let_, "R019").prov.score_before.confidence <= S.RECONCILED_CONFIDENCE, "a manual let removes the point (40-40 left: the game stays fuse's, reconciled)");
-  const del = withLayer(real, { rallies: { R002: null } });
-  check(eq(R(del, "R003").score_before.points, ["0", "0"]) && del.rallies.length === real.rallies.length - 1, "a deleted rally's point is gone");
-  const add = withLayer(real, { rallies: { R900: { start_t: R(real, "R002").end_t + 0.5, end_t: R(real, "R002").end_t + 1, winner_team: "B", end_reason: "winner" } } });
-  check(eq(R(add, "R900").score_before.points, ["15", "0"]) && eq(R(add, "R003").score_before.points, ["15", "15"]), "an added rally joins its game");
-  check(R(real, "R134").ext.score.map_not_a_point && eq(R(real, "R135").score_before.points, ["30", "0"]), "fixture: R134 is a non-point at 30-0");
-  const nap = withLayer(real, { rallies: { R134: { winner_team: "B" } } });
-  check(eq(R(nap, "R135").score_before.points, ["30", "15"]), "a manual winner on a non-point counts it");
+  const orig = new Map(real.rallies.map((r) => [r.id, r]));
+  const setOf = (r) => r.score_before?.sets?.length ?? null;
+  const gameOf = (r) => (r.score_before ? `${setOf(r)}:${r.score_before.games.join("-")}` : null);
+  const order = new Map(real.rallies.map((r, i) => [r.id, i]));
+  const points = real.rallies.filter((r) => isTeam(S.pipelineAct(r)) && r.score_before);
+  const snap = S.pipelineSnapshot(real);
+  const plan = S.buildPlan(snap.rallies, { format: real.format, setFinals: snap.setFinals });
+  const bad = [];
+  let nRec = 0;
+  for (const p of points) {
+    // the tally alone (fast) for every point; buildModel (prov, confidence) for every 15th
+    const flip = p.winner_team === "A" ? "B" : "A";
+    const t = S.tally(plan, snap.rallies.map((r) => ({ id: r.id, act: r.id === p.id ? flip : r.act })));
+    const g = gameOf(p), set = setOf(p);
+    const rec = real.rallies.some((r) => gameOf(r) === g && t.rallies.get(r.id).reconciled);
+    nRec += rec;
+    for (const o of real.rallies) {
+      if (!o.score_before || gameOf(o) === g) continue;
+      const a = o.score_before, b = t.rallies.get(o.id).score_before;
+      if (order.get(o.id) < order.get(p.id)) { if (!eq(a, b)) bad.push(`${p.id}: earlier ${o.id}`); continue; }
+      if (b === null) { if (setOf(o) !== set) bad.push(`${p.id}: ${o.id} null in a later set`); continue; }   // the flip ended the set
+      if (!eq(a.points, b.points)) bad.push(`${p.id}: ${o.id} points`);
+      else if (setOf(o) > set && !eq(a.games, b.games)) bad.push(`${p.id}: ${o.id} later set games`);
+      // a game finished early can make a second game out of the rest of fuse's game (reconciled):
+      // then the later games of the set and their servers may shift; otherwise only who won it
+      else if (!rec && setOf(o) === set && (a.serving_team !== b.serving_team || a.games[0] + a.games[1] !== b.games[0] + b.games[1]
+        || Math.abs(a.games[0] - b.games[0]) > 1)) bad.push(`${p.id}: ${o.id} games/server`);
+    }
+    if (order.get(p.id) % 15 === 0) {
+      const m = withLayer(real, { rallies: { [p.id]: { winner_team: flip } } });
+      for (const r of m.rallies) {
+        const o = orig.get(r.id), x = t.rallies.get(r.id), c = r.prov?.score_before;
+        if (!eq(r.score_before ?? null, x ? x.score_before : o.score_before ?? null)) bad.push(`${p.id}: buildModel ${r.id} differs from the tally`);
+        if (o.score_before && gameOf(o) === g && !(c?.source === "recomputed" && (c.confidence >= S.MANUAL_GAME_CONFIDENCE || c.confidence <= S.RECONCILED_CONFIDENCE)))
+          bad.push(`${p.id}: ${r.id} prov`);
+      }
+    }
+  }
+  check(points.length > 0 && bad.length === 0, `flipping any of ${points.length} real points (${nRec} reconciled) leaves earlier scores, later points and later sets alone (${bad.length} violations, first ${bad.slice(0, 3)})`);
+  // non-points (fuse's path skipped them) never change the score, and deleting one changes nothing
+  const skips = real.rallies.filter((r, i) => r.score_before && S.pipelineAct(r) === "skip" && real.rallies[i + 1]?.score_before && setOf(real.rallies[i + 1]) === setOf(r));
+  check(skips.every((r) => eq(real.rallies[order.get(r.id) + 1].score_before, r.score_before)), `${skips.length} non-points leave the score unchanged`);
+  const del = withLayer(real, { rallies: Object.fromEntries(skips.map((r) => [r.id, null])) });
+  check(del.rallies.every((r) => eq(r.score_before, orig.get(r.id).score_before)), "deleting the non-points changes no score");
 }
 
 // --- Python / JS parity
 console.log("parity: python vs js");
 {
+  // real-match rallies picked from the data (fuse re-runs change which rally is what)
+  const ids = real.rallies.map((r) => r.id);
+  const firstSkip = real.rallies.find((r) => S.pipelineAct(r) === "skip")?.id ?? ids[0];
+  const goldenPt = real.rallies.find((r) => isTeam(r.winner_team) && eq(r.score_before?.points, ["40", "40"])
+    && S.goldenForSet(real.format, (r.score_before?.sets?.length ?? 0) + 1))?.id ?? ids[7];
   const cases = [
     { name: "real, no overrides", match: REAL, layers: [] },
-    { name: "real, game flip", match: REAL, layers: [{ rallies: { R008: { winner_team: "B" } } }] },
-    { name: "real, reconciled", match: REAL, layers: [{ rallies: { R012: { winner_team: "B" } } }] },
-    { name: "real, confirm map-differing winner", match: REAL, layers: [{ rallies: { R051: { winner_team: "A" } } }] },
-    { name: "real, set 3 non-points and flips", match: REAL, layers: [{ rallies: { R126: { winner_team: "A" }, R134: { winner_team: "A" }, R139: { winner_team: "B" } } }] },
-    { name: "real, delete and add", match: REAL, layers: [{ rallies: { R002: null, R900: { start_t: 600, end_t: 601, winner_team: "A" } } }] },
+    { name: "real, golden point flip", match: REAL, layers: [{ rallies: { [goldenPt]: { winner_team: "B" } } }] },
+    { name: "real, game point flip", match: REAL, layers: [{ rallies: { [ids[11]]: { winner_team: "B" } } }] },
+    { name: "real, non-point given a winner", match: REAL, layers: [{ rallies: { [firstSkip]: { winner_team: "A" } } }] },
+    { name: "real, late flips", match: REAL, layers: [{ rallies: { [ids.at(-60)]: { winner_team: "A" }, [ids.at(-55)]: { winner_team: "A" }, [ids.at(-50)]: { winner_team: "B" } } }] },
+    { name: "real, delete and add", match: REAL, layers: [{ rallies: { [ids[1]]: null, R900: { start_t: real.rallies[2].start_t - 1, end_t: real.rallies[2].start_t - 0.5, winner_team: "A" } } }] },
     { name: "synthetic, deuce flip", match: "synthetic", layers: [{ rallies: { R014: { winner_team: "B" } } }] },
     { name: "synthetic, revert to null", match: "synthetic", layers: [{ rallies: { R001: { winner_team: "A" } } }, { rallies: { R001: { winner_team: null } } }] },
   ];

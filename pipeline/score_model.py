@@ -302,14 +302,16 @@ class SetModel:
     fragment had lower evidence on court7: -721 vs -712)."""
 
     def __init__(self, obs: list, lineup: dict, golden: bool, open_gap: tuple, close_gap: tuple,
-                 p_unfinished: float):
+                 p_unfinished: float, close_informative: bool = False):
         self.obs, self.lineup = obs, lineup
         self.ss = StateSpace.get(golden)
         self.p_unf = p_unfinished
         self.team_of = {p: t for t, ps in lineup.items() for p in ps}
         self.gp = [gap_table(*open_gap, informative=False, missed_scale=obs[0].missed_scale if obs else 1.0)] + \
             [gap_table(o.gap_s, o.uncovered_s, missed_scale=o.missed_scale) for o in obs[1:]]
-        self.gp_close = gap_table(*close_gap, informative=False)
+        # the closing gap (last rally -> set break) is informative only for a set known to be complete:
+        # then its dead time is a real end-of-set pause that may hold the set's last points nobody saw
+        self.gp_close = gap_table(*close_gap, informative=close_informative)
         # rally factors independent of the state: not a point (winner evidence uninformative), A, B
         self.f = [(o.q_skip * 0.5, (1 - o.q_skip) * o.p_a, (1 - o.q_skip) * (1 - o.p_a)) for o in obs]
 
@@ -498,10 +500,10 @@ class SetModel:
 ORDER_MIN_WEIGHT = 1e-6              # orders below this (uniform prior) get no backward/Viterbi pass
 
 
-def fit_set(obs, lineup, golden, open_gap, close_gap, p_unfinished, orders=None):
+def fit_set(obs, lineup, golden, open_gap, close_gap, p_unfinished, orders=None, close_informative=False):
     """Service orders of one set (default: all 8) -> {order: SetResult}; marginals and the MAP
     path only for the orders that carry weight."""
-    m = SetModel(obs, lineup, golden, open_gap, close_gap, p_unfinished)
+    m = SetModel(obs, lineup, golden, open_gap, close_gap, p_unfinished, close_informative)
     fws = {order: m.forward(order) for order in (orders or rotations(lineup))}
     zmax = max(lz for lz, _ in fws.values())
     out = {}
