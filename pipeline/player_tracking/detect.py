@@ -11,6 +11,8 @@ from pathlib import Path
 import cv2
 import numpy as np
 
+import jsonio
+
 from .common import (CHUNK_S, COURT_MARGIN, DET_CONF, DT, MODEL, MODEL_OV, RATE, Ctx, Geometry, box_containment,
                      box_iou, media, on_court)
 
@@ -141,7 +143,7 @@ def stage_detect(ctx: Ctx, workers: int, threads: int, start=None, dur=None, for
             eta = el / done * (len(jobs) - done)
             msg = {"done": done, "total": len(jobs), "elapsed_s": round(el), "eta_s": round(eta),
                    "fps": round(frames_done / el, 2), "last": r}
-            prog.write_text(json.dumps(msg))
+            jsonio.write_json(prog, msg, indent=None)
             print(f"  chunk {r['start']:7.1f}: {r['frames']} fr {r['dets']} dets {r['sec']:.0f}s | "
                   f"{done}/{len(jobs)} {frames_done / el:.2f} fr/s eta {eta / 60:.1f} min", flush=True)
 

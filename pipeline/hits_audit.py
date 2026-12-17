@@ -13,7 +13,7 @@
   .venv/bin/python pipeline/hits_audit.py collect answers.jsonl... [--match M] [--set-name S]
         merge labelling answers (JSON lines) into data/<m>/labels/hits_audit.json
   .venv/bin/python pipeline/hits_audit.py fit [--match M]
-        fit the phantom score on the labels; prints the model for fuse.PHANTOM_MODEL
+        fit the phantom score on the labels; prints the model for fusion/rallies.py PHANTOM_MODEL
   .venv/bin/python pipeline/hits_audit.py eval [--match M]
         phantom rate, timing errors (Astra / ball-refined vs truth), hitter accuracy, and the
         fuse phantom filter's precision / recall against data/<m>/labels/hits_audit.json.
@@ -27,7 +27,6 @@ import argparse
 import json
 import math
 import random
-import subprocess
 import sys
 from collections import Counter
 from pathlib import Path
@@ -35,7 +34,9 @@ from pathlib import Path
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as C  # noqa: E402
 import jsonio  # noqa: E402
+import media  # noqa: E402
 import model  # noqa: E402
+from player_tracks import PlayerTracks  # noqa: E402
 
 OFFS = [round(-0.8 + 0.1 * i, 2) for i in range(17)]
 
@@ -45,10 +46,9 @@ def key_of(astra_rally, t_astra):
 
 
 def load_docs(match):
-    data, work = C.data_dir(match), C.work_dir(match)
-    m = json.loads((data / "match.json").read_text())
-    b = json.loads((work / "ball.json").read_text())
-    p = json.loads((work / "players.json").read_text())
+    m = json.loads(C.artefact(match, "match").read_text())
+    b = json.loads(C.artefact(match, "ball").read_text())
+    p = json.loads(C.artefact(match, "players").read_text())
     return m, b, p
 
 
@@ -113,18 +113,6 @@ def ball_px(b, t):
     return s["u"], s["v"]
 
 
-def player_box(p, pid, t):
-    pl = p["players"].get(pid)
-    if not pl:
-        return None
-    i0 = int(round((t - p.get("t0", 0.0)) * p["rate_hz"]))
-    for d in (0, -1, 1, -2, 2, -3, 3, -4, 4, -5, 5):
-        i = i0 + d
-        if 0 <= i < p["n"] and pl["bx"][i] is not None:
-            return pl["bx"][i], pl["by"][i], pl["bw"][i], pl["bh"][i]
-    return None
-
-
 def crop_rect(box, W, H):
     bx, by, bw, bh = box
     cx, cy = bx + bw / 2, by + bh / 2
@@ -137,20 +125,16 @@ def crop_rect(box, W, H):
 def decode(video, t0, dur, W, H, idx):
     """Frames (BGR) at the frame indices idx (relative to t0) of the source video."""
     import numpy as np
-    proc = subprocess.Popen(["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t0:.3f}", "-i", video, "-t", f"{dur:.3f}",
-                             "-f", "rawvideo", "-pix_fmt", "bgr24", "-"], stdout=subprocess.PIPE)
-    want, got, k, n = set(idx), {}, 0, W * H * 3
-    while True:
-        buf = proc.stdout.read(n)
-        if len(buf) < n:
-            break
-        if k in want:
-            got[k] = np.frombuffer(buf, np.uint8).reshape(H, W, 3).copy()
-        k += 1
-        if k > max(want):
-            break
-    proc.kill()
-    proc.wait()
+    want, got = set(idx), {}
+    frames = media.pipe_frames(media.window_argv(video, t0, dur, nostdin=True), W * H * 3, kill=True)
+    try:
+        for k, buf in enumerate(frames):
+            if k in want:
+                got[k] = np.frombuffer(buf, np.uint8).reshape(H, W, 3).copy()
+            if k + 1 > max(want):
+                break
+    finally:
+        frames.close()
     last = max(got) if got else None
     return {i: got.get(i, got.get(last)) for i in idx}
 
@@ -159,6 +143,7 @@ def cmd_sheets(a):
     import cv2
     import numpy as np
     m, b, p = load_docs(a.match)
+    tracks = PlayerTracks(p)
     smp = json.loads((C.work_dir(a.match) / "hits_audit" / "sample.json").read_text())
     items = {h["key"]: h for h in fused_hits(m)}       # any fused hit can be drawn by key
     items.update({h["key"]: h for h in smp["random"] + smp["flagged"] + smp.get("extra", [])})
@@ -168,7 +153,7 @@ def cmd_sheets(a):
     video = str(C.video(a.match))
     fl = flight_index(b)
     lus = C.lineups(a.match)
-    ann = json.loads((C.data_dir(a.match) / "astra" / "annotations.json").read_text())
+    ann = json.loads(C.artefact(a.match, "annotations").read_text())
     ahits = sorted((h["t"], h["player"], h["shot_type"], r["id"]) for r in ann["rallies"] for h in r["hits"])
     outd = C.work_dir(a.match) / "hits_audit"
     for k in keys:
@@ -186,7 +171,7 @@ def cmd_sheets(a):
         others = [f"{tt - t:+.2f} {pp} {st}" for tt, pp, st, rid in ahits if rid == h["astra_rally"] and 0.01 < abs(tt - t) <= 1.0]
         rows = []
         for pid in mates:
-            box = player_box(p, pid, t)
+            box = tracks.box_near(pid, t)
             if not box:
                 continue
             x0, y0, x1, y1 = crop_rect(box, W, H)
@@ -291,7 +276,7 @@ def cmd_collect(a):
 def audit_rows(match):
     """Labels joined with fuse's output: [(label, record or None)]; record = {kept, t, phantom,
     dropped} (dropped: phantom | post_point_trim | dead_ball)."""
-    m = json.loads((C.data_dir(match) / "match.json").read_text())
+    m = json.loads(C.artefact(match, "match").read_text())
     lab = json.loads(labels_path(match).read_text())["labels"]
     rec = {}
     shots = {s["id"]: s for s in m["shots"]}
@@ -310,7 +295,7 @@ def audit_rows(match):
 
 def cmd_fit(a):
     """Fit the phantom score (L2 logistic regression on standardised features; leave-one-out AUC)
-    on the audit labels and the terms fuse wrote; prints fuse.PHANTOM_MODEL. The audit mixes
+    on the audit labels and the terms fuse wrote; prints fusion/rallies.py PHANTOM_MODEL. The audit mixes
     targeted samples, so the intercept is moved to the random set's phantom rate."""
     import numpy as np
     rows = [(l, r) for l, r in audit_rows(a.match)
@@ -399,6 +384,9 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["sample", "sheets", "collect", "fit", "eval"])
     ap.add_argument("files", nargs="*", help="collect: labelling answers (JSON lines)")
     ap.add_argument("--set-name", default="post_endings", help="collect: set of keys not in the sample")
+    # default resolved while the parser is built (unlike config.add_match_arg/match_arg): with two
+    # match configs this exits even when --match is given. Known, kept (deferred in
+    # meta/reviews/2026-12-17-tidy/PLAN.md).
     ap.add_argument("--match", default=C.default_match())
     ap.add_argument("--n", type=int, default=60)
     ap.add_argument("--seed", type=int, default=1217)

@@ -7,13 +7,13 @@ blobs on a 4x4 grid, quality prior from peak difference and crowding.
 from __future__ import annotations
 
 import os
-import subprocess
 import sys
 import time
 
 import cv2
 import numpy as np
 
+import media
 from ball_cache import BallCache
 from ball_camera import Camera, search_region
 from ball_params import P
@@ -26,29 +26,18 @@ SOURCE_FPS_DEFAULT = 50.0   # fps the candidate frames are counted in when a cal
 
 def iter_frames(video: str, t0: float, t1: float, threads: int = 2):
     """Decoded BGR frames of [t0, t1) via ffmpeg (accurate seek). Yields (frame_index, image)."""
-    probe = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                            "stream=width,height,r_frame_rate", "-of", "csv=p=0", video],
-                           check=True, capture_output=True, text=True).stdout.strip().split(",")
+    probe = media.probe_csv(video, "stream=width,height,r_frame_rate")
     w, h = int(probe[0]), int(probe[1])
     num, den = probe[2].split("/")
     fps = float(num) / float(den)
-    cmd = ["ffmpeg", "-loglevel", "error", "-threads", str(threads), "-ss", f"{t0:.3f}", "-i", video,
-           "-t", f"{t1 - t0:.3f}", "-an", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
-    proc = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=w * h * 3 * 4)
+    cmd = media.window_argv(video, t0, t1 - t0, log_flag="-loglevel", threads=threads, no_audio=True)
     f0 = int(round(t0 * fps))
-    k = 0
-    n = w * h * 3
+    frames = media.pipe_frames(cmd, w * h * 3, bufsize=w * h * 3 * 4, kill=True)
     try:
-        while True:
-            raw = proc.stdout.read(n)
-            if len(raw) < n:
-                break
+        for k, raw in enumerate(frames):
             yield f0 + k, np.frombuffer(raw, np.uint8).reshape(h, w, 3)
-            k += 1
     finally:
-        proc.stdout.close()
-        proc.kill()
-        proc.wait()
+        frames.close()
 
 
 def detect_candidates(frames, region: np.ndarray, prm=P, log_every=0) -> np.ndarray:

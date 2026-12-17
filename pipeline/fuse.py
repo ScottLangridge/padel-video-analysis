@@ -48,11 +48,11 @@ import fusion  # noqa: E402
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--no-endings", action="store_true", help="ignore data/<m>/astra/endings.json (A/B runs)")
     a = ap.parse_args(argv)
-    match = a.match or C.default_match()
+    match = C.match_arg(a)
     text = fusion.write(fusion.fuse(match, use_endings=not a.no_endings))
     if not a.quiet:
         print(text)

@@ -43,7 +43,7 @@ from player_tracking.tracklets import stage_tracklets  # noqa: E402
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("stage", choices=["detect", "appearance", "tracklets", "identify", "export", "check", "all"])
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--start", type=float, help="detect: first second (benchmark slices)")
@@ -52,7 +52,7 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true", help="recompute this stage even if cached")
     ap.add_argument("--partial", action="store_true", help="tracklets: use only chunks with appearance")
     a = ap.parse_args(argv)
-    ctx = Ctx(a.match or C.default_match())
+    ctx = Ctx(C.match_arg(a))
     st = a.stage
     if st in ("detect", "all"):
         stage_detect(ctx, a.workers, a.threads, a.start, a.dur, a.force and st == "detect")

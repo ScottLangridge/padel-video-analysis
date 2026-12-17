@@ -14,7 +14,7 @@ from geometry import apply_h, court_from_px, px_from_court  # noqa: E402
 from overrides import normalise  # noqa: E402
 from schema import (END_REASONS, ERROR_OUTCOMES, ERROR_TYPES, EVENT_TYPES, FAULT_REASONS,  # noqa: E402
                     PHASE_KINDS, POINT_LABELS, SCHEMA, SEGMENT_KINDS, SHOT_OUTCOMES, SHOT_TYPES, SOURCES,
-                    SUMMARY_FIELDS, TEAMS, WALLS)
+                    SUMMARY_FIELDS, TEAMS, WALLS, PLAYER_IDS)
 from score import is_scored  # noqa: E402
 
 # ---------------------------------------------------------------------------
@@ -86,7 +86,7 @@ def validate(match) -> list:
 
     # players
     players = {p.get("id"): p for p in m.get("players", [])}
-    if len(players) != 4 or set(players) != {"P1", "P2", "P3", "P4"}:
+    if len(players) != 4 or set(players) != set(PLAYER_IDS):
         err(f"players must be exactly P1..P4, got {sorted(players)}")
     for p in players.values():
         enum(p.get("team"), TEAMS, f"player {p.get('id')}.team", nullable=False)
@@ -159,7 +159,7 @@ def validate(match) -> list:
         lineup = r.get("teams")
         if lineup is not None:
             members = sorted(p for ps in lineup.values() for p in (ps or []))
-            if set(lineup) != {"A", "B"} or members != ["P1", "P2", "P3", "P4"] \
+            if set(lineup) != {"A", "B"} or members != list(PLAYER_IDS) \
                     or any(len(ps or []) != 2 for ps in lineup.values()):
                 err(f"{w}: teams must map A and B to 2 players each, P1..P4 once, got {lineup}")
         sides = r.get("sides")

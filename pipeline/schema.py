@@ -28,6 +28,7 @@ COURT = {
 ZONES = [("net", 4.5), ("mid", 7.0), ("back", math.inf)]   # |y| upper bounds; rationale in web/js/config.js ZONES
 
 TEAMS = ("A", "B")
+PLAYER_IDS = ("P1", "P2", "P3", "P4")                     # the four players, in this order
 SOURCES = ("astra", "cv", "audio", "fused", "manual", "synthetic")
 END_REASONS = ("winner", "error", "out_left", "out_right", "out_back", "net",
                "double_fault", "let", "unknown")

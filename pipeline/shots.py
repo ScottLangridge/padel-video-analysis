@@ -33,6 +33,7 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as C  # noqa: E402
+import jsonio  # noqa: E402
 import media  # noqa: E402
 import model  # noqa: E402
 from ball_flight import Chain  # noqa: E402
@@ -104,10 +105,9 @@ def team_of_hitter(lus, t, hitter):
 
 
 def load(match):
-    d, w = C.data_dir(match), C.work_dir(match)
-    ball = json.loads((w / "ball.json").read_text())
-    players = json.loads((w / "players.json").read_text())
-    cal = json.loads((d / "calibration.json").read_text())
+    ball = json.loads(C.artefact(match, "ball").read_text())
+    players = json.loads(C.artefact(match, "players").read_text())
+    cal = json.loads(C.artefact(match, "calibration").read_text())
     return ball, players, cal
 
 
@@ -427,8 +427,8 @@ def build(match):
 
 def cmd_run(a):
     doc = build(a.match)
-    out = C.work_dir(a.match) / "shots.json"
-    out.write_text(json.dumps(doc, separators=(",", ":")) + "\n")
+    out = C.artefact(a.match, "shots")
+    jsonio.write_json(out, doc, indent=None, separators=(",", ":"), newline=True)
     n = len(doc["shots"])
     acc = sum(1 for s in doc["shots"] if s["confidence"] >= CFG["accept_conf"] and s["type"] != "serve")
     print(f"shots: {n} hits -> {out.relative_to(ROOT)}; types {doc['counts']}; "
@@ -458,7 +458,7 @@ def evaluate(match, doc=None, quiet=False, split=None):
     if not p.exists():
         return None
     labels = json.loads(p.read_text())["labels"]
-    doc = doc or json.loads((C.work_dir(match) / "shots.json").read_text())
+    doc = doc or json.loads(C.artefact(match, "shots").read_text())
     by_id = {s["id"]: s for s in doc["shots"]}
     rows, missing, unclear = [], [], []
     for lab in labels:
@@ -529,7 +529,7 @@ def cmd_sheet(a):
     """Frame strips around each hit for labelling: the hitter's team (both players) and the ball's
     fitted contact point, source frames from -0.4 to +0.3 s around the refined hit time."""
     import cv2
-    doc = json.loads((C.work_dir(a.match) / "shots.json").read_text())
+    doc = json.loads(C.artefact(a.match, "shots").read_text())
     by_id = {s["id"]: s for s in doc["shots"]}
     _, pdoc, _ = load(a.match)
     P = PlayerTracks(pdoc)
@@ -594,7 +594,6 @@ def _pose_rally(args):
     """Pose of both players of the hitting team in a few source frames around each hit of one rally.
     -> work/<m>/shots/pose/<rally>.json: {flight id: {player: [[dt, box, kpts(17x3 source px + conf)] ...]}}"""
     match, rid, items = args
-    import os
     import cv2  # noqa: F401
     from ultralytics import YOLO
     out_p = pose_dir(match) / f"{rid}.json"
@@ -651,9 +650,7 @@ def _pose_rally(args):
         rec["_t"] = round(t, 3)                 # the hit time the frames are centred on
         res[fid] = rec
     out_p.parent.mkdir(parents=True, exist_ok=True)
-    tmp = out_p.with_suffix(".tmp")
-    tmp.write_text(json.dumps(res, separators=(",", ":")))
-    os.replace(tmp, out_p)
+    jsonio.write_json(out_p, res, indent=None, separators=(",", ":"))
     return rid, f"{len(res)} hits"
 
 
@@ -689,12 +686,12 @@ def cmd_pose(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", nargs="?", default="run", choices=["run", "eval", "sheet", "pose"])
-    ap.add_argument("--match", default=None)
+    C.add_match_arg(ap, help=None)
     ap.add_argument("--ids", default="")
     ap.add_argument("--rallies", default="")
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
-    a.match = a.match or C.default_match()
+    a.match = C.match_arg(a)
     {"run": cmd_run, "eval": cmd_eval, "sheet": cmd_sheet, "pose": cmd_pose}[a.cmd](a)
     return 0
 

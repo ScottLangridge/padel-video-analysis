@@ -1,8 +1,8 @@
 """ffmpeg / ffprobe invocation shared by the stages: probe a video, grab one raw frame, read a raw
-window of frames, stream frames.
+window of frames, stream frames, run an encode.
 
-Every helper returns raw BGR24 (`-f rawvideo -pix_fmt bgr24 -`) and keeps the exact command line
-its callers used before it existed: the flags that differ between callers (`-v` or `-loglevel`,
+Every frame reader returns raw BGR24 (`-f rawvideo -pix_fmt bgr24 -`). Every helper keeps the exact
+command line its callers used before it existed: the flags that differ between callers (`-v` or `-loglevel`,
 `-nostdin`, `-threads`, the `-ss` precision) are parameters, so frames stay byte-identical.
 tests/pipeline/test_media.py pins each caller's argv.
 
@@ -12,6 +12,7 @@ frames themselves.
 """
 from __future__ import annotations
 
+import json
 import subprocess
 from collections.abc import Iterator
 from pathlib import Path
@@ -27,11 +28,26 @@ def probe_duration(video: str | Path, of: str = "default=nw=1:nk=1") -> float:
     return float(out.stdout.strip())
 
 
+def probe_csv(video: str | Path, entries: str, *, count_frames: bool = False) -> list[str]:
+    """The values of `entries` (e.g. "stream=width,height") of the first video stream, as strings
+    (`-of csv=p=0`). count_frames decodes the stream to count its frames (`stream=nb_read_frames`)."""
+    cmd = ["ffprobe", "-v", "error", *(["-count_frames"] if count_frames else []), "-select_streams", "v:0",
+           "-show_entries", entries, "-of", "csv=p=0", str(video)]
+    return subprocess.run(cmd, check=True, capture_output=True, text=True).stdout.strip().split(",")
+
+
+def probe_json(video: str | Path, entries: str, *, select_streams: str | None = None,
+               timeout: float | None = None) -> dict:
+    """ffprobe's JSON for `entries` (e.g. "stream=width,height:format=duration"), optionally of
+    one stream only (`select_streams`, e.g. "v:0")."""
+    cmd = ["ffprobe", "-v", "error", *(["-select_streams", select_streams] if select_streams else []),
+           "-show_entries", entries, "-of", "json", str(video)]
+    return json.loads(subprocess.run(cmd, capture_output=True, text=True, check=True, timeout=timeout).stdout)
+
+
 def probe_size(video: str | Path) -> tuple[int, int]:
     """(width, height) of the first video stream."""
-    out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                          "stream=width,height", "-of", "csv=p=0", str(video)],
-                         check=True, capture_output=True, text=True).stdout.strip().split(",")
+    out = probe_csv(video, "stream=width,height")
     return int(out[0]), int(out[1])
 
 
@@ -44,21 +60,26 @@ def grab_frame_raw(video: str | Path, t: float, *, ss_fmt: str = ".3f", log_flag
     return subprocess.run(cmd, capture_output=True, check=True).stdout
 
 
+def window_argv(video: str | Path, t0: float, dur: float, *, log_flag: str = "-v", nostdin: bool = False,
+                threads: int | None = None, no_audio: bool = False, vf: str | None = None) -> list[str]:
+    """The ffmpeg command that writes every raw BGR24 frame of [t0, t0 + dur) to stdout:
+    `ffmpeg [-nostdin] <log_flag> error [-threads N] -ss t0 -i video -t dur [-an] [-vf vf] <raw>`."""
+    return ["ffmpeg", *(["-nostdin"] if nostdin else []), log_flag, "error",
+            *(["-threads", str(threads)] if threads is not None else []), "-ss", f"{t0:.3f}", "-i", str(video),
+            "-t", f"{dur:.3f}", *(["-an"] if no_audio else []), *(["-vf", vf] if vf else []), *RAW_BGR24]
+
+
 def read_window_raw(video: str | Path, t0: float, dur: float, *, check: bool = True) -> bytes:
     """Raw BGR24 bytes of every frame in [t0, t0 + dur) at the source frame rate (stdin closed:
     safe inside a worker pool). check=False returns whatever ffmpeg produced (maybe nothing)."""
-    cmd = ["ffmpeg", "-nostdin", "-v", "error", "-ss", f"{t0:.3f}", "-i", str(video), "-t", f"{dur:.3f}",
-           *RAW_BGR24]
-    return subprocess.run(cmd, capture_output=True, check=check).stdout
+    return subprocess.run(window_argv(video, t0, dur, nostdin=True), capture_output=True, check=check).stdout
 
 
-def stream_raw(video: str | Path, start: float, dur: float, vf: str, frame_bytes: int, *,
-               threads: int = 2) -> Iterator[bytes]:
-    """Yield the raw BGR24 frames of [start, start + dur) after the filter `vf` (no audio), each
-    `frame_bytes` long, from a pipe (a partial last frame is dropped)."""
-    cmd = ["ffmpeg", "-v", "error", "-threads", str(threads), "-ss", f"{start:.3f}", "-i", str(video),
-           "-t", f"{dur:.3f}", "-an", "-vf", vf, *RAW_BGR24]
-    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=frame_bytes * 2)
+def pipe_frames(cmd: list[str], frame_bytes: int, *, bufsize: int = -1, kill: bool = False) -> Iterator[bytes]:
+    """Run `cmd` (a raw-frame writer such as window_argv) and yield its stdout in `frame_bytes`
+    pieces (a partial last frame is dropped). When the generator ends or is closed, the pipe is
+    closed and ffmpeg is waited for (killed first with kill=True: the caller may stop early)."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, bufsize=bufsize)
     try:
         while True:
             buf = p.stdout.read(frame_bytes)
@@ -67,4 +88,24 @@ def stream_raw(video: str | Path, start: float, dur: float, vf: str, frame_bytes
             yield buf
     finally:
         p.stdout.close()
+        if kill:
+            p.kill()
         p.wait()
+
+
+def stream_raw(video: str | Path, start: float, dur: float, vf: str, frame_bytes: int, *,
+               threads: int = 2) -> Iterator[bytes]:
+    """Yield the raw BGR24 frames of [start, start + dur) after the filter `vf` (no audio), each
+    `frame_bytes` long, from a pipe (a partial last frame is dropped)."""
+    cmd = window_argv(video, start, dur, threads=threads, no_audio=True, vf=vf)
+    return pipe_frames(cmd, frame_bytes, bufsize=frame_bytes * 2)
+
+
+def ffmpeg_argv(*args, log_flag: str = "-loglevel", nostats: bool = False) -> list[str]:
+    """`ffmpeg <log_flag> error [-nostats] -y <args>` (output files are overwritten)."""
+    return ["ffmpeg", log_flag, "error", *(["-nostats"] if nostats else []), "-y", *map(str, args)]
+
+
+def ffmpeg(*args) -> None:
+    """Run `ffmpeg -loglevel error -y <args>` (an encode, a cut, a still); raise if it fails."""
+    subprocess.run(ffmpeg_argv(*args), check=True)

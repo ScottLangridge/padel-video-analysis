@@ -121,12 +121,12 @@ def check_rally(match: str, rid: str, out_dir: str, n=12, seed=0, rec_dir=None) 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--match", help="default: the only match (config.default_match)")
+    config.add_match_arg(ap, help="default: the only match (config.default_match)")
     ap.add_argument("--rallies", nargs="*", help="Astra rally ids")
     ap.add_argument("--out", default=os.path.join(ROOT, "work", "ball_check", "v3"))
     ap.add_argument("--rec-dir", help="rally records to check (default work/<match>/ball/rallies)")
     a = ap.parse_args(argv)
-    match = a.match or config.default_match()
+    match = config.match_arg(a)
     for rid in a.rallies or []:
         print(*check_rally(match, rid, a.out, rec_dir=a.rec_dir), sep="\n")
 

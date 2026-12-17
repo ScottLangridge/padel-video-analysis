@@ -283,12 +283,12 @@ def check_sheet(match: str, n=40, seed=1, out=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["dataset", "train", "sheet"])
-    ap.add_argument("--match", help="default: the only match (config.default_match)")
+    config.add_match_arg(ap, help="default: the only match (config.default_match)")
     ap.add_argument("--rallies", nargs="*")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--epochs", type=int, default=12)
     a = ap.parse_args(argv)
-    match = a.match or config.default_match()
+    match = config.match_arg(a)
     if a.cmd == "dataset":
         build_dataset(match, a.rallies, a.workers)
     elif a.cmd == "train":

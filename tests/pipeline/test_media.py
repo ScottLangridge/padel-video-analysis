@@ -27,17 +27,31 @@ def fake_run(cmd, **kw):
     CALLS.append(cmd)
     CHECK.append(kw.get("check", False))
     if cmd[0] == "ffprobe":
-        out = "8,6" if "stream=width,height" in cmd else "5354.04\n"
+        if "-of" in cmd and cmd[cmd.index("-of") + 1] == "json":
+            out = ('{"streams": [{"codec_type": "video", "width": 8, "height": 6, "r_frame_rate": "50/1", '
+                   '"sample_aspect_ratio": "1:1"}], "format": {"duration": "5354.04"}}')
+        elif "stream=width,height,r_frame_rate" in cmd:
+            out = "8,6,50/1\n"
+        elif "stream=nb_read_frames" in cmd:
+            out = "42\n"
+        else:
+            out = "8,6" if "stream=width,height" in cmd else "5354.04\n"
         return SimpleNamespace(stdout=out, returncode=0)
     n = 1 if "-frames:v" in cmd else 2          # one grabbed frame, or a 2-frame window
     return SimpleNamespace(stdout=bytes(W * H * 3 * n), returncode=0)
 
 
 class FakePopen:
-    def __init__(self, cmd, stdout=None, bufsize=0):
+    last = None
+
+    def __init__(self, cmd, stdout=None, bufsize=-1):
         CALLS.append(cmd)
-        self.bufsize = bufsize
+        self.bufsize, self.killed = bufsize, False
         self.stdout = io.BytesIO(bytes(W * H * 3 * 3 + 5))   # 3 frames and a partial one
+        FakePopen.last = self
+
+    def kill(self):
+        self.killed = True
 
     def wait(self):
         return 0
@@ -103,6 +117,50 @@ def test_shots_window():
     assert np.frombuffer(raw, np.uint8).size == W * H * 3 * 2 and CHECK == [True]
     last(media.read_window_raw, V, 99.98, 0.68, check=False)
     assert CHECK == [False]
+
+
+def test_ball_iter_frames():
+    import ball_detect
+    calls, out = last(ball_detect.iter_frames, V, 10.0, 10.06, threads=3)
+    assert calls == [["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                      "stream=width,height,r_frame_rate", "-of", "csv=p=0", V],
+                     ["ffmpeg", "-loglevel", "error", "-threads", "3", "-ss", "10.000", "-i", V,
+                      "-t", "0.060", "-an", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]], calls
+    assert [k for k, _ in out] == [500, 501, 502] and out[0][1].shape == (H, W, 3)
+    assert FakePopen.last.bufsize == W * H * 3 * 4 and FakePopen.last.killed
+
+
+def test_hits_audit_decode():
+    import hits_audit
+    calls, out = last(hits_audit.decode, V, 5.0, 0.8, W, H, [0, 1])
+    assert calls == [["ffmpeg", "-nostdin", "-v", "error", "-ss", "5.000", "-i", V, "-t", "0.800",
+                      "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]], calls
+    assert sorted(out) == [0, 1] and out[0].shape == (H, W, 3)
+    assert FakePopen.last.bufsize == -1 and FakePopen.last.killed
+
+
+def test_astra_ffmpeg():
+    import astra_clips
+    calls, _ = last(astra_clips.ff, "-i", Path(V), "-frames:v", 3, "/o/%04d.png")
+    assert calls == [["ffmpeg", "-loglevel", "error", "-y", "-i", V, "-frames:v", "3", "/o/%04d.png"]], calls
+    assert CHECK == [True]
+    calls, n = last(media.probe_csv, Path(V), "stream=nb_read_frames", count_frames=True)
+    assert calls == [["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
+                      "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", V]] and n == ["42"], calls
+    import astra
+    calls, asp = last(astra.clip_aspect, Path(V))
+    assert calls == [["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                      "stream=width,height,sample_aspect_ratio", "-of", "json", V]] and asp == W / H, calls
+
+
+def test_run_probe():
+    import run
+    calls, info = last(run.probe, Path(V))
+    assert calls == [["ffprobe", "-v", "error", "-show_entries",
+                      "stream=codec_type,width,height,r_frame_rate:format=duration", "-of", "json", V]], calls
+    assert info == {"width": 8, "height": 6, "fps": 50.0, "duration": 5354.04, "has_audio": False}
+    assert media.ffmpeg_argv("-i", Path(V), "-t", 1.5, "/o.wav", log_flag="-v", nostats=True) == \
+        ["ffmpeg", "-v", "error", "-nostats", "-y", "-i", V, "-t", "1.5", "/o.wav"]
 
 
 if __name__ == "__main__":

@@ -6,6 +6,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import config as C
+import jsonio
 import model
 
 from . import adjudication, evidence, hitters, rallies, serve, sets
@@ -101,5 +102,5 @@ def write(res: FuseResult, data_dir: Path | None = None, work_dir: Path | None =
     text = render(ReportContext(match_id=m, m=res.match, issues=issues, ball_stats=res.ball_stats, sizes=sizes,
                                 stats=res.stats, score_info=res.score_info, inp=res.inp, source=res.source))
     work_dir.mkdir(parents=True, exist_ok=True)
-    (work_dir / "fuse_report.md").write_text(text, encoding="utf-8")
+    jsonio.write_text(work_dir / "fuse_report.md", text, encoding="utf-8")
     return text

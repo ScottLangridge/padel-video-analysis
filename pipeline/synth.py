@@ -27,7 +27,6 @@ That is expected: this data is for building the UI only.
 from __future__ import annotations
 
 import argparse
-import math
 import os
 import random
 import sys
@@ -35,6 +34,7 @@ from datetime import datetime, timezone
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import model as M  # noqa: E402
+from schema import PLAYER_IDS  # noqa: E402
 
 # ---------------------------------------------------------------------------
 # Knobs (tweak freely)
@@ -206,7 +206,7 @@ class RallyBuilder:
         self.serve_side = serve_side
         self.events, self.shots = [], []
         self.ball = []                       # legs: (t0, p0(x,y,z), t1, p1, apex)
-        self.keys = {p: [] for p in ("P1", "P2", "P3", "P4")}   # (t, x, y)
+        self.keys = {p: [] for p in PLAYER_IDS}   # (t, x, y)
         self.mode = {"A": "back", "B": "back"}
         self.ecount = 0
         self.serve_t = None

@@ -75,7 +75,7 @@ class BallCache:
 
 
 def calibration_path(match: str) -> str:
-    return str(config.data_dir(match) / "calibration.json")
+    return str(config.artefact(match, "calibration"))
 
 
 def load_calibration(match: str) -> dict:
@@ -84,11 +84,11 @@ def load_calibration(match: str) -> dict:
 
 
 def annotations_path(match: str) -> str:
-    return str(config.data_dir(match) / "astra" / "annotations.json")
+    return str(config.artefact(match, "annotations"))
 
 
 def players_path(match: str) -> str:
-    return str(config.work_dir(match) / "players.json")
+    return str(config.artefact(match, "players"))
 
 
 def load_rallies(match: str, ids=None) -> list:

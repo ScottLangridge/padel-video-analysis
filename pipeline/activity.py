@@ -62,7 +62,7 @@ def court_region(match: str) -> tuple[np.ndarray, int]:
     ov = C.load(match).get("activity") or {}
     if ov.get("court_poly") and ov.get("net_y") is not None:
         return np.array(ov["court_poly"], np.int32), int(ov["net_y"])
-    cal_p = C.data_dir(match) / "calibration.json"
+    cal_p = C.artefact(match, "calibration")
     if not cal_p.exists():
         raise SystemExit(f"activity: no {cal_p.relative_to(ROOT)}; calibrate first (run.py calibrate)")
     cal = json.loads(cal_p.read_text())
@@ -227,10 +227,10 @@ def summarise(df: pd.DataFrame, rallies_csv: Path) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     ap.add_argument("--summary", action="store_true", help="only summarise existing CSV")
     args = ap.parse_args(argv)
-    match = args.match or C.default_match()
+    match = C.match_arg(args)
     out, rallies_csv = C.activity_paths(match)
     if not args.summary:
         media = C.media(match)

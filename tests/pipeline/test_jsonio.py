@@ -24,6 +24,18 @@ def main() -> int:
         assert (d / "b.json").read_text() == json.dumps(DOC, indent=1) + "\n"
         jsonio.write_json(d / "a.json", [1])          # replaces
         assert (d / "a.json").read_text() == "[\n 1\n]"
+        jsonio.write_json(d / "s.json", DOC, indent=None, separators=(",", ":"), newline=True)
+        assert (d / "s.json").read_text() == json.dumps(DOC, separators=(",", ":")) + "\n"
+        jsonio.write_json(d / "u.json", DOC, indent=None, separators=(",", ":"), ensure_ascii=False,
+                          allow_nan=False, encoding="utf-8")
+        assert (d / "u.json").read_bytes() == json.dumps(DOC, separators=(",", ":"), ensure_ascii=False).encode()
+        try:
+            jsonio.write_json(d / "u.json", [float("nan")], allow_nan=False)
+            raise AssertionError("no error")
+        except ValueError:
+            pass
+        (d / "s.json").unlink()
+        (d / "u.json").unlink()
         jsonio.write_text(d / "c.txt", "raw text")
         assert (d / "c.txt").read_text() == "raw text"
         try:                                          # a failed write leaves the old file and no temp file

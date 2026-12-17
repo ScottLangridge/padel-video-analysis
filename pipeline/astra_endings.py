@@ -75,11 +75,9 @@ PROMPTS = {"v1": ("endings_template_v1.txt", "endings_schema_v1.json"),
 CURRENT = "v2"
 REDO_VERSION = "v3"    # redo windows: the timing sentence of v2 describes them wrongly
 
-# The end_type vocabulary (prompts/endings_schema_v2.json enum, minus "let" and "unclear") and what
-# each means for the point: does the last hitter's pair win it? The one list of end types in code.
-HITTER_WINS = {"winner_bounce_in_then_unreturned": True, "double_bounce_missed": True,
-               "out_before_bounce_back": False, "out_side_left": False, "out_side_right": False,
-               "net": False, "double_fault": False, "forced_error": False, "unforced_error": False}
+# The end_type vocabulary and, per type, whether the last hitter's pair wins the point: end_types.py
+from end_types import HITTER_WINS  # noqa: E402
+from schema import PLAYER_IDS  # noqa: E402
 
 
 class Match(J.AstraMatch):
@@ -91,7 +89,7 @@ class Match(J.AstraMatch):
         super().__init__(match)
         self.job_dir = self.scratch("endings")
         self.source = self.source_video
-        self.ann = json.loads((self.data / "annotations.json").read_text())
+        self.ann = json.loads(C.artefact(match, "annotations").read_text())
         self.lus = C.lineups(match)
         self.clips = K.PanelClips(match, self.source, self.job_dir)
         self.index = J.AnswerIndex(self.answers)
@@ -188,7 +186,7 @@ def plan_redo(m: Match, rids: list[str]) -> dict:
     keeps the earlier ones in `superseded`."""
     doc = load_plan(m)
     ball = {}
-    for f in json.loads((C.work_dir(m.id) / "ball.json").read_text())["flights"]:
+    for f in json.loads(C.artefact(m.id, "ball").read_text())["flights"]:
         ball.setdefault(f["rally_id"], []).append(f)
     last = {}
     for b in doc["batches"]:
@@ -229,7 +227,7 @@ def load_plan(m: Match) -> dict:
 
 def render_prompt(m: Match, b: dict, version: str) -> str:
     tpl = (m.data / "prompts" / PROMPTS[version][0]).read_text()
-    players = "\n".join(f"- {m.descriptor(p)}" for p in ("P1", "P2", "P3", "P4"))
+    players = "\n".join(f"- {m.descriptor(p)}" for p in PLAYER_IDS)
     labels = "\n".join(
         f"- {e['label']} (clip {e['clip_t0']:.2f}-{e['clip_t0'] + e['frames'] / FPS:.2f} s): "
         f"near = {' + '.join(e['near'])}, far = {' + '.join(e['far'])}" for e in b["endings"])
@@ -412,7 +410,7 @@ def merge(m: Match) -> dict:
                "raw_ref": "cache key: work/<m>/astra/cache/<raw_ref>/ (answer.json, events.jsonl)",
                "old": "the full-match pass (annotations.json) for comparison"},
            "summary": summary, "batches": batches, "rallies": dict(sorted(rallies.items()))}
-    jsonio.write_json(m.data / "endings.json", out)
+    jsonio.write_json(C.artefact(m.id, "endings"), out)
     return out
 
 
@@ -467,13 +465,13 @@ def stills(m: Match, rids: list[str]) -> list[Path]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["plan", "plan-redo", "build", "estimate", "run", "status", "merge", "stills", "todo"])
-    ap.add_argument("--match")
+    C.add_match_arg(ap, help=None)
     ap.add_argument("--only", help="comma-separated batch ids")
     ap.add_argument("--version", default=CURRENT, choices=list(PROMPTS))
     ap.add_argument("--rallies", help="stills: comma-separated rally ids")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    m = Match(a.match or C.default_match())
+    m = Match(C.match_arg(a))
     if a.cmd == "plan":
         doc = plan(m)
         print(json.dumps(estimate(m, doc)))
@@ -482,7 +480,7 @@ def main() -> int:
         if a.rallies:
             rids = a.rallies.split(",")
         else:   # every rally whose current answer says the point was over before its window
-            cur = json.loads((m.data / "endings.json").read_text())["rallies"]
+            cur = json.loads(C.artefact(m.id, "endings").read_text())["rallies"]
             rids = [k for k, x in cur.items() if x.get("already_over_at_start") and not x.get("superseded")]
         doc = plan_redo(m, rids)
         new = [b for b in doc["batches"] if b.get("redo") and not best_result(m, b)[0]]

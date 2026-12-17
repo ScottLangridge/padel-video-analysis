@@ -37,13 +37,13 @@ from ball_rally import hits_all, track_all  # noqa: E402
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["track", "hits", "export"])
-    ap.add_argument("--match", help="default: the only match (config.default_match)")
+    config.add_match_arg(ap, help="default: the only match (config.default_match)")
     ap.add_argument("--rallies", nargs="*", help="Astra rally ids (default: all)")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--skip-verifier", action="store_true",
                     help="track without computing missing CNN scores (faster, physics-only fallback)")
     a = ap.parse_args(argv)
-    a.match = a.match or config.default_match()
+    a.match = config.match_arg(a)
     if a.cmd == "track":
         track_all(a.match, a.workers, a.rallies, verify=not a.skip_verifier)
     elif a.cmd == "hits":
