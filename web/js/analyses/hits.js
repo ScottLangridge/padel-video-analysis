@@ -1,10 +1,10 @@
 // Hits per player and shot-type breakdown.
 import { settings } from "./settings.js";
-import { perPlayer, shots, shotClip, countStat, mergeCount, ratio, rallyById, teamOf, hasShots } from "./util.js";
+import { perPlayer, shots, shotClip, countStat, mergeCount, ratio, rallyById, teamOf, hasShots, SHOT_TYPES } from "./util.js";
 import { perTeam } from "./common/teams.js";
 import { rallyTeamOf } from "../model.js";
 
-const TYPE_ORDER = ["serve", "forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob", "other", "unknown"];
+const TYPE_ORDER = SHOT_TYPES;
 
 export default {
   id: "hits",

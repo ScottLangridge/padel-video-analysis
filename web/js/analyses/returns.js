@@ -9,7 +9,7 @@
 // the returner's error.
 import { settings } from "./settings.js";
 import { zoneOf } from "../config.js";
-import { perPlayer, rallies, shotClip, rallyClip, countStat, pctStat, isNum, mean, ERROR_END_REASONS, endingShot, decided } from "./util.js";
+import { perPlayer, rallies, shotClip, rallyClip, countStat, pctStat, isNum, mean, ERROR_END_REASONS, endingShot, decided, isPt } from "./util.js";
 import { perTeam } from "./common/teams.js";
 import { servingBox, receivedPoints } from "./common/serve.js";
 
@@ -18,7 +18,6 @@ export const RETURN_DEPTHS = [
   { id: "net", label: "Short (next shot inside 4.5 m)" }, { id: "mid", label: "Mid" }, { id: "back", label: "Deep" },
 ];
 const ERR_OUTCOMES = ["net", "out_left", "out_right", "out_back"];
-const ok = (pt) => Array.isArray(pt) && isNum(pt[0]) && isNum(pt[1]);
 
 /** The return of a rally: the shot after its last serve, with that serve. */
 export function returnOf(r) {
@@ -34,9 +33,9 @@ export function returnDepth(o) {
   const { ret, next } = o;
   const b = ret.bounce?.court;
   // A bounce on the returner's own half (y on the same side as the contact) is not a landing.
-  if (ok(b) && ok(ret.contact_court) && Math.sign(b[1]) !== Math.sign(ret.contact_court[1])) return { m: Math.abs(b[1]), source: "bounce" };
-  if (next && next.team && ret.team && next.team !== ret.team && ok(next.contact_court)
-      && (!ok(ret.contact_court) || Math.sign(next.contact_court[1]) !== Math.sign(ret.contact_court[1]))) {
+  if (isPt(b) && isPt(ret.contact_court) && Math.sign(b[1]) !== Math.sign(ret.contact_court[1])) return { m: Math.abs(b[1]), source: "bounce" };
+  if (next && next.team && ret.team && next.team !== ret.team && isPt(next.contact_court)
+      && (!isPt(ret.contact_court) || Math.sign(next.contact_court[1]) !== Math.sign(ret.contact_court[1]))) {
     return { m: Math.abs(next.contact_court[1]), source: "next" };
   }
   return null;

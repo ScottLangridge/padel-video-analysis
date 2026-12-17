@@ -3,7 +3,7 @@
 // target half is the far half (+y); the hitter's left is then -x.
 import { settings } from "./settings.js";
 import { zoneOf } from "../config.js";
-import { perPlayer, shots, rallyById, shotClip, sideIn, toNear, isNum, pctStat, countStat } from "./util.js";
+import { perPlayer, shots, rallyById, shotClip, sideIn, toNear, isNum, pctStat, countStat, isPt } from "./util.js";
 import { perTeam } from "./common/teams.js";
 
 const LANES = [{ id: "left", label: "Left" }, { id: "middle", label: "Middle" }, { id: "right", label: "Right" }];
@@ -19,10 +19,9 @@ export default {
     for (const x of shots(match)) {
       // Landing point: the first bounce; if the ball never bounced (e.g. hit straight into
       // the glass or fence: a direct out), the first wall / out / net contact instead.
-      const ok = (pt) => Array.isArray(pt) && isNum(pt[0]) && isNum(pt[1]);
       let c = x.bounce?.court, landing = "bounce";
-      if (!ok(c)) {
-        const alt = (x.events ?? []).find((e) => ["wall", "out", "net"].includes(e.type) && ok(e.court)
+      if (!isPt(c)) {
+        const alt = (x.events ?? []).find((e) => ["wall", "out", "net"].includes(e.type) && isPt(e.court)
           && !(isNum(x.t) && e.t < x.t));
         if (!alt) continue;
         c = alt.court; landing = alt.type;

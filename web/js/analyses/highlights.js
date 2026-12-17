@@ -11,13 +11,12 @@
 //   comebacks    games won after trailing by 2 or more points: the rallies from the low point
 //                to the game-winning point (games from score_before; points from the rally
 //                winners, so it needs no score confidence beyond the game grouping)
-import { rallies, rallyClip, isNum, playerIds, decided, playerName } from "./util.js";
+import { rallies, rallyClip, isNum, playerIds, decided, playerName, NAMED_SHOT_TYPES } from "./util.js";
 import { winnerConfidence, isManual } from "../confidence.js";
 import { setOf } from "./lineups.js";
 import { goldenForSet, gameWonAt } from "../score.js";
 
 const TOP = 10;
-const NAMED_TYPES = ["forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob"];
 const len = (r) => r.rally_length ?? r.n_shots ?? 0;
 
 /** Banner label of a playlist: "Best points", "Ann: winners". */
@@ -41,7 +40,7 @@ export function resolvePlaylist(match, id, result = null) {
 export function bestScore(r, maxLen) {
   const shots = (r.shots ?? []).filter((x) => x.type !== "serve");
   const hitters = new Set(shots.map((x) => x.player).filter(Boolean)).size;
-  const types = new Set(shots.map((x) => x.type).filter((t) => NAMED_TYPES.includes(t))).size;
+  const types = new Set(shots.map((x) => x.type).filter((t) => NAMED_SHOT_TYPES.includes(t))).size;
   const variety = Math.max(0.25, (hitters / 4 + Math.min(1, types / 4)) / 2);
   const conf = isManual(r, "winner_team") ? 1 : decided(r) ? (winnerConfidence(r) ?? 0.5) : 0.2;
   const length = maxLen > 0 ? len(r) / maxLen : 0;

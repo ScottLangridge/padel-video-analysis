@@ -20,7 +20,7 @@
 // Points only (util.js rallies / shots). Pure, no DOM.
 import { settings, DEFAULTS } from "./settings.js";
 import { zoneOf } from "../config.js";
-import { rallies, perPlayer, isNum, pctStat, median, hasTracks, playerIds } from "./util.js";
+import { rallies, perPlayer, isNum, pctStat, median, hasTracks, playerIds, isPt } from "./util.js";
 import { rallyLineup } from "./lineups.js";
 import { perTeam } from "./common/teams.js";
 import { positionAt } from "./common/formation.js";
@@ -97,7 +97,6 @@ export function goodSpot(p, side, cfg, zones) {
   return zoneOf(p.y, zones) !== "mid" && Math.abs(p.x - side * cfg.sideX) <= cfg.lateralTol;
 }
 
-const ok = (pt) => Array.isArray(pt) && isNum(pt[0]) && isNum(pt[1]);
 
 export default {
   id: "reaction",
@@ -138,8 +137,8 @@ export default {
                 const p0 = posOn(run, p0t), p1 = posOn(run, Math.min(p0t + cfg.firstStep, run[run.length - 1].t));
                 const side = Math.sign(p0?.y ?? 0);
                 const b = sh.bounce;
-                const bounceFirst = ok(b?.court) && (!next || !isNum(b.t) || b.t <= next.t) && Math.sign(b.court[1]) === side;
-                const target = bounceFirst ? b.court : ok(next?.contact_court) ? next.contact_court : null;
+                const bounceFirst = isPt(b?.court) && (!next || !isNum(b.t) || b.t <= next.t) && Math.sign(b.court[1]) === side;
+                const target = bounceFirst ? b.court : isPt(next?.contact_court) ? next.contact_court : null;
                 ev.correct = towards(p0, p1, target, cfg);
               }
               acc[p].react.push(ev);

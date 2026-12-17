@@ -6,7 +6,7 @@
 // v === null means "n/a" (not computable from the data we have).
 // A Clip is a playable time window: { t0, t1, rally_id, label? } (source-video seconds).
 
-import { sideOf, isServeFault as shotIsFault, isPoint } from "../model.js";
+import { sideOf, isServeFault, isPoint } from "../model.js";
 import { isNum } from "./common/num.js";
 
 export { isPoint };
@@ -252,6 +252,17 @@ export function sideIn(match, rally, pid) {
   try { return sideOf(match, rally, pid); } catch { return null; }
 }
 
+/** Is pt a court point [x, y] with both coordinates finite? */
+export const isPt = (pt) => Array.isArray(pt) && isNum(pt[0]) && isNum(pt[1]);
+
+/**
+ * Shot types with a name worth coaching on, in display order (the video model's "other" and
+ * "unknown" are too vague): the highlights' variety score and the insight rules use them.
+ */
+export const NAMED_SHOT_TYPES = ["forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob"];
+/** Every shot type in display order (hits per type, shot chains). */
+export const SHOT_TYPES = ["serve", ...NAMED_SHOT_TYPES, "other", "unknown"];
+
 /** Rotate a court point so that `side` becomes the near end (far points are mirrored through the centre). */
 export function toNear(pt, side) {
   if (!Array.isArray(pt) || !isNum(pt[0]) || !isNum(pt[1])) return null;
@@ -281,10 +292,8 @@ export function typeConfidence(shot) {
 export const OUT_OUTCOMES = ["out_left", "out_right", "out_back"];
 export const ERROR_END_REASONS = ["error", "out_left", "out_right", "out_back", "net"];
 
-/** Is this serve a fault? (outcome "fault", or a legacy net/out outcome on a serve). A let is not. */
-export function isServeFault(match, shot) {
-  return shotIsFault(shot);
-}
+/** Is this serve a fault? (model.js: outcome "fault", or a legacy net/out outcome on a serve). A let is not. */
+export { isServeFault };
 
 /** Is this serve a service let (replayed with the same attempt number)? */
 export const isServeLet = (shot) => shot?.type === "serve" && shot.outcome === "let";

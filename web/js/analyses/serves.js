@@ -49,7 +49,7 @@ export default {
     for (const r of rallies(match)) {
       const serves = (r.shots ?? []).filter((x) => x.type === "serve");
       serves.forEach((x, i) => {
-        const fault = isServeFault(match, x);
+        const fault = isServeFault(x);
         const isLet = isServeLet(x);
         const attempt = isNum(x.attempt) ? x.attempt : Math.min(2, i + 1);
         const side = sideIn(match, r, x.player) ?? courtHalf(x.contact_court?.[1]) ?? null;

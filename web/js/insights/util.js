@@ -2,7 +2,7 @@
 // formatting, player / pair names and data confidence. Pure, no DOM. The statistics
 // (wilson, kn, pooled, rate, tests) are in analyses/common/stats.js.
 import { winnerConfidence, isManual } from "../confidence.js";
-import { isNum, playerName } from "../analyses/util.js";
+import { isNum, playerName, NAMED_SHOT_TYPES } from "../analyses/util.js";
 import { pooled, kn } from "../analyses/common/stats.js";
 
 export { isNum };
@@ -28,7 +28,7 @@ export const typeName = (t, n = 1) => {
   return n === 1 ? s : s.endsWith("sh") ? `${s}es` : s.endsWith("y") && !s.endsWith("ey") ? `${s.slice(0, -1)}ies` : `${s}s`;
 };
 /** Shot types the rules talk about (unknown / other are too vague to coach on). */
-export const COACHABLE_TYPES = ["forehand", "backhand", "volley", "smash", "bandeja", "vibora", "lob"];
+export const COACHABLE_TYPES = NAMED_SHOT_TYPES;
 
 /** Mean winner confidence of the rallies a clip list covers (manual = 1, unknown = 0.5). */
 export function clipsConfidence(match, clips) {

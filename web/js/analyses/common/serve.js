@@ -1,6 +1,6 @@
 // Serve and return helpers shared by the serves and returns analyses. Pure, no DOM.
 import { courtHalf } from "../../config.js";
-import { rallies, rallyClip, pctStat, isNum, sideIn, toNear, decided } from "../util.js";
+import { rallies, rallyClip, pctStat, isNum, sideIn, toNear, decided, isPt } from "../util.js";
 import { receivingTeam } from "./teams.js";
 
 /**
@@ -10,10 +10,9 @@ import { receivingTeam } from "./teams.js";
  */
 export function servingBox(match, r, x) {
   const side = sideIn(match, r, x?.player) ?? courtHalf(x?.contact_court?.[1]) ?? null;
-  const ok = (pt) => Array.isArray(pt) && isNum(pt[0]) && isNum(pt[1]);
-  const nContact = side && ok(x?.contact_court) ? toNear(x.contact_court, side) : null;
+  const nContact = side && isPt(x?.contact_court) ? toNear(x.contact_court, side) : null;
   if (nContact) return nContact[0] >= 0 ? "deuce" : "ad";
-  const nBounce = side && ok(x?.bounce?.court) ? toNear(x.bounce.court, side) : null;
+  const nBounce = side && isPt(x?.bounce?.court) ? toNear(x.bounce.court, side) : null;
   return nBounce ? (nBounce[0] < 0 ? "deuce" : "ad") : null;
 }
 
