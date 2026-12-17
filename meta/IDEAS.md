@@ -1,0 +1,30 @@
+# Feature ideas backlog (curated by the orchestrator)
+
+Status: [ ] idea · [~] in progress · [x] shipped · [-] rejected (why)
+
+## Coaching insights (highest user value)
+- [ ] **Insights page / "match report"**: auto-generated, plain-English findings ranked by importance, each with a "watch the clips" button. E.g. "P2 lost 9 of 12 points when both of their team were back", "Your lob from the back led to you winning the net 70% of the time", "P3's serves to the T won 64% vs 38% wide". A rule library over the analyses: each rule = condition + template + clip set. Easy to extend.
+- [ ] **Formation analysis**: team formation per moment (both net / both back / split) and points won by formation; transitions (who gets to the net first after a lob).
+- [ ] **Net-gaining**: after each lob, did the lobbing team take the net? How long did it take?
+- [ ] **Shot-outcome chains**: what happens after each shot type (e.g. after P1's bandeja, opponents' next-shot quality / winner %).
+- [ ] **Pressure points**: performance on break points / game points / deuce (from the score model).
+- [ ] **Error map**: where on court each player makes errors from (contact position), and what kind.
+- [ ] **Return of serve** stats: return depth, return errors, points won when returning.
+- [ ] **Movement**: sprint counts, top speed, reaction time after the opponent's hit, split-step proxy, distance per point.
+- [ ] **Partner coordination**: lateral spacing, "moving together" correlation, gap exposure (middle shots between partners).
+- [ ] **Fatigue/trend over match**: per-set trends (speed, error rate, rally length).
+
+## Views
+- [ ] **Rally replay 2D/3D**: animated top-down (or simple three-axis 3D) replay of the ball path with height, players, bounce marks; scrub synced to the video.
+- [ ] **Shot explorer**: filter shots (player, type, zone, outcome), see all trajectories overlaid on the court, play them in sequence.
+- [ ] **Serve view** (exists): add per-serve video thumbnails / "play all".
+- [ ] **Compare players**: radar chart + side-by-side table (exists in part).
+- [ ] **Highlights reel**: auto playlist of the longest rallies, winners, best points (rally length × winner).
+- [ ] **Player card**: per player, a one-page summary with strengths/weaknesses.
+- [ ] **Export**: CSV of rallies/shots; share a clip link with timestamp (URL ?t=...&rally=...).
+
+## Data quality / workflow
+- [ ] Correction UI (shipped v1): extend to hitter fixes, shot type, end reason, bulk "confirm" mode; recompute the score client-side.
+- [ ] Confidence everywhere: stats show ± or a "based on N, X% low-confidence" note.
+- [ ] One-command pipeline for a new video: `python3 pipeline/run.py --video <file>`, including calibration guidance and the Astra budget estimate before spending.
+- [ ] Progress/status page in the app showing pipeline stage status and data coverage.
