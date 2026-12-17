@@ -9,7 +9,11 @@
 // to the preset. Keys while this tab is open: Space/K play-pause, N/P next/previous rally,
 // ←/→ ±2 s, , / . ±1 frame, 1-4 camera presets, ↑/↓ speed, S slow motion (0.25×), V video inset.
 
-import { h, clear, empty, chips, listen, fmtTime, playerName } from "./common.js";
+import { h, clear } from "./kit/dom.js";
+import { fmtTime } from "./kit/format.js";
+import { playerName } from "./kit/labels.js";
+import { empty, chips } from "./kit/controls.js";
+import { listen } from "./kit/lifecycle.js";
 import { makeCamera, viewFromCalibration, clampPitch } from "./camera3d.js";
 import { rallyScene, drawScene, sceneBall, shotAt, COLOURS } from "./replayscene.js";
 import { CONFIDENT, isConfident } from "../ballpath.js";

@@ -4,9 +4,13 @@
 // follows the video.
 import { run } from "../analyses/index.js";
 import { END_REASON_LABELS } from "../config.js";
-import {
-  h, s, clear, chips, section, empty, play, showTip, hideTip, teamName, teamColour, fmtTime, fmtNum, legend, listen,
-} from "./common.js";
+import { h, s, clear } from "./kit/dom.js";
+import { fmtTime, fmtNum } from "./kit/format.js";
+import { teamName, teamColour } from "./kit/labels.js";
+import { showTip, hideTip } from "./kit/tooltip.js";
+import { play } from "./kit/play.js";
+import { chips, section, empty, legend } from "./kit/controls.js";
+import { listen } from "./kit/lifecycle.js";
 import { setOf, rallyLineup, lineupKey, pairName, rallyTeamLabel, setsLabel } from "../analyses/lineups.js";
 import { isTentative, winnerConfidence, confText } from "../confidence.js";
 

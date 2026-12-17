@@ -368,7 +368,7 @@ tr.pv-play { text-decoration: none; }
 .pv-tile-sub { font-size: 11px; color: var(--muted, #8a93a3); margin-top: 2px; }
 .pv-pc-list.descr .pv-pc-list-title { color: var(--muted, #8a93a3); }
 
-/* ------------------------------------------------------------ uncertainty of a rate (common.js withUncertainty) */
+/* ------------------------------------------------------------ uncertainty of a rate (views/kit/uncertainty.js withUncertainty) */
 .pv-ci { display: block; position: relative; height: 3px; margin: 3px 0 0 auto; width: 64px; max-width: 100%;
   background: var(--pv-line); border-radius: 2px; }
 .pv-ci-range { position: absolute; top: 0; bottom: 0; background: var(--pv-muted); opacity: .55; border-radius: 2px; }

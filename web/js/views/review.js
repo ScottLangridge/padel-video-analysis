@@ -7,7 +7,9 @@
 // the answer is saved to overrides.json at once (ui/results.js writeRallyFields) and the next
 // clip starts from the preloaded second video (review-deck.js). Z undoes, ← / → move.
 // Logic: review-data.js (pure). The queue and its position live in localStorage.
-import { h, clear, playerName, playerColour, teamColour, fmtTime } from "./common.js";
+import { h, clear } from "./kit/dom.js";
+import { fmtTime } from "./kit/format.js";
+import { playerName, playerColour, teamColour } from "./kit/labels.js";
 import {
   QUEUES, buildQueue, clipFor, answerFields, changedFields, progress, nextOpen, inconsistency,
   pipelineFlags, teamOf, loadSession, saveSession, restoreQueue, sessionId,

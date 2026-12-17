@@ -3,7 +3,9 @@
 // incomplete from file mtimes), data coverage (players, ball, rallies, Astra chunks), the Astra
 // usage totals from the cached answers, calibration quality and the fuse report's counts.
 // Read-only: the commands to run are shown, nothing is started from the browser.
-import { h, clear, section, empty, tile, fmtNum } from "./common.js";
+import { h, clear } from "./kit/dom.js";
+import { fmtNum } from "./kit/format.js";
+import { section, empty, tile } from "./kit/controls.js";
 
 const STATE_LABEL = { fresh: "done", stale: "stale", missing: "not run", incomplete: "incomplete" };
 const KIND_LABEL = { local: "local", astra: "Astra (credits)", needs_astra: "needs Astra" };

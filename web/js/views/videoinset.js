@@ -6,7 +6,7 @@
 //   inset.sync(t)  on every Player frame;  inset.setVisible(bool);  inset.destroy()
 //
 // syncStep (pure) decides what the inset video must do; tests/views/videoinset.mjs checks it.
-import { h } from "./common.js";
+import { h } from "./kit/dom.js";
 
 /** Drift limits (s): above HARD the inset seeks; between SOFT and HARD its rate is nudged. */
 export const SYNC = { hard: 0.35, soft: 0.06, paused: 0.04, gain: 1.0, maxNudge: 0.12 };

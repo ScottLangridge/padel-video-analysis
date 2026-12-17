@@ -6,10 +6,15 @@ import { run } from "../analyses/index.js";
 import { report as insightReport } from "../insights/engine.js";
 import { describePlayer } from "../insights/descriptive.js";
 import { ZONES } from "../config.js";
-import {
-  h, s, clear, court, P, chips, empty, tip, play, playable, playerName, playerColour, playerIds,
-  fmtStat, fmtNum, fracText, heatOpacity, legend, marker, markerSwatch, fmtTime, rerenderOn, uncBar, uncLines,
-} from "./common.js";
+import { h, s, clear } from "./kit/dom.js";
+import { fmtStat, fmtNum, fracText, fmtTime } from "./kit/format.js";
+import { playerName, playerColour, playerIds } from "./kit/labels.js";
+import { tip } from "./kit/tooltip.js";
+import { play, playable } from "./kit/play.js";
+import { chips, empty, legend } from "./kit/controls.js";
+import { court, P, heatOpacity, marker, markerSwatch } from "./kit/court.js";
+import { rerenderOn } from "./kit/lifecycle.js";
+import { uncBar, uncLines } from "./kit/uncertainty.js";
 
 // Analysis keys this view reads (analyses/jobs.js); the shell waits for them before mount.
 const NEEDS = ["heatmap", "movement", "serves", "error-map", "comparison", "partnerships", "insights"];

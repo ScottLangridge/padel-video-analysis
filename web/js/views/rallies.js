@@ -2,10 +2,13 @@
 // sortable table of every rally. Click a row to play it.
 import { run } from "../analyses/index.js";
 import { END_REASON_LABELS } from "../config.js";
-import {
-  h, s, clear, chips, section, empty, tip, play, playable, teamName, teamColour, playerTag, teamTag,
-  fmtTime, fmtNum, cmp, listen, legend, fmtStat, exportBar,
-} from "./common.js";
+import { h, s, clear } from "./kit/dom.js";
+import { fmtTime, fmtNum, cmp, fmtStat } from "./kit/format.js";
+import { teamName, teamColour, playerTag, teamTag } from "./kit/labels.js";
+import { tip } from "./kit/tooltip.js";
+import { play, playable } from "./kit/play.js";
+import { chips, section, empty, legend, exportBar } from "./kit/controls.js";
+import { listen } from "./kit/lifecycle.js";
 import { rallyTeamLabel, pairName, setsLabel } from "../analyses/lineups.js";
 import { isTentative, isCorrected, isVerified, winnerConfidence, confText, scoreSure } from "../confidence.js";
 

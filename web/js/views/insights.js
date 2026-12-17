@@ -7,7 +7,12 @@ import { run } from "../analyses/index.js";
 import { report as insightReport, CATEGORIES } from "../insights/engine.js";
 import { matchSummary } from "../insights/summary.js";
 import { pairName } from "../analyses/lineups.js";
-import { h, clear, playerName, playerColour, teamColour, play, chips, empty, fmtTime, fracText, fmtStat, rerenderOn } from "./common.js";
+import { h, clear } from "./kit/dom.js";
+import { fmtTime, fracText, fmtStat } from "./kit/format.js";
+import { playerName, playerColour, teamColour } from "./kit/labels.js";
+import { play } from "./kit/play.js";
+import { chips, empty } from "./kit/controls.js";
+import { rerenderOn } from "./kit/lifecycle.js";
 
 // Analysis keys this view reads (analyses/jobs.js); the shell waits for them before mount.
 const NEEDS = ["insights", "partnerships"];

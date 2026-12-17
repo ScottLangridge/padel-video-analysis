@@ -3,10 +3,14 @@
 // a bounce-density map per server; consistency and summary tables.
 import { run } from "../analyses/index.js";
 import { COURT } from "../config.js";
-import {
-  h, s, clear, court, P, chips, section, empty, tip, play, playable, playerName, playerColour, playerTag, teamColour,
-  fmtStat, fmtNum, fracText, fmtTime, legend, markerSwatch, marker, heatOpacity, heatLegend, listen,
-} from "./common.js";
+import { h, s, clear } from "./kit/dom.js";
+import { fmtStat, fmtNum, fracText, fmtTime } from "./kit/format.js";
+import { playerName, playerColour, playerTag, teamColour } from "./kit/labels.js";
+import { tip } from "./kit/tooltip.js";
+import { play, playable } from "./kit/play.js";
+import { chips, section, empty, legend } from "./kit/controls.js";
+import { court, P, markerSwatch, marker, heatOpacity, heatLegend } from "./kit/court.js";
+import { listen } from "./kit/lifecycle.js";
 import { teamColumns } from "../analyses/lineups.js";
 import { sliceKey } from "../analyses/jobs.js";
 import { grabFrame, cropRect } from "./framegrab.js";

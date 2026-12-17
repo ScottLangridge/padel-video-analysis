@@ -6,7 +6,12 @@ import { run } from "../analyses/index.js";
 import { playlistLabel } from "../analyses/highlights.js";
 import { buildUrl } from "../ui/urlstate.js";
 import { copyLink } from "../ui/share.js";
-import { h, clear, section, empty, play, playerTag, playerName, fmtNum, fmtTime, listen, rerenderOn } from "./common.js";
+import { h, clear } from "./kit/dom.js";
+import { fmtNum, fmtTime } from "./kit/format.js";
+import { playerTag, playerName } from "./kit/labels.js";
+import { play } from "./kit/play.js";
+import { section, empty } from "./kit/controls.js";
+import { listen, rerenderOn } from "./kit/lifecycle.js";
 
 // Analysis keys this view reads (analyses/jobs.js); the shell waits for them before mount.
 const NEEDS = ["highlights"];

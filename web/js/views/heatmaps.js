@@ -2,10 +2,12 @@
 // per player (small multiples on a shared scale). Modes: whole court, split by
 // the end the team occupied, or mirrored so every sample is at the near end.
 import { run } from "../analyses/index.js";
-import {
-  h, s, clear, court, P, chips, section, empty, tip, playerName, playerColour, playerTag, heatOpacity, heatLegend,
-  fmtNum, fmtStat,
-} from "./common.js";
+import { h, s, clear } from "./kit/dom.js";
+import { fmtNum, fmtStat } from "./kit/format.js";
+import { playerName, playerColour, playerTag } from "./kit/labels.js";
+import { tip } from "./kit/tooltip.js";
+import { chips, section, empty } from "./kit/controls.js";
+import { court, P, heatOpacity, heatLegend } from "./kit/court.js";
 
 const MODES = [
   { id: "norm", label: "Mirrored to one end" },

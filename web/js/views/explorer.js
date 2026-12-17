@@ -8,7 +8,12 @@
 // outcome's shape and colour, and the Breakdown under the court gives outcome counts, depth and
 // lane of the rally shots that landed in, and a per-hitter depth table (shotdata.js breakdown).
 
-import { h, clear, chips, section, empty, tile, play, playable, playerName, playerColour, playerTag, fmtTime, fmtNum, legend, markerSwatch } from "./common.js";
+import { h, clear } from "./kit/dom.js";
+import { fmtTime, fmtNum } from "./kit/format.js";
+import { playerName, playerColour, playerTag } from "./kit/labels.js";
+import { play, playable } from "./kit/play.js";
+import { chips, section, empty, tile, legend } from "./kit/controls.js";
+import { markerSwatch } from "./kit/court.js";
 import { shotRecords, filterRecords, summarise, breakdown, mirrored, PHASES, OUTCOMES, ZONES, NO_ZONE } from "./shotdata.js";
 import { COURT, OUTCOME_LABELS } from "../config.js";
 import { isConfident } from "../ballpath.js";

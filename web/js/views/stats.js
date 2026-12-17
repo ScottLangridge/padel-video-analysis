@@ -5,10 +5,13 @@
 import { run } from "../analyses/index.js";
 import { MARK } from "../analyses/comparison.js";
 import { setsLabel } from "../analyses/lineups.js";
-import {
-  h, s, clear, fmtStat, fracText, playerName, playerColour, playerTag, teamName, teamColour, playable, chips, section, empty,
-  tip, NA, legend, play, exportBar, withUncertainty,
-} from "./common.js";
+import { h, s, clear } from "./kit/dom.js";
+import { fmtStat, fracText, NA } from "./kit/format.js";
+import { playerName, playerColour, playerTag, teamName, teamColour } from "./kit/labels.js";
+import { tip } from "./kit/tooltip.js";
+import { playable, play } from "./kit/play.js";
+import { chips, section, empty, legend, exportBar } from "./kit/controls.js";
+import { withUncertainty } from "./kit/uncertainty.js";
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
