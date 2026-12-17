@@ -2,6 +2,19 @@
 
 Machine: WSL2 Linux, 8 cores, 11 GB RAM, no GPU. Node 24, ffmpeg, `uv` at `~/.local/bin/uv`.
 
+## Setup
+
+| Need | For | How |
+|---|---|---|
+| Node >= 22 (tested with 24.14) | the app server and the node tests | The tests import `web/js/*.js` ES modules without a package.json, which relies on Node's module syntax detection (on by default from Node 22). No `npm install`: the app has no dependencies. |
+| Python 3.12 + `.venv` | the CV stages and the Python tests | see "Python CV env" below. `run.py`, `model.py` and `fuse.py` need only the standard library (`python3`). |
+| ffmpeg / ffprobe | proxies, clips, frame reads | system package |
+| Playwright + its Chromium in `~/browser-tools` | browser QA (`scripts/browser.cjs`) and UI snapshots (`scripts/ui-snapshots.mjs`) only | both load Playwright from the project or from `~/browser-tools` (tested with 1.66.0) |
+
+Run the app with `node src/server.js` (http://localhost:3000; README "Quick start" has the
+options) and every test with `scripts/test.sh` (`-v` for output). The regression gates are listed
+in AGENTS.md "Regression gates".
+
 ## Python CV env
 
 ```bash
@@ -12,9 +25,9 @@ VIRTUAL_ENV=.venv ~/.local/bin/uv pip install -r requirements.txt
 source .venv/bin/activate        # or call .venv/bin/python directly
 ```
 
-`requirements.txt` pins: torch 2.16.0+cpu and torchvision 0.29.2+cpu (CPU wheels from
-https://download.pytorch.org/whl/cpu), numpy, opencv-python-headless, ultralytics 8.4.244, scipy, pandas,
-soundfile, librosa. `torch.cuda.is_available()` is False, as expected.
+`requirements.txt` pins every package (CPU wheels of torch and torchvision from
+https://download.pytorch.org/whl/cpu, OpenCV, ultralytics, OpenVINO, ...). `torch.cuda.is_available()`
+is False, as expected.
 YOLO weights (`yolo11n.pt`, `yolov8n.pt`) download automatically to whatever folder you run in. Keep them in
 `work/models/` (`*.pt` is gitignored).
 
@@ -76,7 +89,7 @@ Takeaways:
 
 ## Activity signal (`pipeline/activity.py` → `work/activity.csv`)
 
-Run: `.venv/bin/python pipeline/activity.py`. It takes about 5 min: audio ~1.5 min, motion ~3.5 min.
+Run: `.venv/bin/python pipeline/activity.py [--match M]`. It takes about 5 min: audio ~1.5 min, motion ~3.5 min.
 Add `--summary` to re-summarise the existing CSV only.
 Columns per second: `rms_db`, `onsets` (peaks in high-pass spectral flux, which are ball-hit candidates),
 `onset_peak`, `motion` / `motion_near` / `motion_far` (share of court-polygon pixels that changed by more than
@@ -104,14 +117,14 @@ Findings:
   vision, for example ball or player motion near the hit time.
 - `motion_far` has spikes up to 0.45, possibly from glare or lighting flicker, or from fence motion that falls
   inside the far polygon. `motion_near` (r=0.99 with total) is the more trustworthy signal.
-- The court polygon in `activity.py` (`COURT_POLY`, in 640x360 coordinates) is a hand-fitted approximation.
-  Replace it with a proper homography when court calibration exists.
+- The court region of `activity.py` is projected from the calibration (court floor + margin, net line), or
+  taken from match_config `activity.court_poly` / `activity.net_y` (640x360 proxy pixels) when set.
 - Faststart MP4s keep their moov atom only at the end of encoding: `ffprobe` fails on a partial file.
 - In ffmpeg, `-ss` before `-i` with `drawtext %{pts}` labels the frames with their true times, but the first
   frame can start up to 0.5 s after the requested time. Trust the burned-in label, not the requested `-ss`.
 - Thread oversubscription (see YOLO above) also applies to OpenCV and numpy when several jobs run at once.
 
-## Player tracking (pipeline/players.py, 2026-12-17)
+## Player tracking (pipeline/players.py + pipeline/player_tracking/, 2026-12-17)
 
 - `openvino==2026.5.1` is installed in .venv (uv) and listed in requirements.txt. The OpenVINO export of
   yolo11n (`work/models/yolo11n_openvino_model`, `dynamic=True`, created on first use) is ~10x faster than
@@ -120,7 +133,7 @@ Findings:
 - OpenVINO sizes its thread pool to the CPU affinity mask: pin each worker with `os.sched_setaffinity`.
 - Full-match detection at 5 Hz: 97 min wall with 2 workers x 2 threads while other jobs held the load at
   15 to 20 (4.6 frames/s). ffmpeg decoding of the 1080p source costs ~0.1 CPU-s per frame.
-- Detection cache contract (pipeline/ball.py reads it): `work/<match>/players/det/c*.npz`, key `det`,
+- Detection cache contract (the ball stage reads it through `pipeline/ball_cache.py`): `work/<match>/players/det/c*.npz`, key `det`,
   columns t, x0, y0, x1, y1 (source px), conf, court x, court y, truncated.
 - **Source timeline offset:** the source video stream has `start_time = 1.342 s` (audio at 0). ffmpeg
   `-ss` and the proxies agree with each other (checked by pixel diff at 5, 1500, 4000 s: offset 0.0 s),
