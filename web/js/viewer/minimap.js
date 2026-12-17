@@ -99,7 +99,8 @@ export class Minimap {
    *  projection of an airborne ball is meaningless, SCHEMA.md §10), else interpolate rally events. */
   _ball(t, evs) {
     const s = sampleTrack(this.match, "ball", "ball", t);
-    if (s && Number.isFinite(s.x) && Number.isFinite(s.y) && Number.isFinite(s.z)) return [s.x, s.y];
+    this._ballTracked = !!(s && Number.isFinite(s.x) && Number.isFinite(s.y) && Number.isFinite(s.z));
+    if (this._ballTracked) return [s.x, s.y];
     if (!evs?.length || t < evs[0].t || t > evs[evs.length - 1].t) return null;
     let i = 0;
     while (i < evs.length - 1 && evs[i + 1].t <= t) i++;
@@ -140,6 +141,8 @@ export class Minimap {
       const [x, y] = P(ball);
       this.ball.setAttribute("cx", x.toFixed(2)); this.ball.setAttribute("cy", y.toFixed(2));
       this.ball.setAttribute("visibility", "visible");
+      // Between hit positions (no ball track) it is only a guess: drawn hollow.
+      this.ball.classList.toggle("est", !this._ballTracked);
     } else this.ball.setAttribute("visibility", "hidden");
 
     const pts = evs.slice(0, n).map((e) => P(e.court));

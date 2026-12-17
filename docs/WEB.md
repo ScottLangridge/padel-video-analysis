@@ -11,8 +11,12 @@ HOST=0.0.0.0 node src/server.js   # opt in to the LAN: anyone on the network can
 
 The server binds to `127.0.0.1` by default.
 
-URL parameters: `?match=<id>` (default: first entry of `/api/matches`, real matches before
-synthetic), `?view=<id>` (open a tab), `?video=<url>` (play a different file; a dev aid).
+URL parameters: `?match=<id>` (default: the match opened last time if it still exists, else the
+first entry of `/api/matches`, real matches before synthetic), `?view=<id>` (open a tab),
+`?video=<url>` (play a different file; a dev aid) and `?video_offset=<s>` (match time of that
+file's first frame, so a short excerpt lines up with the data; a dev aid for headless QA).
+
+The app opens on the Viewer in condensed mode at the first rally (condensed is remembered).
 
 ## Server (`src/server.js`, no dependencies)
 
@@ -86,6 +90,33 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
 * **Rally results.** `winner_team: null` is a let only when `end_reason` is `"let"`; otherwise
   the ribbon, tooltip and rally card show it as "Result unknown". "Min shots" counts shots the
   way the Rallies view does (`rally.rally_length`: no faulted or let serves).
+* **Confidence** (`confidence.js`, thresholds `CONFIDENCE` in config.js). A rally is *unsure*
+  when its winner confidence (`prov.winner_team.confidence`, else `rally.confidence`) is below
+  `CONFIDENCE.tentative` (0.5), or it has no winner and is not a let; a manual result is never
+  unsure. Unsure rallies are hatched and paler on the ribbon, their tooltip lists the methods'
+  answers (`prov.winner_team.candidates`: last hitter + end rule, video model, game / score fit)
+  and the rally card frames the result editor with a dashed border. `score_before` below
+  `CONFIDENCE.score` (0.6) is drawn muted with a "?" in the scoreboard, tooltip and Rallies table.
+* **Correcting results** (`corrections.js` pure, `ui/results.js` UI). The rally card's "Who
+  won?" box sets the winner (the pair buttons, Let, ?) and the end reason; the keys A and B set
+  (or confirm) the winner of the rally on screen. A correction is applied to the loaded match in
+  place (`prov.<field> = manual`, the ribbon gets a white cap), the analysis caches are dropped
+  (`analyses/index.js invalidate`) and the state signal `"results"` redraws the ribbon,
+  scoreboard, filters and card. It is saved like a rename (local layer, then PATCH of the whole
+  layer). Undo (in the toast) and "Back to the detected result" must *remove* override keys:
+  in an override a null deletes the field, and the server's PATCH keeps nulls. So a change is
+  `{rallyId, set, remove}`; a removal reads `overrides.json`, applies the local layer and the
+  change, and PUTs it back with `If-Match` (one retry on 412). The pipeline values for revert
+  are kept at load in `match.pipelineResults`. A fast review loop: filter bar "Result: Unsure
+  only" (condensed playback then plays only those), watch, press A or B; the corrected rally
+  leaves the playlist and playback moves on. The score is not recomputed from corrections.
+* **Line-ups.** Partners can rotate (`rally.teams`, SCHEMA.md §5). When they do, team labels
+  in rally contexts (ribbon, card, scoreboard, tooltip, Rallies table) are the pair's names, the
+  roster lists the line-ups per set, and stats use partnership columns (ANALYSES.md).
+* **Ball coverage.** The ball tracker may cover only some rallies (`viewer/balltrack.js
+  hasBallTrack`, cached per rally). Without it the stage shows a small "No ball track" chip
+  (when the ball layers are on), the rally card says so, and the minimap's ball (interpolated
+  between hit positions) is drawn hollow.
 
 ## Module map
 
@@ -100,11 +131,14 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
 | `web/js/viewer/playlist.js` | pure: `rallyPasses`, `clipsForRallies`, `clipsForSegments`, `clipIndexAt`, ... |
 | `web/js/viewer/overlay.js` | overlay canvas and the `LAYERS` registry |
 | `web/js/viewer/minimap.js` | top-down court SVG (geometry from `COURT`/`ZONES`) |
-| `web/js/viewer/timeline.js` | rally ribbon: layout, playhead, game ticks, hover tooltip, click/drag seek |
+| `web/js/viewer/timeline.js` | rally ribbon: layout, playhead, game ticks (labels thinned to fit), unsure / corrected styling, hover tooltip, click/drag seek |
+| `web/js/viewer/balltrack.js` | `hasBallTrack(match, rally)`: does the ball track cover this rally |
+| `web/js/confidence.js` | pure: winner / score confidence, `isTentative`, `isCorrected`, the methods' candidates |
+| `web/js/corrections.js` | pure: result fields, apply / revert / restore in place, override-layer changes, `persist` |
 | `web/js/viewer/controls.js` | transport bar, icons, speeds |
 | `web/js/viewer/keyboard.js` | global shortcuts |
 | `web/js/viewer/viewer.js` | Viewer tab: assembles the parts above plus the side panels |
-| `web/js/ui/*.js` | `dom` (h/svg/format helpers), `emitter`, `store`, `filters`, `scoreboard`, `players` (rename), `tooltip`, `toast`, `help` |
+| `web/js/ui/*.js` | `dom` (h/svg/format helpers), `emitter`, `store`, `filters`, `scoreboard`, `players` (rename), `results` (correct a rally result), `names` (short names), `tooltip`, `toast` (with an optional action), `help` |
 | `web/js/views/*`, `web/js/analyses/*` | analysis views and pure stat functions (separate doc/owner) |
 
 ## Adding a view
@@ -156,6 +190,7 @@ layer gets a checkbox in the Overlay panel automatically, and `key` (if any) tog
 | , / . | previous / next frame (pauses) |
 | ↑ / ↓ | faster / slower (0.5×, 0.75×, 1×, 1.25×, 1.5×, 2×) |
 | N / P | next / previous rally (in the current playlist) |
+| A / B | set (or confirm) the winner of the rally on screen: the pair called A / B in that rally |
 | C | condensed / full video |
 | 1–6 | toggle overlay layers (court lines, player boxes, player labels, ball trail, bounces, hits) |
 | M | mute |
@@ -165,9 +200,27 @@ layer gets a checkbox in the Overlay panel automatically, and `key` (if any) tog
 
 Shortcuts are ignored while typing in a text field. Transport keys only act on the Viewer tab.
 
+## Performance
+
+Measured on the real match (195 rallies, 1.3 MB match.json + 3 MB tracks.json) in headless
+Chromium on localhost: the ribbon is on screen about 0.45 s after navigation (0.6 s cold). That
+needs: `match.json`, `tracks.json` (the usual sidecar name, fetched speculatively) and
+`overrides.json` in parallel (`loadMatch`); the views' modules and the likely match started
+before `/api/matches` answers (`app.js`); `<link rel="modulepreload">` for the Viewer's whole
+static import graph in `index.html` (tests/viewer checks that list against the imports; update
+it when the Viewer imports a new module). The analyses load lazily with the tabs.
+Per-frame cost of the `frame` handlers while playing: median 0.6 ms, p95 1.1 ms. Opening Stats
+costs ~0.6 s once (the comparison runs on the match and on each line-up slice), then it is cached.
+
 ## QA notes
 
 * Headless Chromium (Playwright) has no H.264, so it always shows the simulated-clock path. Use
-  a WebM for headless checks: `?video=/work/<file>.webm` (e.g. a still frame looped with
-  `ffmpeg -loop 1 -framerate 0.1 -i frame.jpg -t 5400 -c:v libvpx -r 0.1 out.webm`).
+  a WebM excerpt for overlay checks: `ffmpeg -ss 1245 -i work/<id>/proxy/match_720p25.mp4 -t 40
+  -an -c:v libvpx -b:v 2M -deadline realtime -cpu-used 8 work/qa/excerpt_1245.webm`, then open
+  `?video=/work/qa/excerpt_1245.webm&video_offset=1245`. Let ffmpeg finish first: a WebM still
+  being written has no cues and seeks land on the wrong frame (overlays then look misaligned).
+* To exercise corrections without writing `data/`, intercept `**/data/*/overrides.json` in the
+  test browser (Playwright `page.route`) and answer GET / PATCH / PUT there.
+* To check long names without touching `overrides.json`, put a players layer in localStorage
+  (`padel.overrides.<match id>`) before load.
 * `window.padel` exposes `{match, player, state, ctx, viewer}` in the console.

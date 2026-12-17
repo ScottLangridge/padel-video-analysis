@@ -273,6 +273,7 @@ body.one-view { --head-h: 54px; }
 .mm-end { fill: var(--faint); font: 500 .55px var(--font-ui); }
 .mm-shotline { fill: none; stroke: var(--ball); stroke-width: .07; stroke-opacity: .55; stroke-linejoin: round; stroke-dasharray: .3 .15; }
 .mm-ball { filter: drop-shadow(0 0 .25px var(--ball)); }
+.mm-ball.est { fill: transparent; stroke: var(--ball); stroke-width: .07; stroke-dasharray: .12 .08; filter: none; }
 .mm-plabel { fill: #0b1418; font: 700 .55px var(--font-ui); pointer-events: none; }
 .mm-pname { fill: var(--text); font: 600 .5px var(--font-ui); paint-order: stroke; stroke: #0a1417; stroke-width: .12; }
 
@@ -320,6 +321,7 @@ body.one-view { --head-h: 54px; }
 .rw-minor { display: flex; gap: 4px; }
 .rw-minor .rw-btn { padding: 3px 8px; }
 .rw-revert { justify-self: start; padding: 0; font-size: 12px; }
+.rw-hint { font-size: 11px; color: var(--faint); }
 
 /* "No ball track" chip on the picture */
 .stage-chip {

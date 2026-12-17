@@ -19,6 +19,15 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
   `ctx.player.playlist(clips, { label })`, so clicking a number plays its evidence.
 * **Per player and per team**: results are keyed `players: { P1.. }` and
   `teams: { A, B }`. Team values are re-aggregated from counts; they are not averages of percentages.
+  Inside one analysis a team is `players[].team` (`teamPlayers`), the starting line-up.
+* **Rotating partners** (`rally.teams`, SCHEMA.md §5; the real match has P1+P4 vs P2+P3 in set 3).
+  `analyses/lineups.js` finds the line-ups (`lineups(match)`) and cuts the match into one slice
+  per line-up (`sliceMatch`: its rallies, shots, events and play segments, players re-teamed to
+  that line-up, records shared, cached). Running any analysis on a slice gives correct team values
+  for those partners. `teamColumns(match)` is what tables show: `A`, `B` for a single line-up,
+  else one column per partnership and line-up (`"P1+P4@2"`, label = the pair, sub = "Set 3"),
+  each computed on its slice. Never sum `teams.A` across line-ups: it is a different pair.
+  `hits.teamShare` uses the partner of the moment (per rally) as the denominator.
 * **Missing data never throws.** Without tracks, a null bounce, an unknown hitter or no
   rallies, the value becomes `null`, and the view shows "n/a" or an empty state.
 * **Tunables** are in `web/js/analyses/settings.js` (`DEFAULTS`). To override them, export
@@ -95,15 +104,16 @@ Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has 
 | `heatmap` | Seconds per `heatmap.cell` m cell for each player: as filmed, split by the end the team occupied, and mirrored to one end. Samples outside the floor count in the nearest edge cell, so totals match `zones`. |
 | `contact` | Where rally shots were hit from (the zone of the contact point), per player and team. |
 | `placement` | The landing point of every shot: the first bounce, or for a direct out the first wall/fence contact. Each point has outcome, type, raw and hitter-normalised coordinates, zone and lane. Per player: depth and lane distribution of rally shots that landed in. |
-| `comparison` | About 35 headline metrics side by side for P1–P4 and both teams, grouped, each with a format and a "better" direction. The best player (and team) is marked; ties of more than half the players are not marked. |
+| `comparison` | About 35 headline metrics side by side for P1–P4 and the team columns (`teamCols`, from `teamColumns`: both teams, or each partnership per line-up when partners rotate), grouped, each with a format and a "better" direction. `rows[].teams` is keyed by column id. The best player (and team column) is marked; ties of more than half the players are not marked. A cell that is `null` (not a stat) means the metric does not apply to that column. |
+| `partnerships` | Per pairing (merged over line-ups): rallies played, won, lost, unknown, lets, points won %, points won on serve and on return, opponents, sets, and how many decided results are unsure (`confidence.js isTentative`). |
 
 ## Catalogue: views
 
 | id | View |
 |---|---|
-| `stats` | Comparison table (best value marked ▲, filterable by group, rows with no data hidden), a shot-mix table (player × shot type), and small multiples (one bar chart per metric). Every underlined number plays its clips. |
+| `stats` | Partnerships (or Teams) table: points won per pairing with a won/lost bar, on serve, on return, unsure count. Comparison table (best value marked ▲, filterable by group, rows with no data hidden; team columns per partnership under a line-up header when partners rotate; "–" = not applicable, "n/a" = not in the data), a shot-mix table (player × shot type), and small multiples (one bar chart per metric). Every underlined number plays its clips. |
 | `serves` | All serves on one court, rotated so the server is at the near end (contact → bounce, × for faults), filterable by server and box, with 1σ ellipses and T/body/wide guides. Also a bounce-density map per server, a consistency table (in, T/body/wide, deep, spread) and a serve summary. Click a serve to play it. |
 | `heatmaps` | Position heatmap per player on a shared scale. Layouts: mirrored to one end (with the average position), split by end, or as filmed. Players can be toggled. Each map shows the zone-time split. |
 | `shots` | Shot placement map with markers coloured and shaped by outcome. Filters: hitter, shot type, outcome, serves. Optional contact → landing paths. Panels show outcome counts, depth and lane distributions, and a per-hitter depth table. Click a marker or use "Play these N shots". |
-| `rallies` | Summary tiles, length histograms (shots and seconds) with who won each length bucket, and a sortable, filterable table of every rally. Click a row to play it. The rally currently playing is highlighted. |
-| `momentum` | Step chart of the point differential over match time or point number, with team-coloured point markers, a crosshair tooltip, click-to-play, and a playhead that follows the video. Tiles show points, biggest leads, the longest run and lead changes. |
+| `rallies` | Summary tiles, length histograms (shots and seconds) with who won each length bucket, and a sortable, filterable table of every rally (winner as the pair's names when partners rotate, "?" for unsure winners and low-confidence scores, ✓ for results checked by hand; filter "Result: Unsure / Checked by you"). Click a row to play it. The rally currently playing is highlighted. |
+| `momentum` | Step chart of the point differential over match time or point number, with team-coloured point markers (hollow = unsure result), set dividers (with the new partners when they rotate), a crosshair tooltip, click-to-play, and a playhead that follows the video. Tiles show points, biggest leads, the longest run and lead changes. |

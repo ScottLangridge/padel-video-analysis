@@ -47,13 +47,13 @@ export function renderScoreboard(el, match, player, state) {
         : h("span.sb-games", { title: "Points won so far" }, won[team]));
     const conf = sb ? fieldConfidence(ref, "score_before") : null;
     el.classList.toggle("unsure", !sure);
-    el.replaceChildren(
+    el.replaceChildren(...[      // (replaceChildren would print a null as "null")
       h("div.sb-grid", row("A", 0), row("B", 1)),
       sb && !sure ? h("span.sb-q", {
         title: `Score reconstructed from the rally results (${confText(conf)} confidence): treat it as a guess. ` +
                "Correcting rally winners does not recompute it yet.",
       }, "?") : null,
-      h("div.sb-rally", h("span", r ? "Rally" : "Next"), h("b", ref ? ref.index : "–"), h("span", `/ ${rs.length}`)));
+      h("div.sb-rally", h("span", r ? "Rally" : "Next"), h("b", ref ? ref.index : "–"), h("span", `/ ${rs.length}`))].filter(Boolean));
   };
   player.on("rally", draw);
   state.on("players", () => draw(player.rallyNow()));

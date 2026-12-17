@@ -8,6 +8,7 @@ export const SHORTCUTS = [
   [", / .", "Previous / next frame"],
   ["↑ / ↓", "Faster / slower"],
   ["N / P", "Next / previous rally"],
+  ["A / B", "Set or confirm who won the rally on screen"],
   ["C", "Condensed or full video"],
   ["1 – 6", "Toggle overlay layers"],
   ["M", "Mute"],

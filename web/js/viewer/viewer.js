@@ -70,6 +70,7 @@ export class Viewer {
     player.on("frame", (t) => this.draw(t));
     player.on("rally", (r) => { this._rallyCard(r); this._ballChip(r); });
     state.on("results", () => this._rallyCard(player.rallyNow()));
+    state.on("filters", () => this._rallyCard(player.rallyNow()));
     state.on("layers", () => this._ballChip(player.rallyNow()));
     player.on("source", (s) => this._source(s));
     player.on("playlist", () => this._banner());
@@ -168,7 +169,19 @@ export class Viewer {
         h("div.rw-minor",
           btn("let", "Let", { title: "No point: the rally is replayed" }),
           btn("unknown", "?", { title: "Winner unknown" }))),
+      corrected ? null : this._reviewLink(),
       corrected ? h("button.link.rw-revert", { type: "button", on: { click: () => revertToPipeline(m, state, r) } }, "Back to the detected result") : null);
+  }
+
+  /** "Review N unsure results": play only the unsure rallies (filter bar Result: Unsure only). */
+  _reviewLink() {
+    const f = this.state.get("filters");
+    const n = this.match.rallies.filter((x) => isTentative(x)).length;
+    if (!n) return null;
+    if (f.confidence === "unsure") return h("span.rw-hint", `${n} unsure left · A / B sets the winner`);
+    return h("button.link.rw-revert", { type: "button", title: "Condensed playback of the unsure rallies only; A / B set the winner",
+      on: { click: () => { this.state.set("condensed", true); this.state.patch("filters", { confidence: "unsure" }); } } },
+      `Review the ${n} unsure results`);
   }
 
   _shotCursor(t) {
