@@ -1,7 +1,7 @@
 # Pipeline
 
 The pipeline turns one fixed-camera match video into `data/<match>/match.json` + `tracks.json`
-(docs/SCHEMA.md, `padel-match/2`). Each stage reads files and writes files; nothing is passed in
+(docs/SCHEMA.md, `padel-match/3`). Each stage reads files and writes files; nothing is passed in
 memory between stages, so any stage can be rerun alone.
 
 ## Process a new match
@@ -347,6 +347,19 @@ set `warmup_end_s` in match_config.json to drop windows before it.
    go to the shot whose hit precedes them; a bounce before the first serve is `pre_serve`. The
    first bounce after a hit gets `in`: in the opponents' half; for a serve, in the diagonal service
    box (diagonal from the server's tracked x).
+5b. **Phases** (match_config `phases`, from the players; `config.phases`). `rally.phase` is the
+   phase the rally starts in; `ext.set` counts the set-break changeovers inside the match phase
+   (Astra's own set number is kept as `ext.astra_set`). Only match-phase rallies enter the score
+   model (also the reliability calibration and the format choice); the match phase's end closes its
+   last set. A `complete` match phase constrains the set winners: every set is fitted conditioned on
+   either winner (`SetModel(end_weights=...)`: the set-winning point, seen or missed, is weighted by
+   its winner) and only the set-winner sequences of a finished best-of-N match are combined
+   (`score_model.match_outcomes`; 2 sets of best-of-3 -> AA or BB). `phases[].result` (the players'
+   result, e.g. `{"winner_team": "A", "sets_won": [2, 0]}`) filters them further (hard constraint).
+   The most probable sequence conditions every set's path and marginals; `ext.fuse.score.match`
+   lists the sequences with their posterior, and `sets[].p_won_independent` what each set's evidence
+   alone says (the report shouts when that is not a finished match). Rallies outside the match get
+   no winner or score (`prov.winner_team.rule = "not_scored"`, evidence kept in `sources`).
 7. **Segments.** Warm-up up to the first play segment; play = rally window +- 0.4 s; the rest is
    dead, except overview changeovers and breaks.
 8. **Validate and save.** `model.validate` must report no errors, or nothing is written. The report
@@ -441,6 +454,13 @@ disagreed. Fuse v2 without endings (after the review fixes):
   about 1791 s (between R050 and R051, no Astra rally), so R051 (deuce side) is the 40-40 golden
   point; endings sees the near pair celebrate and tap rackets after it, and the players leave for
   the changeover. Sets now **6-3, 7-5, 4-5 (set 3 unfinished)**.
+
+* Phases (2026-12-17). The player says: warm-up, set 1, change ends, set 2, match over (the same
+  team won both), then partners swapped and hit about without a score. The old "set 3" (70 rallies
+  after the second changeover, P1+P4 vs P2+P3) is now the practice phase. With match-phase rallies
+  only, each set's evidence alone gives set 1 to A at 0.64 and set 2 at 0.999; with the finished
+  match constraint and the given result (A 2-0): **6-3, 7-5**, team A (P1+P2). Earlier runs that
+  calibrated on the practice rallies too gave set 1 as 3-6 or 6-3 depending on the run.
 
 ## Known limits
 

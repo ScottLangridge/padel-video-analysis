@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Canonical match data model (padel-match/2). The spec is docs/SCHEMA.md.
+"""Canonical match data model (padel-match/3). The spec is docs/SCHEMA.md.
 
 Stdlib only, so it runs with any python3 (venv or system).
 
@@ -34,8 +34,8 @@ if os.path.dirname(os.path.abspath(__file__)) not in sys.path:
     sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import score  # noqa: E402  (the score tally that follows corrected winners; standard library only)
 
-SCHEMA = "padel-match/2"
-OLD_SCHEMAS = ("padel-match/1",)     # upgrade() converts these
+SCHEMA = "padel-match/3"
+OLD_SCHEMAS = ("padel-match/1", "padel-match/2")     # upgrade() converts these
 TRACKS_SCHEMA = "padel-tracks/1"
 OVERRIDES_SCHEMA = "padel-overrides/1"
 
@@ -78,6 +78,8 @@ POINT_LABELS = ("0", "15", "30", "40", "AD")
 EVENT_TYPES = ("hit", "bounce", "wall", "net", "out")       # stored types
 WALLS = ("back_glass", "side_glass", "side_mesh", "unknown")
 SEGMENT_KINDS = ("warmup", "play", "dead", "changeover", "break", "unknown")
+# Session phases (SCHEMA.md §3.3): only rallies in a "match" phase (or without a phase) are points.
+PHASE_KINDS = ("warmup", "match", "practice")
 
 Vec2 = list  # [x, y]
 
@@ -187,6 +189,7 @@ class Rally(_Record):
     serving_team: Optional[str] = None       # summary
     sides: Optional[dict] = None             # {"A": "near"|"far", "B": ...}; None = unknown
     teams: Optional[dict] = None             # line-up {"A": [pid, pid], "B": [...]}; None = players[].team
+    phase: Optional[str] = None              # "match" | "practice" | "warmup"; None = match (SCHEMA.md §3.3)
     winner_team: Optional[str] = None
     end_reason: str = "unknown"
     last_hitter: Optional[str] = None        # summary
@@ -266,6 +269,7 @@ class Match(_Record):
     recorded_at: Optional[str] = None
     recorded_end: Optional[str] = None
     format: Optional[dict] = None    # scoring rules: golden_point, golden_point_by_set, sets, final_set
+    phases: Optional[list] = None    # [{kind, t0, t1, ...}] session phases (SCHEMA.md §3.3); None = all match
     video: Video = field(default_factory=Video)
     calibration: Optional[Calibration] = None
     teams: dict = field(default_factory=lambda: {"A": {"name": "Team A"}, "B": {"name": "Team B"}})
@@ -828,6 +832,11 @@ def rally_team_of(rally: dict, pid: Optional[str], fallback: Optional[str]) -> O
 # Load / save
 # ---------------------------------------------------------------------------
 
+# Does the rally belong to the scored match? Rallies in a practice or warm-up phase (`rally.phase`,
+# SCHEMA.md §3.3) are kept for playback but are never points. No phase = match.
+is_scored = score.is_scored
+
+
 def upgrade(m: dict) -> dict:
     """In place: convert an older match dict to the current schema (SCHEMA.md §14)."""
     if m.get("schema") == "padel-match/1":
@@ -837,6 +846,10 @@ def upgrade(m: dict) -> dict:
         cal = m.get("calibration")
         if cal is not None:
             cal.setdefault("camera", None)
+        m["schema"] = "padel-match/2"
+    if m.get("schema") == "padel-match/2":
+        # v3 adds session phases (`phases`, `rally.phase`). A v2 file has none: every rally is
+        # part of the match, which is what v2 meant.
         m["schema"] = SCHEMA
     return m
 
@@ -934,6 +947,27 @@ def validate(match: Match | dict) -> list:
                 isinstance(by, dict) and all(k.isdigit() and isinstance(v, bool) for k, v in by.items()))):
             err("format.golden_point_by_set must map set numbers (\"1\", \"2\", ...) to true/false")
 
+    phases = m.get("phases")
+    if phases is not None:
+        if not isinstance(phases, list):
+            err("phases must be a list or null")
+            phases = []
+        prev_t1 = -math.inf
+        for i, ph in enumerate(phases):
+            t0, t1 = (ph or {}).get("t0"), (ph or {}).get("t1")
+            if (ph or {}).get("kind") not in PHASE_KINDS:
+                err(f"phases[{i}].kind: {(ph or {}).get('kind')!r} not in {PHASE_KINDS}")
+            if not (isinstance(t0, (int, float)) and isinstance(t1, (int, float)) and t0 < t1):
+                err(f"phases[{i}]: needs numbers t0 < t1")
+                continue
+            if t0 < prev_t1 - 1e-6:
+                err(f"phases[{i}] overlaps the previous phase")
+            if t0 < 0 or t1 > dur + 1e-6:
+                err(f"phases[{i}]: [{t0}, {t1}] outside [0, {dur}]")
+            prev_t1 = t1
+        if phases and not any((ph or {}).get("kind") == "match" for ph in phases):
+            warn("phases has no match phase: no rally is a point")
+
     def in_time(t, what):
         if t is None:
             return
@@ -1014,6 +1048,9 @@ def validate(match: Match | dict) -> list:
         enum(r.get("serving_team"), TEAMS, f"{w}.serving_team")
         enum(r.get("end_reason"), END_REASONS, f"{w}.end_reason", nullable=False)
         enum(r.get("error_type"), ERROR_TYPES, f"{w}.error_type")
+        enum(r.get("phase"), PHASE_KINDS, f"{w}.phase")
+        if not is_scored(r) and (r.get("winner_team") is not None or r.get("score_before") is not None):
+            warn(f"{w}: phase {r['phase']!r} (not scored) but it has a winner_team or score_before")
         for flag in ("not_a_point", "verified"):
             if flag in r and not isinstance(r[flag], bool):
                 err(f"{w}.{flag}: {r[flag]!r} is not true / false")

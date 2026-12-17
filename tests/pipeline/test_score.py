@@ -85,7 +85,11 @@ def test_reproduces_fuse():
         m = raw(p)
         snap = S.pipeline_snapshot(m)
         t = S.tally(S.build_plan(snap["rallies"], m.get("format"), snap["setFinals"]), snap["rallies"])
-        bad = [r["id"] for r in m["rallies"] if t["rallies"][r["id"]]["score_before"] != r.get("score_before")]
+        bad = [r["id"] for r in m["rallies"] if S.is_scored(r)
+               and t["rallies"][r["id"]]["score_before"] != r.get("score_before")]
+        # rallies outside the match phases (practice, warm-up) are not tallied and have no score
+        assert all(r["id"] not in t["rallies"] and r.get("score_before") is None
+                   for r in m["rallies"] if not S.is_scored(r))
         assert not bad, f"{p.parent.name}: {len(bad)} differ, first {bad[:3]}"
         assert not any(x["reconciled"] or x["reanchored"] for x in t["rallies"].values())
     m = raw(REAL)

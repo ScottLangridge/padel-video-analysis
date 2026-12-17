@@ -292,10 +292,14 @@ export function tally(plan, rallies) {
   return { rallies: res, sets };
 }
 
-/** The pipeline's score inputs, taken from the rallies before any override is applied. */
+/** A rally of the scored match: no `phase`, or phase "match" (SCHEMA.md §3.3). Practice and
+ *  warm-up rallies are never tallied and keep their score_before. Same as score.py is_scored. */
+export const isScored = (r) => r?.phase == null || r.phase === "match";
+
+/** The pipeline's score inputs, taken from the (scored) rallies before any override is applied. */
 export function pipelineSnapshot(m) {
   return {
-    rallies: (m.rallies ?? []).map((r) => ({
+    rallies: (m.rallies ?? []).filter(isScored).map((r) => ({
       id: r.id, score_before: r.score_before ? structuredClone(r.score_before) : null,
       prov: r.prov?.score_before ? structuredClone(r.prov.score_before) : null,
       act: pipelineAct(r), serving_team: r.serving_team ?? null,
@@ -306,7 +310,7 @@ export function pipelineSnapshot(m) {
 
 /** Do the corrections change what the tally counts? (a manual winner, an added or deleted rally) */
 export function needsRescore(m, snap) {
-  const rs = m.rallies ?? [];
+  const rs = (m.rallies ?? []).filter(isScored);
   if (rs.some(isManualWinner)) return true;
   const ids = new Set((snap?.rallies ?? []).map((r) => r.id));
   return rs.length !== ids.size || rs.some((r) => !ids.has(r.id));
@@ -326,8 +330,9 @@ const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 export function rescore(m, snap) {
   if (!snap) return null;
   const pipe = new Map(snap.rallies.map((r) => [r.id, r]));
+  const scored = (m.rallies ?? []).filter(isScored);
   if (!needsRescore(m, snap)) {
-    for (const r of m.rallies ?? []) {
+    for (const r of scored) {
       const p = pipe.get(r.id);
       if (!p || r.prov?.score_before?.source !== "recomputed") continue;
       r.score_before = p.score_before ? structuredClone(p.score_before) : null;
@@ -337,10 +342,10 @@ export function rescore(m, snap) {
     return null;
   }
   snap.plan ??= buildPlan(snap.rallies, { format: m.format, setFinals: snap.setFinals });
-  const result = tally(snap.plan, (m.rallies ?? []).map((r) => ({ id: r.id, act: tallyAct(r, pipe.get(r.id)?.act) })));
+  const result = tally(snap.plan, scored.map((r) => ({ id: r.id, act: tallyAct(r, pipe.get(r.id)?.act) })));
   const manualGames = new Set();
-  for (const r of m.rallies ?? []) if (isManualWinner(r) && result.rallies.has(r.id)) manualGames.add(result.rallies.get(r.id).game);
-  for (const r of m.rallies ?? []) {
+  for (const r of scored) if (isManualWinner(r) && result.rallies.has(r.id)) manualGames.add(result.rallies.get(r.id).game);
+  for (const r of scored) {
     if (r.prov?.score_before?.source === "manual") continue;          // a hand-set score wins
     const x = result.rallies.get(r.id), p = pipe.get(r.id);
     const sb = x?.score_before ?? null;

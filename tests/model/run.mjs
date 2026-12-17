@@ -43,6 +43,11 @@ for (let i = 0; i < cases.length; i++) {
 }
 const res = Object.fromEntries(js.map((r) => [r.name, r]));
 const rally = (r, id) => r.rallies.find((x) => x.id === id);
+{ // session phases (SCHEMA.md §3.3): v2 upgrades to v3; a practice rally is never a point
+  const ph = rally(res["rally moved to the practice phase"], "R003");
+  check(ph.phase === "practice" && !isPoint(ph) && !isPoint({ ...ph, winner_team: "A", prov: { winner_team: { source: "manual" } } }), "practice rally is not a point, even with a manual winner");
+  check(upgrade({ schema: "padel-match/2" }).schema === "padel-match/3" && upgrade({ schema: "padel-match/1" }).schema === "padel-match/3", "upgrade /1 and /2 -> /3");
+}
 
 // --- regressions (JS side; parity makes them hold in Python too)
 console.log("regressions");

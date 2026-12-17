@@ -15,6 +15,8 @@ order (one of the 8 orders of the 4 players, fixed for the set). Each Astra rall
            state implies (even number of points played in the game or tie-break -> deuce)
 
 At the end of the set the state must be DONE (a set that ends unfinished pays P_UNFINISHED).
+`end_weights` (wA, wB) weighs the set-winning point by the team that won it: (1, 0) conditions a
+set on team A winning it (fuse uses it for a match known to be complete, `match_outcomes`).
 Forward-backward gives the marginals (winner, not-a-point, missed points, pre-rally state);
 Viterbi gives the jointly most likely path, from which `score_before` is replayed.
 """
@@ -229,25 +231,37 @@ class StateSpace:
             self.game_start[i] = s[2] + s[3] == 0
         # gap_paths[i] = [(j, k, crossed, weight)]: the states k missed points lead to from i;
         # weight = sum over paths of 0.5^k (winners of missed points are 50/50); crossed = a game
-        # ended in the gap (the rally before ended one, or a missed point did)
-        self.gap_paths = []
+        # ended in the gap (the rally before ended one, or a missed point did).
+        # gap_win[i][n] = (weight won by A, by B) of entry n when it ends the set (j = DONE)
+        # inside the gap (who won the missed set point), else None
+        self.gap_paths, self.gap_win = [], []
         for i in range(n):
             if self.succ[i] is None:
                 self.gap_paths.append([(i, 0, True, 1.0)])
+                self.gap_win.append([None])
                 continue
-            ent = [(i, 0, self.game_start[i], 1.0)]
-            frontier = {(i, self.game_start[i]): 1.0}
+            ent, win = [(i, 0, self.game_start[i], 1.0)], [None]
+            frontier = {(i, self.game_start[i], None): 1.0}
             for k in range(1, MAX_MISSED + 1):
                 nxt = {}
-                for (j, c), w in frontier.items():
+                for (j, c, wt), w in frontier.items():
                     if self.succ[j] is None:
                         continue
-                    for j2 in self.succ[j]:
-                        key = (j2, c or j2 == self.done or self.game_start[j2])
+                    for team, j2 in zip("AB", self.succ[j]):
+                        key = (j2, c or j2 == self.done or self.game_start[j2], team if j2 == self.done else None)
                         nxt[key] = nxt.get(key, 0.0) + 0.5 * w
-                ent += [(j2, k, c, w) for (j2, c), w in sorted(nxt.items())]
+                merged = {}
+                for (j2, c, team), w in nxt.items():
+                    m = merged.setdefault((j2, c), [0.0, 0.0, 0.0])
+                    m[0] += w
+                    if team:
+                        m[1 if team == "A" else 2] += w
+                for (j2, c), (w, wa, wb) in sorted(merged.items()):
+                    ent.append((j2, k, c, w))
+                    win.append((wa, wb) if j2 == self.done else None)
                 frontier = nxt
             self.gap_paths.append(ent)
+            self.gap_win.append(win)
 
 
 class _Emit:
@@ -302,10 +316,26 @@ class SetModel:
     fragment had lower evidence on court7: -721 vs -712)."""
 
     def __init__(self, obs: list, lineup: dict, golden: bool, open_gap: tuple, close_gap: tuple,
-                 p_unfinished: float, close_informative: bool = False):
+                 p_unfinished: float, close_informative: bool = False, end_weights: tuple | None = None):
         self.obs, self.lineup = obs, lineup
         self.ss = StateSpace.get(golden)
         self.p_unf = p_unfinished
+        # end_weights (wA, wB): factor on the set-winning point by its winner (None = 1, 1).
+        # gpaths[i] = [(j, k, crossed, forward weight, Viterbi factor)]: ss.gap_paths with the
+        # end weights applied (Viterbi follows one path: 0.5^k x the best allowed winner's weight)
+        ew = self.ew = tuple(end_weights) if end_weights else (1.0, 1.0)
+        self.gpaths = []
+        for ent, win in zip(self.ss.gap_paths, self.ss.gap_win):
+            row = []
+            for (j, k, c, w), wn in zip(ent, win):
+                if wn is None:
+                    row.append((j, k, c, w, 0.5 ** k))
+                    continue
+                fw = wn[0] * ew[0] + wn[1] * ew[1]
+                vf = 0.5 ** k * max(ew[0] if wn[0] > 0 else 0.0, ew[1] if wn[1] > 0 else 0.0)
+                if fw > 0:
+                    row.append((j, k, c, fw, vf))
+            self.gpaths.append(row)
         self.team_of = {p: t for t, ps in lineup.items() for p in ps}
         self.gp = [gap_table(*open_gap, informative=False, missed_scale=obs[0].missed_scale if obs else 1.0)] + \
             [gap_table(o.gap_s, o.uncovered_s, missed_scale=o.missed_scale) for o in obs[1:]]
@@ -323,15 +353,16 @@ class SetModel:
     def _gap(self, layer, T):
         pre = {}
         get = pre.get
-        gp = self.ss.gap_paths
+        gp = self.gpaths
         for s, v in layer.items():
-            for j, k, c, w in gp[s]:
+            for j, k, c, w, _vf in gp[s]:
                 pre[j] = get(j, 0.0) + v * T[k][c] * w
         return pre
 
     def _emit(self, pre, fac, f):
         fs, fa, fb = f
         succ, done = self.ss.succ, self.ss.done
+        ewa, ewb = self.ew
         out = {}
         get = out.get
         for s, v in pre.items():
@@ -339,8 +370,8 @@ class SetModel:
             out[s] = get(s, 0.0) + e * fs
             if s != done:
                 a, b = succ[s]
-                out[a] = get(a, 0.0) + e * fa
-                out[b] = get(b, 0.0) + e * fb
+                out[a] = get(a, 0.0) + e * fa * (ewa if a == done else 1.0)
+                out[b] = get(b, 0.0) + e * fb * (ewb if b == done else 1.0)
         return out
 
     @staticmethod
@@ -372,14 +403,15 @@ class SetModel:
         """Per-rally marginals from the forward layers (each step normalised locally)."""
         ss = self.ss
         tabs, layers, pres, last = fw
-        succ, done, gp = ss.succ, ss.done, ss.gap_paths
+        succ, done, gp = ss.succ, ss.done, self.gpaths
+        ewa, ewb = self.ew
 
         def back_gap(beta_pre, layer, T):
             """beta over a layer before a gap; also sum alpha T beta per number of missed points."""
             out, per_k = {}, [0.0] * (MAX_MISSED + 1)
             for s, a in layer.items():
                 tot = 0.0
-                for j, k, c, w in gp[s]:
+                for j, k, c, w, _vf in gp[s]:
                     t = T[k][c] * w * beta_pre.get(j, 0.0)
                     tot += t
                     per_k[k] += a * t
@@ -403,7 +435,8 @@ class SetModel:
                 ta = tb = 0.0
                 if s != done:
                     a, b = succ[s]
-                    ta, tb = fa * beta.get(a, 0.0), fb * beta.get(b, 0.0)
+                    ta = fa * beta.get(a, 0.0) * (ewa if a == done else 1.0)
+                    tb = fb * beta.get(b, 0.0) * (ewb if b == done else 1.0)
                 bp = e * (ts + ta + tb)
                 beta_pre[s] = bp
                 sp[s] = v * bp
@@ -431,13 +464,14 @@ class SetModel:
         """The most likely path: per rally the act, the pre-rally state and the missed points."""
         ss = self.ss
         tabs = tabs or self._emit_tables(order)
-        succ, done, gp = ss.succ, ss.done, ss.gap_paths
+        succ, done, gp = ss.succ, ss.done, self.gpaths
+        ewa, ewb = self.ew
 
         def gap_max(layer, T, end=None):
             pre = {}
             for s, v in layer.items():
-                for j, k, c, _w in gp[s]:
-                    x = v * T[k][c] * (0.5 ** k) * (end(j) if end else 1.0)   # one path: 0.5^k
+                for j, k, c, _w, vf in gp[s]:
+                    x = v * T[k][c] * vf * (end(j) if end else 1.0)   # one path: 0.5^k (x end weight)
                     if j not in pre or x > pre[j][0] * (1 + 1e-12):
                         pre[j] = (x, s, k)
             return pre
@@ -453,7 +487,8 @@ class SetModel:
                 cands = [("skip", s, e * fs)]
                 if s != done:
                     a, b = succ[s]
-                    cands += [("A", a, e * fa), ("B", b, e * fb)]
+                    cands += [("A", a, e * fa * (ewa if a == done else 1.0)),
+                              ("B", b, e * fb * (ewb if b == done else 1.0))]
                 for act, s2, x in cands:
                     if s2 not in out or x > out[s2][0] * (1 + 1e-12):
                         out[s2] = (x, s, act)
@@ -500,10 +535,11 @@ class SetModel:
 ORDER_MIN_WEIGHT = 1e-6              # orders below this (uniform prior) get no backward/Viterbi pass
 
 
-def fit_set(obs, lineup, golden, open_gap, close_gap, p_unfinished, orders=None, close_informative=False):
+def fit_set(obs, lineup, golden, open_gap, close_gap, p_unfinished, orders=None, close_informative=False,
+            end_weights=None):
     """Service orders of one set (default: all 8) -> {order: SetResult}; marginals and the MAP
-    path only for the orders that carry weight."""
-    m = SetModel(obs, lineup, golden, open_gap, close_gap, p_unfinished, close_informative)
+    path only for the orders that carry weight. end_weights: see SetModel."""
+    m = SetModel(obs, lineup, golden, open_gap, close_gap, p_unfinished, close_informative, end_weights)
     fws = {order: m.forward(order) for order in (orders or rotations(lineup))}
     zmax = max(lz for lz, _ in fws.values())
     out = {}
@@ -587,3 +623,28 @@ def choose_formats(ev_adv: list, ev_golden: list, p_switch: float):
         g = bp[g]
         out.append(g)
     return out[::-1]
+
+
+def match_outcomes(n_sets: int, best_of: int):
+    """Set-winner sequences of a best-of-`best_of` match that was played to its end in exactly
+    `n_sets` sets: the winner takes the last set and reaches ceil(best_of / 2) sets, the loser
+    stays below. [] when no complete match has that many sets."""
+    need = best_of // 2 + 1
+    out = []
+    for seq in itertools.product("AB", repeat=n_sets):
+        w = seq[-1]
+        if seq.count(w) == need and seq.count("B" if w == "A" else "A") < need:
+            out.append(seq)
+    return out
+
+
+def outcome_matches(seq, result: dict) -> bool:
+    """Does a set-winner sequence agree with a known result {winner_team?, sets_won? [A, B],
+    set_winners? ["A", ...]} (match_config phases[].result)? Keys that are absent do not constrain."""
+    if result.get("winner_team") and seq[-1] != result["winner_team"]:
+        return False
+    sw = result.get("sets_won")
+    if sw and [seq.count("A"), seq.count("B")] != list(sw):
+        return False
+    sw = result.get("set_winners")
+    return not sw or list(seq) == list(sw)

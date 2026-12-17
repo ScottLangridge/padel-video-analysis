@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Fusion stage: cached stage outputs -> data/<match>/match.json + tracks.json (padel-match/2).
+"""Fusion stage: cached stage outputs -> data/<match>/match.json + tracks.json (padel-match/3).
 
 Deterministic and re-runnable. Reads only cached outputs, never calls Astra or a detector:
 
@@ -36,6 +36,7 @@ from __future__ import annotations
 
 import argparse
 import bisect
+import itertools
 import datetime as dt
 import json
 import math
@@ -46,6 +47,7 @@ from collections import Counter
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
+import config as C  # noqa: E402  (pipeline/config.py, stdlib only)
 import model  # noqa: E402
 import score_model as SM  # noqa: E402
 
@@ -311,6 +313,8 @@ class Fuser:
             "shots": self.work / "shots.json",
         }
         self.cfg = cfg
+        # session phases (match_config `phases`, from the players): only match-phase rallies are scored
+        self.phases = C.phases(match_id) if (self.data / "match_config.json").exists() else None
         self.ann = read_json(self.paths["annotations"])
         self.ov = read_json(self.paths["overview"])
         self.cal = read_json(self.paths["calibration"])
@@ -1141,7 +1145,10 @@ class Fuser:
     # --- 6. score model
     def set_windows(self):
         """Rallies per set and the dead time that opens/closes each set (set breaks are the
-        changeovers marked set_break; the first set opens at the warm-up end)."""
+        changeovers marked set_break; the first set opens at the warm-up end). With phases, only
+        match-phase rallies, and a set also closes at the end of its match phase."""
+        if self.phases:
+            return self.phase_set_windows()
         cos = [c for c in (self.cfg.get("changeovers") or []) if c.get("set_break") is not False]
         sets = {}
         for r in self.rallies:
@@ -1158,7 +1165,64 @@ class Fuser:
             out.append({"set": sid, "rallies": rs, "lineup": rs[0]["teams"],
                         "open": (rs[0]["start_t"] - t_open, self.uncovered_s(t_open, rs[0]["start_t"])),
                         "close": (t_close - rs[-1]["end_t"], self.uncovered_s(rs[-1]["end_t"], t_close)),
-                        "last": i == len(ids) - 1, "at_break": i < len(cos)})
+                        "last": i == len(ids) - 1, "at_break": i < len(cos), "ends_match": False,
+                        "phase": None, "t0": t_open, "t1": t_close})
+        return out
+
+    def set_breaks_in(self, ph):
+        """The set-break changeovers inside a match phase, in time order."""
+        cos = [c for c in (self.cfg.get("changeovers") or []) if c.get("set_break") is not False]
+        return sorted((c for c in cos if ph["t0"] < c["t_from"] and c["t_to"] < ph["t1"]), key=lambda c: c["t_to"])
+
+    def assign_phases(self):
+        """rally.phase from match_config phases (the phase the rally starts in) and ext.set = the
+        set within the match phases (set-break changeovers inside a match phase; sets count on
+        across match phases). Without phases nothing changes (every rally is the match)."""
+        if not self.phases:
+            return
+        n_before = 0
+        spans = []          # (t0, t1, first set number, set breaks) per match phase
+        for ph in self.phases:
+            if ph["kind"] == "match":
+                brk = self.set_breaks_in(ph)
+                spans.append((ph, n_before + 1, brk))
+                n_before += len(brk) + 1
+        stats = Counter()
+        for r in self.rallies:
+            ph = C.phase_at(self.phases, r["start_t"])
+            r["phase"] = ph["kind"]
+            stats[ph["kind"]] += 1
+            r["ext"]["astra_set"] = r["ext"].get("set")
+            r["ext"]["set"] = None
+            for mph, first, brk in spans:
+                if mph is ph:
+                    r["ext"]["set"] = first + sum(r["start_t"] >= c["t_to"] for c in brk)
+        self.phase_stats = stats
+
+    def phase_set_windows(self):
+        out = []
+        match_phases = [ph for ph in self.phases if ph["kind"] == "match"]
+        for pi, ph in enumerate(match_phases):
+            brk = self.set_breaks_in(ph)
+            sets = {}
+            for r in self.scored:
+                if ph["t0"] <= r["start_t"] < ph["t1"] or C.phase_at(self.phases, r["start_t"]) is ph:
+                    sets.setdefault(r["ext"]["set"], []).append(r)
+            ids = sorted(sets)
+            first = ids[0] if ids else 1
+            for sid in ids:
+                rs = sets[sid]
+                i = sid - first                     # sets before it in this phase
+                t_open = ph["t0"] if i == 0 else brk[i - 1]["t_to"]
+                t_close = brk[i]["t_from"] if i < len(brk) else ph["t1"]
+                t_open, t_close = min(t_open, rs[0]["start_t"]), max(t_close, rs[-1]["end_t"])
+                ends = i >= len(brk)
+                out.append({"set": sid, "rallies": rs, "lineup": rs[0]["teams"],
+                            "open": (rs[0]["start_t"] - t_open, self.uncovered_s(t_open, rs[0]["start_t"])),
+                            "close": (t_close - rs[-1]["end_t"], self.uncovered_s(rs[-1]["end_t"], t_close)),
+                            "last": ends and pi == len(match_phases) - 1, "at_break": not ends,
+                            "ends_match": ends and bool(ph.get("complete")), "phase": ph,
+                            "t0": t_open, "t1": t_close})
         return out
 
     def set_end_prior(self, w):
@@ -1168,6 +1232,9 @@ class Fuser:
         changeover) is evidence about missed points like any other gap."""
         if w["at_break"] and self.cfg.get("set_breaks_complete"):
             return P_UNFINISHED_COMPLETE, True
+        if w.get("ends_match"):
+            # the match phase is `complete`: the match was played to its end, so its last set is finished
+            return P_UNFINISHED_COMPLETE, bool(self.cfg.get("set_breaks_complete"))
         return (P_UNFINISHED_LAST if w["last"] else P_UNFINISHED), False
 
     def observations(self, rs, rel):
@@ -1184,13 +1251,67 @@ class Fuser:
 
     def fit_match(self, windows, goldens, rel, orders=None):
         """The score model over every set (goldens: the scoring format per set); `orders` (one list
-        per set) restricts the service orders."""
-        fits = []
-        for i, w in enumerate(windows):
+        per set) restricts the service orders. A match phase that is `complete` (match_config
+        phases) constrains who won its sets: each set is fitted conditioned on either winner and
+        only the set-winner sequences of a finished best-of-N match are combined
+        (score_model.match_outcomes); the most probable one is used, the others are reported."""
+        def fit(i, w, ew=None):
             p_unf, close_inf = self.set_end_prior(w)
-            fits.append(SM.fit_set(self.observations(w["rallies"], rel), w["lineup"], goldens[i], w["open"], w["close"],
-                                   p_unf, orders[i] if orders else None, close_informative=close_inf))
-        return self.assemble(windows, fits)
+            return SM.fit_set(self.observations(w["rallies"], rel), w["lineup"], goldens[i], w["open"], w["close"],
+                              p_unf, orders[i] if orders else None, close_informative=close_inf, end_weights=ew)
+
+        groups = {}         # id(match phase) -> window indices, for complete match phases
+        for i, w in enumerate(windows):
+            if w.get("phase") is not None and w["phase"].get("complete"):
+                groups.setdefault(id(w["phase"]), []).append(i)
+        if not groups:
+            return self.assemble(windows, [fit(i, w) for i, w in enumerate(windows)])
+        cond = {}           # window index -> {"A": fits, "B": fits}
+        fits = [None] * len(windows)
+        for i, w in enumerate(windows):
+            if any(i in g for g in groups.values()):
+                cond[i] = {"A": fit(i, w, (1.0, 0.0)), "B": fit(i, w, (0.0, 1.0))}
+            else:
+                fits[i] = fit(i, w)
+        options = []        # per group: [(window indices, outcome)]
+        for idx in groups.values():
+            ph = windows[idx[0]]["phase"]
+            best_of = int(((ph.get("format") or {}).get("best_of")) or 3)
+            outs = SM.match_outcomes(len(idx), best_of)
+            known = ph.get("result")
+            if known and outs:
+                # the players' own result (match_config phases[].result) is a hard constraint
+                outs = [o for o in outs if SM.outcome_matches(o, known)]
+                if not outs:
+                    raise SystemExit(f"fuse: match_config result {known} is not possible for {len(idx)} sets "
+                                     f"of a finished best-of-{best_of} match")
+            if not outs:    # the phase holds more or fewer sets than a finished match can: no constraint
+                note = (f"match phase at {ph['t0']} s: {len(idx)} sets cannot be a finished "
+                        f"best-of-{best_of} match; set winners left unconstrained")
+                if note not in self.report["notes"]:
+                    self.report["notes"].append(note)
+                outs = [tuple(x) for x in itertools.product("AB", repeat=len(idx))]
+            options.append([(idx, o) for o in outs])
+        results = []
+        for combo in itertools.product(*options):
+            fl = list(fits)
+            for idx, o in combo:
+                for i, team in zip(idx, o):
+                    fl[i] = cond[i][team]
+            results.append((combo, self.assemble(windows, fl)))
+        z = SM.lse([r["log_evidence"] for _, r in results])
+        best_combo, res = max(results, key=lambda cr: cr[1]["log_evidence"])
+        res["log_evidence"] = z         # the evidence of the match, summed over its possible outcomes
+        res["outcomes"] = sorted(({"sets": [t for _, o in combo for t in o],
+                                   "p": math.exp(r["log_evidence"] - z)} for combo, r in results),
+                                 key=lambda d: -d["p"])
+
+        def lz(f):
+            return SM.lse([x.log_z for x in f.values()])
+        # each set on its own (no match constraint): P(A won it | that set's evidence, finished)
+        res["independent_p_won_a"] = {windows[i]["set"]: 1 / (1 + math.exp(min(700, lz(c["B"]) - lz(c["A"]))))
+                                      for i, c in cond.items()}
+        return res
 
     @staticmethod
     def assemble(windows, fits):
@@ -1263,7 +1384,7 @@ class Fuser:
         windows = self.set_windows()
         # reliability per (source, bin): prior = the mean stated confidence in the bin
         stated = {}
-        for r in self.rallies:
+        for r in self.scored:
             for name, _, c in r["_src"]:
                 if name == "adjudication":
                     continue
@@ -1274,7 +1395,7 @@ class Fuser:
         self.rel_prior.update({"server:right": SERVER_REL, "server:partner": SERVER_PARTNER})
         self.rel_n.update({"server:right": OBS_PRIOR_N, "server:partner": OBS_PRIOR_N})
         side_prior = {}
-        for r in self.rallies:
+        for r in self.scored:
             if r["_serve"]["side"]:
                 side_prior.setdefault("side:" + r["_serve"]["side_cat"], []).append(r["_serve"]["side_rel"])
                 stated.setdefault("side:" + r["_serve"]["side_cat"], []).append(1)
@@ -1405,9 +1526,12 @@ class Fuser:
             completed.append(final)
             sg = [g for g in games if g["set"] == w["set"]]
             p_set = {"A": sum(p["set_won_A"] for p in post), "B": sum(p["set_won_B"] for p in post)}
+            p_ind = (res.get("independent_p_won_a") or {}).get(w["set"])
             sets_summary.append({
                 "set": w["set"], "games": final, "finished": best.end_state == SM.DONE,
+                "t0": r3(w["t0"]), "t1": r3(w["t1"]),
                 "p_won": {k: r3(v) for k, v in p_set.items()},
+                **({"p_won_independent": {"A": r3(p_ind), "B": r3(1 - p_ind)}} if p_ind is not None else {}),
                 "order": list(order), "order_weight": r3(wts[order]), "games_played": len(sg),
                 "games_raw_fit": sum(g["raw_ok"] and not g["missed"] and not g["skips"] for g in sg),
                 "games_complete": sum(not g["missed"] and not g["skips"] for g in sg),
@@ -1423,6 +1547,64 @@ class Fuser:
             del g["conf"], g["key"]
         self.score_info["sets"] = sets_summary
         self.score_info["games"] = games
+        if res.get("outcomes"):
+            # the set winners each set's evidence alone prefers, against the finished-match constraint
+            alone = [("A" if s["p_won_independent"]["A"] >= 0.5 else "B") for s in sets_summary if "p_won_independent" in s]
+            best_o = res["outcomes"][0]
+            self.score_info["match"] = {
+                "outcomes": [{"sets": o["sets"], "p": r3(o["p"])} for o in res["outcomes"]],
+                "set_winners": best_o["sets"], "winner": best_o["sets"][-1], "p": r3(best_o["p"]),
+                "independent_set_winners": alone,
+                "independent_consistent": alone in [o["sets"] for o in res["outcomes"]],
+                "note": "the match phase is complete (match_config phases): only set-winner sequences of a "
+                        "finished match are possible; each set's score is conditioned on the most probable one"}
+            if not self.score_info["match"]["independent_consistent"]:
+                msg = (f"set winners from each set's evidence alone ({''.join(alone)}) are not a finished match; "
+                       f"the match constraint chose {''.join(best_o['sets'])} (p {best_o['p']:.3f})")
+                self.report["notes"].append("MATCH CONSTRAINT OVERRODE THE SET EVIDENCE: " + msg)
+                print("fuse: WARNING:", msg, file=sys.stderr)
+
+    def unscored_rallies(self):
+        """Rallies outside the match phases (practice, warm-up; match_config phases) are kept and
+        viewable but are not points: no winner, no score. Their winner evidence stays in
+        prov.winner_team (candidates, sources) and ext (ending, ball_ending)."""
+        for r in self.rallies:
+            if model.is_scored(r):
+                continue
+            r["winner_team"], r["confidence"], r["score_before"] = None, None, None
+            pw = r["prov"].setdefault("winner_team", {"source": "fused", "candidates": {}})
+            pw.update(confidence=None, rule="not_scored",
+                      note=f"{r['phase']} phase (match_config phases): not a point, no score was kept; "
+                           "the winner evidence is kept in candidates / sources")
+            pw["sources"] = [{"source": n, "winner": w, "confidence": r3(c)} for n, w, c in r.get("_src") or []]
+            r["prov"]["score_before"] = {"source": "fused", "confidence": None,
+                                         "note": f"{r['phase']} phase: not scored"}
+            r["ext"].pop("score", None)
+            r["ext"]["flags"] = [f for f in r["ext"]["flags"] if f not in (
+                "suspected_not_a_point", "suspected_missing_point_before", "map_winner_differs_from_posterior",
+                "winner_changed_by_score_model", "after_reconstructed_set_end")]
+
+    def phases_out(self):
+        """match.json `phases`: match_config phases, the match phases with their sets (times and
+        games from the score model) and result."""
+        if not self.phases:
+            return None
+        sets = (self.score_info or {}).get("sets") or []
+        out = []
+        for ph in self.phases:
+            d = {k: ph[k] for k in ("kind", "t0", "t1", "format", "complete", "note") if k in ph}
+            if ph.get("result"):
+                d["result_given"] = ph["result"]       # the players' result (a hard constraint on the score model)
+            d["t0"], d["t1"] = r3(ph["t0"]), r3(ph["t1"])
+            if ph["kind"] == "match":
+                mine = [x for x in sets if ph["t0"] <= x["t0"] < ph["t1"]]
+                d["sets"] = [{"set": x["set"], "t0": x["t0"], "t1": x["t1"], "games": x["games"],
+                              "finished": x["finished"]} for x in mine]
+                mt = (self.score_info or {}).get("match")
+                if mt and ph.get("complete"):
+                    d["result"] = {"winner": mt["winner"], "sets": [x["games"] for x in mine], "p": mt["p"]}
+            out.append(d)
+        return out
 
     # --- 6. ball
     def ball_events(self):
@@ -1698,6 +1880,8 @@ class Fuser:
     def run(self, quiet=False):
         dur = self.source["duration"]
         self.build()
+        self.assign_phases()
+        self.scored = [r for r in self.rallies if model.is_scored(r)]
         self.choose_hitters()
         self.summaries_and_checks()
         self.serve_geometry()
@@ -1707,6 +1891,7 @@ class Fuser:
             self.score()
         else:
             self.no_astra_rallies()
+        self.unscored_rallies()
         ball_events, ball_stats = self.ball_events()
         # the ball sees the real end of a point; Astra's end time is approximate: extend the rally
         # window to cover its ball events (validate allows 0.5 s of slack)
@@ -1744,10 +1929,12 @@ class Fuser:
         match = {
             "schema": model.SCHEMA, "id": self.id, "title": self.title,
             "recorded_at": self.recorded[0], "recorded_end": self.recorded[1],
-            "format": {"golden_point": self.score_info["golden_point"], "sets": 3, "final_set": "set",
+            "format": {"golden_point": self.score_info["golden_point"], "sets": self.best_of(),
+                       "final_set": self.final_set(),
                        "golden_point_by_set": self.score_info["golden_point_by_set"],
                        "ext": {"note": "golden_point_by_set: the scoring format that fits each set (fuse score model)"}},
             "video": {"source": dict(self.source), "proxy": {"path": proxy_rel, **self.proxy}, "warmup_end": warmup_end},
+            **({"phases": self.phases_out()} if self.phases else {}),
             "calibration": cal,
             "teams": {"A": {"name": "Team A"}, "B": {"name": "Team B"}},
             "players": self.players(),
@@ -1803,6 +1990,16 @@ class Fuser:
             print(rep)
         return match
 
+    def _match_format(self):
+        ph = next((p for p in self.phases or [] if p["kind"] == "match"), None)
+        return (ph or {}).get("format") or {}
+
+    def best_of(self):
+        return int(self._match_format().get("best_of") or 3)
+
+    def final_set(self):
+        return self._match_format().get("final_set") or "set"
+
     def ensure_proxy_link(self, rel):
         link = ROOT / rel
         target = ROOT / "work" / "proxy" / self.proxy_file
@@ -1839,6 +2036,27 @@ class Fuser:
                        f"{'ACCEPTED' if r['winner_team'] == a['winner'] else 'rejected'}; {a['how']}")
         return out
 
+    def phase_report(self, R):
+        """The phases section of fuse_report.md (match_config phases), with the match outcome."""
+        if not self.phases:
+            return ["", "## Phases", "", "- no `phases` in match_config: every rally is part of the match"]
+        n = Counter(r.get("phase") for r in R)
+        lines = ["", "## Phases", "", "From match_config `phases` (the players' account; never inferred). "
+                 "Only match-phase rallies are points and enter the score model.", ""]
+        for ph in self.phases:
+            k = sum(1 for r in R if r.get("phase") == ph["kind"] and ph["t0"] <= r["start_t"] < ph["t1"])
+            lines.append(f"- {ph['kind']} {ph['t0']:.1f}-{ph['t1']:.1f} s: {k} rallies"
+                         + (f"; format {ph.get('format')}, complete {bool(ph.get('complete'))}" if ph["kind"] == "match" else ""))
+        lines.append(f"- rallies per phase: {dict(n)}")
+        mt = self.score_info.get("match")
+        if mt:
+            lines += [f"- match outcome (set winners): " + "; ".join(f"{''.join(o['sets'])} {o['p']}" for o in mt["outcomes"]),
+                      f"- **winner: team {mt['winner']}** (sets {' '.join(mt['set_winners'])}, p {mt['p']}); each set's "
+                      f"evidence alone prefers {' '.join(mt['independent_set_winners'])}"
+                      f" ({'consistent' if mt['independent_consistent'] else '**NOT a finished match: the constraint decided**'})"]
+        lines += [f"- {x}" for x in self.report["notes"]]
+        return lines
+
     def score_report(self, R):
         """The winner and score-model sections of fuse_report.md."""
         si, ss, es = self.score_info, self.serve_stats, self.evidence_stats
@@ -1847,7 +2065,7 @@ class Fuser:
         confs = [r["confidence"] for r in R if r["winner_team"]]
         bins = [(0.9, 1.01), (0.8, 0.9), (0.7, 0.8), (0.6, 0.7), (0.5, 0.6)]
         hist = ", ".join(f"{lo:.1f}-{min(hi, 1.0):.1f}: {sum(lo <= c < hi for c in confs)}" for lo, hi in bins)
-        sbc = [r["prov"]["score_before"]["confidence"] for r in R]
+        sbc = [r["prov"]["score_before"]["confidence"] for r in R if model.is_scored(r)]
         lines = ["## Winner evidence", "",
                  "Sources per rally (docs/PIPELINE.md fuse step 5): `astra` = the chunk answer's (last hitter, "
                  "end reason) rule, else its winner_team (dropped when the two disagree); `endings` = the "
@@ -1866,6 +2084,7 @@ class Fuser:
                  f"{ss.get('side_disagree', 0)}, tracks only {ss.get('side_geo_only', 0)}, Astra only "
                  f"{ss.get('side_astra_only', 0)}, none {ss.get('side_none', 0)}; server = deeper teammate in "
                  f"{ss.get('server_by_depth', 0)} rallies ({ss.get('server_depth_differs_from_hit', 0)} differ from the serve hit's player)",
+                 *self.phase_report(R),
                  "", "## Score model", "",
                  "HMM over padel score states per set (score_model.py): 8 service orders per set (prior: the "
                  "rotation continues across sets with unchanged partners), up to 2 missed points per gap "

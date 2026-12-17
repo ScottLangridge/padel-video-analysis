@@ -418,3 +418,19 @@
     is no fuse hook.
   Fuse was re-run on the v3 ball.json; scripts/test.sh passes (24 suites).
 - 09:28 User correction: warm-up → set 1 → ends swap → set 2 → match end (same team won both) → unscored practice with swapped partners. 'Set 3' is practice. Match-phases work started (schema phases, practice not points, Include-practice toggle).
+- Match phases done (pipeline + model + tally; web toggle and phase bands left as TODOs in TASKS.md):
+  - match_config `phases` (warm-up 0-537.5, match 537.5-3872.2 = start of the second changeover,
+    complete, best-of-3, result A 2-0 from the user; practice to the end). match.json padel-match/3
+    with `phases` (fuse adds each match phase's sets and result) and `rally.phase`.
+  - Score model: `SetModel(end_weights)` conditions a set on its winner (exact: Z(A)+Z(B)=Z,
+    tested); fuse combines only the set-winner sequences of a finished match
+    (`match_outcomes`) and filters them by the given result. Practice rallies are out of the
+    model, the EM calibration and the format choice.
+  - Result: 125 match rallies, 70 practice rallies. Sets **6-3, 7-5**, team A (P1+P2). Each set
+    alone: set 1 A 0.64, set 2 A 0.999 (consistent with the user; before, with practice in the
+    calibration, set 1 came out 3-6). Format: golden point both sets.
+  - Insights on match points only: recovery (P1 95 %, P2 46 %, P4 57 %), net presence (A 17 % vs
+    B 37 %), reaction delay (P4 0.53 s); observation: lob follow 13 %. Stamina rules now compare
+    set 1 with set 2 (rallies() = points): nothing significant. Coordination shows 2 pairings.
+  - Tests: score-model end weights, match outcomes, configured result reproduced (real-data
+    invariant), practice rallies never tallied (JS + parity cases), upgrade /1,/2 -> /3.

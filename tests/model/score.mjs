@@ -7,7 +7,7 @@ import { readFileSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
-import { applyOverrides, normalise, buildModel, upgrade } from "../../web/js/model.js";
+import { applyOverrides, normalise, buildModel, upgrade, isPoint } from "../../web/js/model.js";
 import { applyResult, revertResult } from "../../web/js/corrections.js";
 import * as S from "../../web/js/score.js";
 
@@ -226,6 +226,14 @@ console.log("corrections: real match invariants");
   check(del.rallies.every((r) => eq(r.score_before, orig.get(r.id).score_before)), "deleting the non-points changes no score");
 }
 
+// --- Practice and warm-up rallies (SCHEMA.md §3.3) are never tallied
+console.log("phases");
+{
+  const unscored = real.rallies.filter((r) => !S.isScored(r));
+  check(unscored.every((r) => r.score_before == null && r.winner_team == null), "unscored rallies have no score and no winner");
+  check(real.rallies.filter((r) => !S.isScored(r)).every((r) => !isPoint(r)), "isPoint excludes unscored rallies");
+}
+
 // --- Python / JS parity
 console.log("parity: python vs js");
 {
@@ -234,6 +242,7 @@ console.log("parity: python vs js");
   const firstSkip = real.rallies.find((r) => S.pipelineAct(r) === "skip")?.id ?? ids[0];
   const goldenPt = real.rallies.find((r) => isTeam(r.winner_team) && eq(r.score_before?.points, ["40", "40"])
     && S.goldenForSet(real.format, (r.score_before?.sets?.length ?? 0) + 1))?.id ?? ids[7];
+  const firstPractice = real.rallies.find((r) => !S.isScored(r))?.id ?? null;
   const cases = [
     { name: "real, no overrides", match: REAL, layers: [] },
     { name: "real, golden point flip", match: REAL, layers: [{ rallies: { [goldenPt]: { winner_team: "B" } } }] },
@@ -241,6 +250,9 @@ console.log("parity: python vs js");
     { name: "real, non-point given a winner", match: REAL, layers: [{ rallies: { [firstSkip]: { winner_team: "A" } } }] },
     { name: "real, late flips", match: REAL, layers: [{ rallies: { [ids.at(-60)]: { winner_team: "A" }, [ids.at(-55)]: { winner_team: "A" }, [ids.at(-50)]: { winner_team: "B" } } }] },
     { name: "real, delete and add", match: REAL, layers: [{ rallies: { [ids[1]]: null, R900: { start_t: real.rallies[2].start_t - 1, end_t: real.rallies[2].start_t - 0.5, winner_team: "A" } } }] },
+    ...(firstPractice ? [
+      { name: "real, practice rally given a winner", match: REAL, layers: [{ rallies: { [firstPractice]: { winner_team: "A" } } }] },
+      { name: "real, match rally moved to practice", match: REAL, layers: [{ rallies: { [ids[11]]: { phase: "practice" } } }] }] : []),
     { name: "synthetic, deuce flip", match: "synthetic", layers: [{ rallies: { R014: { winner_team: "B" } } }] },
     { name: "synthetic, revert to null", match: "synthetic", layers: [{ rallies: { R001: { winner_team: "A" } } }, { rallies: { R001: { winner_team: null } } }] },
   ];

@@ -4,7 +4,8 @@
 (`video.source.path`, `video.proxy.path`, `astra.source`, `activity_csv`), title and recording
 times, the Astra prompt descriptors that were actually sent (`players`), explicit overrides
 (`detect`, `warmup_end_s`, `lineups`), facts about the match (`set_breaks_complete`: ends changed only
-at set breaks, so a set that closes at one is complete; fuse's score model), and the canonical changeover
+at set breaks, so a set that closes at one is complete; fuse's score model), the session's structure
+(`phases`: warm-up / match / practice, from the players; see `phases()`), and the canonical changeover
 record (see `changeovers`). Everything else is read from the stage that owns it:
 
   line-ups (who partners whom, who is near)  players.json `lineups`  (detected by players.py)
@@ -16,6 +17,7 @@ Usage from a stage:
     cfg = C.load(match)                       # dict, {} parts when absent
     C.lineups(match) -> [{"from_s", "to_s", "teams", "near", "evidence"}]
     C.lineup_at(lus, t), C.team_of(lus, "P2", t)
+    C.phases(match) -> [{"kind", "t0", "t1", ...}] | None;  C.phase_at(phs, t)
 
 CLI:
     .venv/bin/python pipeline/config.py show [--match M]
@@ -32,6 +34,7 @@ from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
 CHANGEOVER_TOL_S = 2.0      # config record vs players.json: warn above this difference
+PHASE_KINDS = ("warmup", "match", "practice")
 
 
 def config_path(match: str) -> Path:
@@ -116,6 +119,44 @@ def warmup_end_s(match: str) -> float | None:
         return float(cfg["warmup_end_s"])
     ov = overview(match)
     return float(ov["warmup_end_s"]) if ov and ov.get("warmup_end_s") is not None else None
+
+
+def phases(match: str) -> list[dict] | None:
+    """The session's phases from match_config `phases`, or None when the config has none (then
+    every rally is treated as part of the match, as before phases existed).
+
+    [{"kind": "warmup"|"match"|"practice", "t0", "t1", "format"?, "complete"?, "note"?}], ordered,
+    not overlapping. Only the players know this (a casual session may stop counting the score
+    and keep hitting): it is never inferred. `match` phases are scored; `format.best_of` (default
+    3) and `complete: true` (the match was played to its end: the last set closes at the phase
+    end and the winner took the deciding set) feed fuse's score model. Rallies in other phases
+    are kept but are not points."""
+    raw = load(match).get("phases")
+    if not raw:
+        return None
+    out, prev = [], -float("inf")
+    for i, ph in enumerate(raw):
+        kind, t0, t1 = ph.get("kind"), ph.get("t0"), ph.get("t1")
+        if kind not in PHASE_KINDS:
+            raise SystemExit(f"match_config phases[{i}].kind {kind!r} not in {PHASE_KINDS}")
+        if not (isinstance(t0, (int, float)) and isinstance(t1, (int, float)) and t0 < t1):
+            raise SystemExit(f"match_config phases[{i}]: needs numbers t0 < t1, got {t0!r}, {t1!r}")
+        if t0 < prev - 1e-6:
+            raise SystemExit(f"match_config phases[{i}] starts at {t0} before the previous phase ends ({prev})")
+        prev = t1
+        out.append({**ph, "t0": float(t0), "t1": float(t1)})
+    if not any(p["kind"] == "match" for p in out):
+        raise SystemExit("match_config phases: no `match` phase")
+    return out
+
+
+def phase_at(phs: list[dict] | None, t: float) -> dict | None:
+    """The phase containing time t (a time in a gap between phases or past the end: the phase
+    that started last before it; before the first phase: the first). None without phases."""
+    if not phs:
+        return None
+    before = [p for p in phs if p["t0"] <= t]
+    return before[-1] if before else phs[0]
 
 
 def players_changeovers(pj: dict) -> list[dict]:
@@ -213,7 +254,7 @@ def main(argv=None) -> int:
     a = ap.parse_args(argv)
     m = a.match or default_match()
     if a.cmd == "show":
-        print(json.dumps({"config": load(m), "warmup_end_s": warmup_end_s(m),
+        print(json.dumps({"config": load(m), "warmup_end_s": warmup_end_s(m), "phases": phases(m),
                           "changeovers": changeovers(m), "lineups": lineups(m)}, indent=1))
         return 0
     pj = players_json(m)

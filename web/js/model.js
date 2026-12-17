@@ -12,9 +12,9 @@
 
 import { zoneOf, courtHalf, DATA_BASE, PLAYER_COLOURS, TEAM_NAMES } from "./config.js";
 import * as geo from "./geometry.js";
-import { pipelineSnapshot, rescore } from "./score.js";
+import { pipelineSnapshot, rescore, isScored } from "./score.js";
 
-export const SCHEMA = "padel-match/2";
+export const SCHEMA = "padel-match/3";
 const COLLECTIONS = ["players", "rallies", "shots", "events", "segments"];
 // A patch for an id that matches no record creates one only if it has these keys.
 const REQUIRED_TO_CREATE = {
@@ -154,8 +154,10 @@ export function finishModel(m) {
 export function upgrade(m) {
   if (m.schema === "padel-match/1") {
     if (m.calibration) m.calibration.camera ??= null;
-    m.schema = SCHEMA;
+    m.schema = "padel-match/2";
   }
+  // v3 adds session phases (`phases`, `rally.phase`); a v2 file has none: every rally is the match.
+  if (m.schema === "padel-match/2") m.schema = SCHEMA;
   return m;
 }
 
@@ -317,8 +319,16 @@ export function applyOverrides(match, ov, warnings = []) {
 
 export const isServeFault = (s) => s?.type === "serve" && (s.outcome === "fault" || ERROR_OUTCOMES.includes(s.outcome));
 
+/** Session phases (SCHEMA.md §3.3). A rally without `phase` belongs to the match. */
+export const PHASE_KINDS = ["warmup", "match", "practice"];
+export const phaseOf = (r) => r?.phase ?? "match";
+/** Rallies played outside the scored match (practice, warm-up): kept for playback, never points. */
+export const isPractice = (r) => !isScored(r);
+export { isScored };
+
 /**
- * Does this rally count as a point (in the score and in every stat)? A person's verdict
+ * Does this rally count as a point (in the score and in every stat)? Never outside the match
+ * phase (`rally.phase` practice / warm-up, whatever its winner). A person's verdict
  * `rally.not_a_point === true` (review queue) says no. Else a manual winner_team decides
  * (A/B = a point, null = not a point). Otherwise it is not a point when it is a let,
  * the pipeline adjudicated it not a point (`ext.flags`), or the pipeline's score path skipped
@@ -326,7 +336,7 @@ export const isServeFault = (s) => s?.type === "serve" && (s.outcome === "fault"
  * is merely unknown (no score model, e.g. a --no-astra run) still counts. SCHEMA.md §5.
  */
 export function isPoint(r) {
-  if (!r || r.not_a_point === true) return false;
+  if (!r || r.not_a_point === true || !isScored(r)) return false;
   if (r.prov?.winner_team?.source === "manual") return r.winner_team === "A" || r.winner_team === "B";
   if (r.end_reason === "let" && r.winner_team !== "A" && r.winner_team !== "B") return false;
   if ((r.ext?.flags ?? []).includes?.("adjudicated_not_a_point")) return false;

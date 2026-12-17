@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a plausible SYNTHETIC match (padel-match/2) so the web app can be built
+"""Generate a plausible SYNTHETIC match (padel-match/3) so the web app can be built
 before real pipeline output exists.
 
     python3 pipeline/synth.py                       # -> data/synthetic/match.json + tracks.json

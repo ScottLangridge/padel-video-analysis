@@ -83,7 +83,11 @@ assets/<video>.mp4  (1080p50, gitignored)
 
 ## Data quality, honestly
 
-On `court7_2026-12-16`: 195 rallies, 1323 shots, 3 sets with partners rotating in set 3.
+On `court7_2026-12-16`: warm-up, then a best-of-3 match that **P1+P2 (team A) won 6-3, 7-5**, then
+about 25 minutes of unscored practice with the partners swapped (P1+P4 vs P2+P3). 195 rallies
+(125 in the match, 70 in practice), 1307 shots. The session's phases come from the players
+(`phases` in `match_config.json`); practice rallies play in the Viewer but are not points and do
+not enter any stat.
 
 **Reliable**
 - **Rally segmentation**: start/end of every rally. Adjudication found no missed points.
@@ -95,8 +99,8 @@ On `court7_2026-12-16`: 195 rallies, 1323 shots, 3 sets with partners rotating i
 
 **Weaker, treat with care**
 - **Point winners** come from a model posterior: median confidence **0.97**, 132 of 187 above 0.9.
-  But **set 1 is uncertain** (the evidence fits 3-6 or 6-3 about equally), and set 3 is
-  unfinished in the recording. Unsure rallies are hatched on the ribbon.
+  Set 1 on its own evidence is uncertain (A 0.64); the result the players gave (A won 2-0) and
+  set 2 (A at 0.999) settle it as 6-3. Unsure rallies are hatched on the ribbon.
 - **Ball**: ~70–80 % of confident (conf ≥ 0.5) positions are on the ball (68 % clearly, more
   plausibly). Bounces at conf ≥ 0.5 are 95 % right. About half of play time has a confident
   position. The rest is physics fill, drawn dashed.

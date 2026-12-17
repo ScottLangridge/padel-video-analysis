@@ -1,4 +1,4 @@
-# Match data model (`padel-match/2`)
+# Match data model (`padel-match/3`)
 
 This is the one contract between the Python pipeline (`pipeline/`) and the
 browser app (`web/`). The pipeline writes it; the browser and every analysis
@@ -124,13 +124,14 @@ These rules decide how shots, events and rallies are written. They differ from t
 
 ```jsonc
 {
-  "schema": "padel-match/2",          // bump the major number on breaking changes; model.py upgrade() converts old files
+  "schema": "padel-match/3",          // bump the major number on breaking changes; model.py upgrade() converts old files
   "id": "court7_2026-12-16",
   "title": "Court 7, Tue 16 Dec 2026, 20:00",
   "recorded_at": "2026-12-16T20:00:46",     // local wall-clock ISO 8601 (offset optional)
   "recorded_end": "2026-12-16T21:30:17",
   "format": { "golden_point": false, "golden_point_by_set": {"1": true, "2": false},
               "sets": 3, "final_set": "set" },   // optional: scoring rules (§5)
+  "phases":      [ ... ],   // §3.3, optional: warm-up / match / practice
   "video":       { ... },   // §3.1
   "calibration": { ... },   // §3.2  (null until calibrated)
   "teams":       { "A": {"name": "Team A"}, "B": {"name": "Team B"} },
@@ -196,6 +197,31 @@ take an optional `image_size` for pixels in another resolution.
   lens. It needs `distortion` (for `K`). `px_from_court3d` returns null behind the camera.
 * The top-level `H_px_to_court` stays the raw-pixel homography: an approximation for consumers that
   cannot use the helpers.
+
+### 3.3 `phases` (optional)
+
+The structure of the session, as the players describe it (match_config `phases`; it is never
+inferred). Absent or null: every rally belongs to the match (what `padel-match/2` meant).
+
+```jsonc
+"phases": [
+  { "kind": "warmup",   "t0": 0.0,    "t1": 537.5 },
+  { "kind": "match",    "t0": 537.5,  "t1": 3872.2, "format": { "best_of": 3, "final_set": "set" },
+    "complete": true,                                   // played to its end
+    "result_given": { "winner_team": "A", "sets_won": [2, 0] },   // the players' result, if given
+    "sets": [ { "set": 1, "t0": 537.5, "t1": 1822.4, "games": [6, 3], "finished": true }, ... ],  // fuse
+    "result": { "winner": "A", "sets": [[6, 3], [7, 5]], "p": 1.0 } },                           // fuse
+  { "kind": "practice", "t0": 3872.2, "t1": 5354.04, "note": "partners swapped, no score kept" }
+]
+```
+
+* `kind`: `warmup` | `match` | `practice`. Ordered by `t0`, not overlapping, inside `[0, duration]`.
+* `rally.phase` (optional, same enum; absent = `match`) is the phase the rally starts in. Only
+  match-phase rallies are points: a practice or warm-up rally has `winner_team: null` and
+  `score_before: null` (its winner evidence stays in `prov.winner_team.candidates` / `sources`),
+  `isPoint` / `model.is_scored` are false for it whatever its winner (a manual winner included),
+  and the score tally (`score.js` / `score.py`) skips it. Views may still play it.
+* `sets` and `result` are fuse outputs (score model); `result_given` echoes match_config.
 
 ## 4. `players`
 
@@ -602,6 +628,11 @@ warnings, and its exit code is non-zero if there are errors.
 * Add an analysis: create `web/js/analyses/<id>.js` as a pure function of the loaded match. It uses
   `match.index.*` and the track sampler.
 * Breaking change: bump the `schema` major number and extend `upgrade()` in `model.py` and `model.js`.
+
+### Changes from `padel-match/2`
+
+* `phases` (§3.3) and `rally.phase`: practice / warm-up rallies are kept but are not points.
+  `upgrade()` only re-tags a v2 file (no phases: every rally is the match).
 
 ### Changes from `padel-match/1`
 

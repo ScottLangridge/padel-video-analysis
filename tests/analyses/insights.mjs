@@ -344,7 +344,9 @@ if (existsSync(path.join(root, "data", REAL, "match.json"))) {
   const MV = run(RM, "movement");
   for (const [pid, p] of Object.entries(MV.players)) check(p.topSpeed.v > 3 && p.topSpeed.v < 7, `real ${pid}: top speed in the plausible padel range (${p.topSpeed.v?.toFixed(2)} m/s)`);
   const CO = run(RM, "coordination");
-  check(Object.keys(CO.pairs).length === 4, "real: four pairings (partners rotate in set 3)");
+  // one pairing per partnership that played points (practice rallies are not points)
+  const partnerships = new Set(RM.rallies.filter(isPoint).flatMap((r) => Object.values(r.teams ?? {}).map((ps) => [...ps].sort().join("+"))));
+  check(Object.keys(CO.pairs).length === partnerships.size, `real: one pairing per partnership that played points (${Object.keys(CO.pairs).length} vs ${partnerships.size})`);
   const RT = run(RM, "returns");
   check(Object.values(RT.players).every((p) => p.returns.v > 20 && p.depth.num > 20), "real: returns and depths per player");
 } else console.log("real match not present: skipped");

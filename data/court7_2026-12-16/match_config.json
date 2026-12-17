@@ -132,5 +132,38 @@
    "note": "set break: confirmed by the Astra overview (changeovers at 1837.5 / 3911.25 s, +-12.5 s) and stills; ends changed only at set breaks in this match"
   }
  ],
- "set_breaks_complete": true
+ "set_breaks_complete": true,
+ "phases": [
+  {
+   "kind": "warmup",
+   "t0": 0.0,
+   "t1": 537.5,
+   "note": "warm-up (Astra overview warm-up end); no score"
+  },
+  {
+   "kind": "match",
+   "t0": 537.5,
+   "t1": 3872.2,
+   "format": {
+    "best_of": 3,
+    "final_set": "set"
+   },
+   "complete": true,
+   "note": "the player: warm-up > set 1 > swap ends > set 2 > match end (the same team won both sets). Ends at the start of the second changeover (changeovers[1].t_from).",
+   "result": {
+    "winner_team": "A",
+    "sets_won": [
+     2,
+     0
+    ],
+    "source": "the player (user), 2026-12-17: the same team won both sets; set 2 is A 7-5 by the score model, so A won 2-0"
+   }
+  },
+  {
+   "kind": "practice",
+   "t0": 3872.2,
+   "t1": 5354.04,
+   "note": "the player: after the match the players swapped partners (P1+P4 vs P2+P3) and hit about without counting the score for the rest of the timeslot"
+  }
+ ]
 }

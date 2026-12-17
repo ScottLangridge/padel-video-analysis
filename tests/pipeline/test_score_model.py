@@ -120,15 +120,17 @@ def brute_force(m, order, obs):
         out = []
         for k in range(SM.MAX_MISSED + 1):
             for seq in itertools.product("AB", repeat=k):
-                cur, crossed, ok = s, s != SM.DONE and s[2] + s[3] == 0 or s == SM.DONE, True
+                cur, crossed, ok, f = s, s != SM.DONE and s[2] + s[3] == 0 or s == SM.DONE, True, 1.0
                 for w in seq:
                     if cur == SM.DONE:
                         ok = False
                         break
                     cur = sc.point(cur, w)
+                    if cur == SM.DONE:          # a missed set point: weighted by its winner
+                        f = m.ew[0 if w == "A" else 1]
                     crossed = crossed or cur == SM.DONE or cur[2] + cur[3] == 0
-                if ok:
-                    out.append((cur, k, T[k][crossed] * 0.5 ** k))
+                if ok and f > 0:
+                    out.append((cur, k, T[k][crossed] * 0.5 ** k * f))
         return out
 
     def rec(i, s, w, acts):
@@ -145,8 +147,9 @@ def brute_force(m, order, obs):
             e = srv_tabs[i](ss.idx[s2])
             rec(i + 1, s2, w * g * e * fs, acts + [("skip", k)])
             if s2 != SM.DONE:
-                rec(i + 1, sc.point(s2, "A"), w * g * e * fa, acts + [("A", k)])
-                rec(i + 1, sc.point(s2, "B"), w * g * e * fb, acts + [("B", k)])
+                for team, ft, ew in (("A", fa, m.ew[0]), ("B", fb, m.ew[1])):
+                    s3 = sc.point(s2, team)
+                    rec(i + 1, s3, w * g * e * ft * (ew if s3 == SM.DONE else 1.0), acts + [(team, k)])
 
     rec(0, (0, 0, 0, 0), 1.0, [])
     z = totals["z"]
@@ -167,6 +170,72 @@ def test_forward_backward_exact():
     for p, q in zip(post, bpost):
         for k in ("A", "B", "skip", "missed"):
             assert abs(p[k] - q[k]) < 1e-6, (k, p[k], q[k])
+
+
+def test_end_weights_split_the_evidence():
+    """Conditioning a set on its winner (end_weights): for a set that must finish (P(unfinished) 0)
+    Z(A wins) + Z(B wins) = Z, with missed set points in the closing gap included; the
+    conditioned Viterbi path ends with that team winning the set, also against the evidence."""
+    import math
+    pts = simulate(5, True)
+    obs = observe(pts, evidence=0.6)[:-1]     # the set point itself unseen: it falls in the closing gap
+    winner = pts[-1][0]
+    lz = {}
+    for ew in ((1.0, 0.0), (0.0, 1.0), (1.0, 1.0)):
+        m = SM.SetModel(obs, LINEUP, True, (30.0, 0.0), (30.0, 0.0), 0.0, end_weights=ew)
+        lz[ew], fw = m.forward(ORDER)
+        if ew == (1.0, 1.0):
+            continue
+        path, end, _ = m.viterbi(ORDER, fw[0])
+        assert end == SM.DONE
+        games = m.final_games(path)
+        assert games[0 if ew[0] else 1] > games[1 if ew[0] else 0], (ew, games)
+    za, zb, z = (math.exp(lz[k] - lz[(1.0, 1.0)]) for k in ((1.0, 0.0), (0.0, 1.0), (1.0, 1.0)))
+    assert abs(za + zb - z) < 1e-9, (za, zb, z)
+    assert (za > zb) == (winner == "A"), (winner, za, zb)
+
+
+def test_outcome_matches():
+    assert SM.outcome_matches(("A", "A"), {"winner_team": "A", "sets_won": [2, 0]})
+    assert not SM.outcome_matches(("B", "B"), {"winner_team": "A"})
+    assert not SM.outcome_matches(("A", "B", "A"), {"sets_won": [2, 0]})
+    assert SM.outcome_matches(("B", "A", "A"), {"set_winners": ["B", "A", "A"]})
+
+
+def test_configured_result_is_reconstructed():
+    """Real data invariant: when match_config gives a match phase's result, the fused match.json
+    reproduces it (winner and sets won), and practice rallies carry no winner or score."""
+    import json
+    from pathlib import Path
+    root = Path(__file__).resolve().parents[2]
+    for cfgp in sorted((root / "data").glob("*/match_config.json")):
+        mp = cfgp.parent / "match.json"
+        if not mp.exists():
+            continue
+        cfg, m = json.loads(cfgp.read_text()), json.loads(mp.read_text())
+        for ph in cfg.get("phases") or []:
+            res = ph.get("result")
+            if ph["kind"] != "match" or not res:
+                continue
+            out = next(p for p in m["phases"] if p["kind"] == "match" and abs(p["t0"] - ph["t0"]) < 1e-3)
+            games = [s["games"] for s in out["sets"]]
+            won = [sum(g[0] > g[1] for g in games), sum(g[1] > g[0] for g in games)]
+            assert all(s["finished"] for s in out["sets"]), out["sets"]
+            if res.get("sets_won"):
+                assert won == list(res["sets_won"]), (cfgp, games, res)
+            if res.get("winner_team"):
+                assert out["result"]["winner"] == res["winner_team"]
+                assert won["AB".index(res["winner_team"])] > won[1 - "AB".index(res["winner_team"])]
+        for r in m["rallies"]:
+            if r.get("phase") not in (None, "match"):
+                assert r["winner_team"] is None and r["score_before"] is None, r["id"]
+
+
+def test_match_outcomes():
+    assert SM.match_outcomes(2, 3) == [("A", "A"), ("B", "B")]
+    assert sorted(SM.match_outcomes(3, 3)) == [("A", "B", "A"), ("A", "B", "B"), ("B", "A", "A"), ("B", "A", "B")]
+    assert SM.match_outcomes(1, 3) == []
+    assert SM.match_outcomes(1, 1) == [("A",), ("B",)]
 
 
 def test_complete_set_closing_gap():

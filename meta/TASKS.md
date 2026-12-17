@@ -87,3 +87,12 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [x] Adjudication round 2 (8 calls, 516k): 7 of 19 flips accepted by the posterior
 - [~] Set-1 score investigation; robust score tests
 - [~] Ball v3 export + in-play phantom test + re-fuse
+
+## Match phases (2026-12-17, user correction: 2 sets, then unscored practice)
+- [x] `phases` in match_config / match.json (padel-match/3, upgrade path in model.py and model.js, parity case); `rally.phase`
+- [x] fuse: practice rallies kept, no winner or score; score model on match-phase rallies only (calibration too); finished-match constraint (best-of-3 in 2 sets -> AA/BB) and the players' `result` as a hard constraint -> 6-3, 7-5, team A
+- [x] isPoint / is_scored exclude practice (manual winner included); score tally skips practice (score.js / score.py)
+- [ ] Web: global "Include practice" toggle (default off): practice rallies into playback and non-score stats (hits, movement, heatmaps), never point-won stats. Plan: `match.includePractice` + util.js `playRallies` / `playShots` (playWindows, hits, movement, heatmap, zones), a worker message to recompute (like "rally"), the toggle in the shell state
+- [ ] Web: timeline phase bands (Warm-up / Set 1 / Set 2 / Practice from `match.phases[].sets`), practice rallies drawn distinct (hatched/grey) on the ribbon; condensed mode should skip practice unless the toggle is on
+- [ ] Web: Rallies table / Review queue: show the phase; keep practice out of the review queue
+- [ ] Check Highlights / Momentum / Serves on match-only data in the browser (they read `rallies()` = points, so practice is already out)

@@ -354,20 +354,26 @@ def tally(plan, rallies):
     return {"rallies": res, "sets": sets}
 
 
+def is_scored(r) -> bool:
+    """A rally of the scored match: no `phase`, or phase "match" (practice and warm-up rallies are
+    never tallied and keep their score_before; SCHEMA.md §3.3). Same as model.py is_scored."""
+    return (r or {}).get("phase") in (None, "match")
+
+
 def pipeline_snapshot(m: dict) -> dict:
-    """The pipeline's score inputs, from the rallies before any override is applied."""
+    """The pipeline's score inputs, from the (scored) rallies before any override is applied."""
     return {
         "rallies": [{"id": r.get("id"), "score_before": copy.deepcopy(r.get("score_before")),
                      "prov": copy.deepcopy((r.get("prov") or {}).get("score_before")),
                      "act": pipeline_act(r), "serving_team": r.get("serving_team")}
-                    for r in m.get("rallies") or []],
+                    for r in m.get("rallies") or [] if is_scored(r)],
         "setFinals": [list(s["games"]) if isinstance((s or {}).get("games"), list) else None
                       for s in (((m.get("ext") or {}).get("fuse") or {}).get("score") or {}).get("sets") or []],
     }
 
 
 def needs_rescore(m: dict, snap: dict) -> bool:
-    rs = m.get("rallies") or []
+    rs = [r for r in m.get("rallies") or [] if is_scored(r)]
     if any(_manual_winner(r) for r in rs):
         return True
     ids = {r["id"] for r in snap.get("rallies") or []}
@@ -384,7 +390,7 @@ def rescore(m: dict, snap: dict):
     if not snap:
         return None
     pipe = {r["id"]: r for r in snap["rallies"]}
-    rallies = m.get("rallies") or []
+    rallies = [r for r in m.get("rallies") or [] if is_scored(r)]
     if not needs_rescore(m, snap):
         for r in rallies:
             p = pipe.get(r.get("id"))
