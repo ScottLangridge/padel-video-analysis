@@ -42,6 +42,41 @@
    "P4"
   ]
  },
+ "lineups": [
+  {
+   "from_s": 0.0,
+   "teams": {
+    "A": [
+     "P1",
+     "P2"
+    ],
+    "B": [
+     "P3",
+     "P4"
+    ]
+   },
+   "relabel": {},
+   "evidence": "overview call 1 (match start)"
+  },
+  {
+   "from_s": 3905.0,
+   "teams": {
+    "A": [
+     "P1",
+     "P4"
+    ],
+    "B": [
+     "P2",
+     "P3"
+    ]
+   },
+   "relabel": {
+    "P2": "P4",
+    "P4": "P2"
+   },
+   "evidence": "partners rotate for set 3: source stills at 3960/4300/4650/4900/5000/5300 s"
+  }
+ ],
  "warmup_end_s": 537.5,
  "match_start_s": 550,
  "match_end_s": 5342.5,

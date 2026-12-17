@@ -209,3 +209,39 @@ Hit times were checked two ways. Stills were pulled at 10 fps around the claimed
 5. **Estimated cost of the base pass:** ~80 min of match at ~17k input tokens per minute is about **27–30 calls, ~1.4–1.5M input tokens (~0.35M of them cached) and ~50k output**. At API list prices that is about $10–11. Expect 1–2 h of wall time if calls run one at a time. This is spread over credit windows, so run it in batches of about 5 chunks and stop on exit code 3 (quota).
 6. Untested ideas that could cut cost further: fps 0.5 with audio, res 180, and dropping audio (it costs only ~7%, but it carries the hit timing, so keep it).
 
+
+## Full-match run (2026-12-17): recipe refinements
+
+Code: `pipeline/astra_annotate.py` (plan + resumable run loop), `pipeline/astra_merge.py` (deterministic merge from the cached answers). Prompts and schemas: `data/court7_2026-12-16/astra/prompts/`. Output: `data/court7_2026-12-16/astra/{overview,chunks,annotations}.json`. Progress log: `work/court7_2026-12-16/astra/STATUS.md`.
+
+### Overview (stage A)
+- 89 min of video in **2 calls** at fps 0.08 (one frame per 12.5 s), res 240, frames only, clip pre-scaled to 240p: 214 frames ≈ 49 MB of exec output per call, safely under the 64 MiB cap. One call at fps 0.1 would be ~123 MB, so it must be split anyway. Each call: ~54k input, ~1k output, ~2–4 min.
+- Gave: warmup end (537.5 s), match start (550 s), match end (5342.5 s), the 4 player descriptors with ids, break/changeover periods and both changeovers. The changeover times were confirmed with a free local check: an orange-pixel mask in the near and far halves of the court shows the orange player's end over time (scratch script, 1 frame/s).
+- **This match swaps ends only between sets** (at ~1837 s and ~3905 s), not after odd games. Do not hard-code the official rule.
+- Call 2 got the descriptors from call 1 in its prompt, so ids stay consistent across calls.
+
+### Chunks (stages B–D)
+- Activity (`work/activity.csv`) does not show dead-ball gaps clearly (hall-wide audio, walking between points looks like play). Chunks are cut at the quietest 5 s of `motion_near + 3*motion_far` in [150, 180] s, and **consecutive chunks overlap by 8 s**. The merge splits the overlap at its midpoint and stitches a rally seen by both chunks (serve fields from the chunk that saw the start, ending fields from the chunk that saw the end).
+- The tail of a play segment up to 190 s stays one chunk (190 s at fps 1, res 240, + audio ≈ 56 MB), so there are no tiny last chunks that pay 23k overhead for a few rallies.
+- Tell the model **which team is on which end in this chunk** and list the near and far players by clothing. Ask for the out wall **camera-relative** (`side_left_of_image`, ...) and convert to the hitter's left/right in the merge: the model does not have to reason about which way a far player faces.
+- Version prompts (`chunk_template_v2.txt`) instead of editing them: the prompt is part of the cache key. `astra_annotate.py run` does the chunks with no answer first, then re-does chunks that only have an older version.
+
+### Pilot (v1 prompt, 3 chunks) and the one tweak
+- Far-court hitter ids checked against source-resolution crops at 12 claimed hit times: **10 correct, 1 wrong (P3 given for a P4 volley), 1 ambiguous** (both far players at the ball). Near hitters were already 7/7 in the experiments.
+- Rally ends checked from frame grids at 5 rally ends: 4 plausible (net, winner, net, net), 1 undeterminable. Rally list matched exp 6 on the same window (1175–1320 s): same 5 serves.
+- Problem: **9/18 rallies had `winner_team: unknown`** (the final bounce is usually between 1 fps frames). v2 asks for a best judgement from cues (swing-and-miss, who stops first, reactions, who collects the ball) plus `end_confidence`, and lists players per end.
+
+### Full run results (v2 prompt, 30 chunks)
+- **36 calls this run** (2 overview, 3 pilot v1, 31 chunk v2 including one re-ask): **1.76M input tokens (0.50M cached), 91k output**. Per chunk: 47–51k input, 2.3–3.4k output, 3–6 min wall (slower than exp 6). The 30 chunk answers in use cost 1.48M input / 81k output. Credits did not run out (02:16–03:20).
+- Coverage: chunks span 99.6% of the planned play segments and 98.3% of the match (550–5342.5 s); the rest is the set breaks.
+- Merged: 200 rallies, 1361 hits. end_reason: net 80, winner 71, forced_error 27, out_back 12, out_right 2, unforced_error 1, double_fault 1, unknown 6. winner_team unknown on only 2 rallies (v1: half).
+- **One plumbing failure:** c16's exec script stopped after the first `video_view` page (12 frames, 11 s) and the model reported "pagination error" with `frames_complete=false`, exit code 0. The run loop now moves such answers to `work/<m>/astra/rejected/` and re-asks; the re-ask was complete. Always check `frames_complete`/notes.
+- **v1 vs v2 on the 3 pilot chunks:** the same 18 rallies; winners agree 9/9 where v1 gave one (v2 filled the other 9); hit player ids agree 118/125 (94%) on hits matched within 0.5 s. Same model twice, so this measures stability, not accuracy.
+- **Winners are the weak point.** Grouping rallies into games (one server per game) and testing the point winners against padel scoring: only **4 of 30 complete games fit** (3 valid, 1 golden-point 4-3); 11 have too few points for their winner, 12 too many. Causes: wrong winners (far-court endings are between 1 fps frames), some wrong far servers (P3/P4 at 240p), possibly missed short points. Two 7-point games ending 4-3 suggest golden-point scoring. `astra_merge.py` adds `winner_team_game_fit` (cheapest unique change of winners, cost = end_confidence) on 20 rallies, as a suggestion only. Stills could not settle most endings either (4 of 5 checked were undeterminable from frames).
+- Far-court hitter ids (v1 pilot, 12 checked on source crops): 10 right, 1 wrong, 1 ambiguous. A random sample of 8 v2 hits (4 near, 4 far): all 8 showed the named player swinging at that moment, so no phantom hits from other courts' sounds were seen.
+- **Partners rotate between sets in this match.** Set 3 (from ~3905 s) is P1 + P4 vs P2 + P3. The overview missed it (it described "orange and a dark-shirted partner"). The set-3 prompts named the near pair P1 + P2, and the model labels by end, so `astra_merge.py` swaps P2/P4 for set-3 chunks (`LINEUPS`). Check the line-up at every set start with a still before prompting.
+- **Hit times: keep Astra's own.** Do not snap them to local audio onsets (recipe step 3 above is withdrawn): the source audio is 8 kHz mono and hall-wide, ~1.4 onsets/s everywhere, r≈0.04 with on-court motion. Refine in fusion from visual ball direction changes.
+
+### Next time
+- Ask the overview to describe **each pair at every changeover** (who partners whom), not only which pair is near.
+- For winners, a second cheap pass could help: per rally, the 3 s after the last hit at fps 4–5 (res 240, ~15–20 frames, many rallies batched into one clip), asking only "where did the last ball go and who won". Game-scoring consistency is a good free metric to tell whether such a pass helps.

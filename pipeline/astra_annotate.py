@@ -126,8 +126,27 @@ def answer_path(c: dict, version: str) -> Path | None:
 
 
 def best_version(c: dict) -> str | None:
-    """Newest prompt version with a successful answer for this chunk."""
-    return next((v for v in reversed(PROMPTS) if answer_path(c, v)), None)
+    """Newest prompt version with a successful answer whose frames all arrived."""
+    return next((v for v in reversed(PROMPTS) if answer_complete(c, v)), None)
+
+
+def answer_complete(c: dict, version: str) -> bool:
+    p = answer_path(c, version)
+    return bool(p) and json.loads(p.read_text())["answer"].get("frames_complete", True)
+
+
+def reject(c: dict, version: str, why: str) -> None:
+    """Move a plumbing-failed answer (frames missing) out of the cache so the chunk can be re-asked.
+    Kept under work/<m>/astra/rejected/ for the record; its tokens stay in the ledger."""
+    p = answer_path(c, version)
+    if not p:
+        return
+    key = json.loads(p.read_text())["key"]
+    dst = WORK / "rejected" / f"{tag_of(c, version)}_{key}"
+    dst.mkdir(parents=True, exist_ok=True)
+    (WORK / "cache" / key).rename(dst / "cache")
+    p.rename(dst / p.name)
+    status_line(f"{c['id']} {version}: rejected cached answer {key} ({why}); will re-ask")
 
 
 def run_chunk(c: dict, version: str) -> dict:
@@ -163,6 +182,9 @@ def main() -> int:
             print(c["id"], best_version(c) or "todo")
         return 0
     # Chunks with no answer at all first, then chunks that only have an older version's answer.
+    for c in chunks:      # answers whose notes report missing frames are re-asked (once per run)
+        if answer_path(c, a.version) and not answer_complete(c, a.version):
+            reject(c, a.version, "frames_complete=false")
     todo = [c for c in chunks if not answer_path(c, a.version)]
     todo.sort(key=lambda c: best_version(c) is not None)
     for c in todo:

@@ -25,7 +25,27 @@ WORK = ROOT / "work" / MATCH / "astra"
 
 OVERVIEW_PARTS = ["overview_1", "overview_2"]
 OVERVIEW_STEP = 12.5     # s between overview frames (fps 0.08): pad play segments by one step
-TEAM_OF = {"P1": "A", "P2": "A", "P3": "B", "P4": "B"}
+# Who partners whom. The Astra overview assumed fixed teams; stills checked by Claude show the
+# partners rotate for set 3 (from the changeover at ~3905 s: orange P1 + black P4 near, pale P3 +
+# charcoal P2 far; stills at 3960, 4300, 4650, 4876-4968, 5000, 5300 s). The set-3 chunk prompts
+# described the near pair as P1+P2 and the far pair as P3+P4, and the model labels hitters by end,
+# so in set 3 its "P2" (near, not orange) is P4 and its "P4" (far, not pale) is P2. Team letters
+# keep "A = the team with P1", which is also the near team the prompts called A.
+LINEUPS = [
+    {"from_s": 0.0, "teams": {"A": ["P1", "P2"], "B": ["P3", "P4"]}, "relabel": {},
+     "evidence": "overview call 1 (match start)"},
+    {"from_s": 3905.0, "teams": {"A": ["P1", "P4"], "B": ["P2", "P3"]},
+     "relabel": {"P2": "P4", "P4": "P2"},
+     "evidence": "partners rotate for set 3: source stills at 3960/4300/4650/4900/5000/5300 s"},
+]
+
+
+def lineup_at(t: float) -> dict:
+    return [x for x in LINEUPS if t >= x["from_s"]][-1]
+
+
+def team_of(player: str, t: float) -> str:
+    return next((k for k, ps in lineup_at(t)["teams"].items() if player in ps), "unknown")
 
 
 # ----------------------------------------------------------------------------- overview
@@ -63,6 +83,7 @@ def merge_overview() -> dict:
         "time_basis": "source seconds; overview times are +-12.5 s (one frame step)",
         "players": first["players"],
         "teams": {"A": ["P1", "P2"], "B": ["P3", "P4"]},
+        "lineups": LINEUPS,
         "warmup_end_s": first["warmup_end_s"],
         "match_start_s": first["match_start_s"],
         "match_end_s": match_end,
@@ -113,9 +134,13 @@ def load_chunks() -> tuple[dict, list[dict]]:
 
 def absolute_rallies(c: dict) -> list[dict]:
     off, out = c["start_s"], []
+    rl = lineup_at(off)["relabel"]
     for r in c["answer"]["rallies"]:
-        hits = [{**h, "t": round(h["t"] + off, 2)} for h in r["hits"]]
-        out.append({**r, "start_s": round(r["start_s"] + off, 2), "end_s": round(r["end_s"] + off, 2),
+        hits = [{**h, "t": round(h["t"] + off, 2), "player": rl.get(h["player"], h["player"])}
+                for h in r["hits"]]
+        out.append({**r, "server": rl.get(r["server"], r["server"]),
+                    "last_hitter": rl.get(r["last_hitter"], r["last_hitter"]),
+                    "start_s": round(r["start_s"] + off, 2), "end_s": round(r["end_s"] + off, 2),
                     "serve_t": None if r["serve_t"] is None else round(r["serve_t"] + off, 2),
                     "hits": hits, "chunks": [c["id"]], "near_team": c["near_team"],
                     "_cut_start": r["start_s"] < EDGE and c["start_s"] > 0,
@@ -138,6 +163,115 @@ def stitch(a: dict, b: dict, mid: float) -> dict:
              chunks=a["chunks"] + b["chunks"], _cut_start=head["_cut_start"], _cut_end=tail["_cut_end"],
              notes=" | ".join(dict.fromkeys([a["notes"], b["notes"]])))
     return r
+
+
+def _game_ends_exactly(seq: tuple[str, ...]) -> bool:
+    """True if this point-winner sequence is one complete padel game ending on its last point.
+    4-3 ends the game (golden point: two 7-point games in this match suggest it); a 2-point lead
+    at >= 4 also ends it."""
+    pts = {"A": 0, "B": 0}
+    for j, w in enumerate(seq):
+        pts[w] += 1
+        hi, lo = max(pts.values()), min(pts.values())
+        done = (hi >= 4 and hi - lo >= 2) or (hi == 4 and lo == 3)
+        if done:
+            return j == len(seq) - 1
+    return False
+
+
+def game_fit(rs: list[dict]) -> list[str] | None:
+    """Cheapest change of point winners that makes the rallies one valid game. Cost of changing a
+    point = its end_confidence (0.5 if missing; 0 if the winner is unknown). Returns the fitted
+    winners, or None when two different fits tie (no unique answer) or n is out of range."""
+    pts = [r for r in rs if r["end_reason"] != "let"]
+    n = len(pts)
+    if not 4 <= n <= 14:
+        return None
+    best, best_cost, tie = None, float("inf"), False
+    for mask in range(1 << n):
+        seq = tuple("A" if mask >> k & 1 else "B" for k in range(n))
+        if not _game_ends_exactly(seq):
+            continue
+        cost = sum(0.0 if r["winner_team"] not in ("A", "B")
+                   else (r.get("end_confidence") or 0.5) if r["winner_team"] != w else 0.0
+                   for r, w in zip(pts, seq))
+        if cost < best_cost - 1e-9:
+            best, best_cost, tie = seq, cost, False
+        elif abs(cost - best_cost) <= 1e-9:
+            tie = True
+    if best is None or tie:
+        return None
+    fitted = iter(best)
+    return [next(fitted) if r["end_reason"] != "let" else r["winner_team"] for r in rs]
+
+
+def game_check(rallies: list[dict], chunks: list[dict]) -> list[dict]:
+    """Group rallies into games (one server per game) and test the point winners against padel
+    scoring: the game ends on the first point where a team has >= 4 points and a 2-point lead
+    (advantage scoring; `golden_ok` if instead it ends 4-3 under golden point). A game whose
+    point winners do not fit is evidence of wrong winners, a missed rally, or a wrong server.
+    Games touching a gap between answered chunks are `incomplete`."""
+    spans = [(c["start_s"], c["end_s"]) for c in chunks]
+
+    def covered(a: float, b: float) -> bool:
+        return any(s <= a and b <= e for s, e in spans) or all(
+            any(s <= t <= e for s, e in spans) for t in (a, (a + b) / 2, b))
+
+    games, cur = [], None
+    for r in rallies:
+        if r["server"] == "unknown":
+            if cur:
+                cur["rallies"].append(r)
+            continue
+        if cur is None or r["server"] != cur["server"] or r["set"] != cur["rallies"][-1]["set"]:
+            cur = {"server": r["server"], "rallies": []}
+            games.append(cur)
+        cur["rallies"].append(r)
+    out = []
+    for i, g in enumerate(games):
+        rs = g["rallies"]
+        pts = {"A": 0, "B": 0}
+        verdict, ended_at = None, None
+        for j, r in enumerate(rs):
+            w = r["winner_team"]
+            if r["end_reason"] == "let":
+                continue
+            if w not in pts:
+                verdict = "unknown_winner"
+                break
+            pts[w] += 1
+            hi, lo = max(pts.values()), min(pts.values())
+            if hi >= 4 and hi - lo >= 2 and ended_at is None:
+                ended_at = j
+        n = len(rs)
+        if verdict is None:
+            hi, lo = max(pts.values()), min(pts.values())
+            if ended_at == n - 1:
+                verdict = "valid"
+            elif ended_at is not None:
+                verdict = "too_many_points"
+            elif hi == 4 and lo == 3:
+                verdict = "golden_ok"
+            else:
+                verdict = "too_few_points"
+        team = team_of(g["server"], rs[0]["start_s"])
+        prev_team = team_of(games[i - 1]["server"], games[i - 1]["rallies"][0]["start_s"]) if i else None
+        complete = covered(rs[0]["start_s"] - 20, rs[-1]["end_s"] + 20) and 0 < i < len(games) - 1
+        fit = game_fit(rs) if complete and verdict not in ("valid", "golden_ok") else None
+        if fit:
+            for r, w in zip(rs, fit):
+                if w != r["winner_team"]:
+                    r["winner_team_game_fit"] = w
+                    r["flags"].append("winner_conflicts_game_scoring")
+        out.append({
+            "seq": i + 1, "server": g["server"], "serving_team": team,
+            "start_s": rs[0]["start_s"], "end_s": rs[-1]["end_s"], "rallies": [r["id"] for r in rs],
+            "points": pts, "last_point_winner": rs[-1]["winner_team"],
+            "verdict": verdict if complete else f"incomplete ({verdict})",
+            "fit_changes": sum(1 for r in rs if "winner_team_game_fit" in r),
+            "same_team_served_previous_game": prev_team == team,
+        })
+    return out
 
 
 def merge_annotations() -> dict:
@@ -168,17 +302,16 @@ def merge_annotations() -> dict:
 
     ov = json.loads((DATA / "overview.json").read_text())
     set_starts = [ov["match_start_s"] or 0] + [x["t_s"] for x in ov["changeovers"]]
-    out, flags_ct = [], Counter()
-    game, last_server = 0, None
+    out = []
     for i, r in enumerate(rallies):
         flags = []
         near = r["near_team"]
         end_of = {near: "near", other(near): "far"}
-        hits = [{"t": h["t"], "player": h["player"], "team": TEAM_OF.get(h["player"], "unknown"),
+        hits = [{"t": h["t"], "player": h["player"], "team": team_of(h["player"], r["start_s"]),
                  "shot_type": h["shot_type"], "serve_result": h["serve_result"],
                  "confidence": h["confidence"]} for h in sorted(r["hits"], key=lambda h: h["t"])]
         lh = r["last_hitter"]
-        lh_team = TEAM_OF.get(lh, "unknown")
+        lh_team = team_of(lh, r["start_s"])
         reason, direction = r["end_reason"], None
         if reason == "out":
             direction = out_direction(r["out_wall"], end_of.get(lh_team, "unknown"))
@@ -201,14 +334,10 @@ def merge_annotations() -> dict:
             flags.append("hit_gap_over_3s")
         if r["_cut_start"] or r["_cut_end"]:
             flags.append("cut_by_chunk_edge")
-        if r["server"] != "unknown" and r["server"] != last_server:
-            game += 1
-            last_server = r["server"]
-        flags_ct.update(flags)
         out.append({
             "id": f"r{i + 1:03d}", "start_s": r["start_s"], "end_s": r["end_s"], "serve_t": r["serve_t"],
             "set": sum(1 for s in set_starts if r["start_s"] >= s) or 1,
-            "game_seq": game,
+            "game_seq": None,
             "near_team": near, "server": r["server"], "serving_team": r["serving_team"],
             "serve_side_camera": r["serve_side"], "hits": hits, "last_hitter": lh,
             "end_reason": reason, "out_direction": direction, "out_wall_camera": r["out_wall"],
@@ -217,12 +346,17 @@ def merge_annotations() -> dict:
             "chunks": r["chunks"], "flags": flags,
         })
 
+    games = game_check(out, chunks)
+    for g in games:
+        for rid in g["rallies"]:
+            next(r for r in out if r["id"] == rid)["game_seq"] = g["seq"]
     changeovers, serves = [], []
     for c in chunks:
         changeovers += [{**x, "t": round(x["t"] + c["start_s"], 2), "chunk": c["id"]}
                         for x in c["answer"]["changeovers"]]
         for x in c["answer"]["serve_observations"]:
             t = round(x["t"] + c["start_s"], 2)
+            x = {**x, "server": lineup_at(c["start_s"])["relabel"].get(x["server"], x["server"])}
             if serves and serves[-1]["server"] == x["server"] and abs(serves[-1]["t"] - t) < 10:
                 continue      # same observation reported by both chunks of an overlap
             serves.append({**x, "t": t, "chunk": c["id"]})
@@ -243,26 +377,39 @@ def merge_annotations() -> dict:
         "rallies": len(out), "hits": sum(len(r["hits"]) for r in out),
         "winners_by_team": dict(Counter(r["winner_team"] for r in out)),
         "end_reasons": dict(Counter(r["end_reason"] for r in out)),
-        "flags": dict(flags_ct),
+        "flags": dict(Counter(f for r in out for f in r["flags"])),
         "chunk_tokens": dict(usage),
         "frames_incomplete_chunks": [c["id"] for c in chunks if not c["answer"]["frames_complete"]],
+        "games": len(games),
+        "game_verdicts": dict(Counter(g["verdict"] for g in games)),
+        "games_same_team_serving_twice": sum(g["same_team_served_previous_game"] for g in games),
+        "winners_changed_by_game_fit": sum(g["fit_changes"] for g in games),
     }
     doc = {
         "match": MATCH, "schema": "astra-annotations/1",
         "source": "GPT-6.3 Astra via pipeline/astra_annotate.py, fps 1, res 240, frames+audio; prompt "
                   "versions per chunk in chunk_versions (data/<m>/astra/prompts/)",
         "chunk_versions": {c["id"]: c["version"] for c in chunks},
-        "time_basis": "source-video seconds; hit times +-0.1-0.25 s (Astra times hits from audio; "
-                      "not yet snapped to onsets)",
+        "time_basis": "source-video seconds; hit times are Astra's own (+-0.1-0.25 s, fps 1 + audio), "
+                      "deliberately NOT snapped to local audio onsets (hall-wide 8 kHz audio: "
+                      "onsets do not track this court); refine later in fusion from visual ball "
+                      "direction changes. hits[].confidence is Astra's confidence in the player id",
         "conventions": {
             "players": {p["id"]: p["descriptor"].split(".")[0] for p in ov["players"]},
-            "teams": {"A": ["P1", "P2"], "B": ["P3", "P4"]},
+            "teams": "per set, see lineups: A = the team with P1 (sets 1-2: P1+P2; set 3: P1+P4)",
             "end_reason": "out_left/out_right/out_back = wall hit first, from the last hitter's view "
                           "(derived from the camera-relative out_wall_camera and the hitter's end)",
             "set": "ends swap only between sets in this match (overview changeovers)",
-            "game_seq": "increments when the server changes; a heuristic game counter",
+            "game_seq": "index into games[]: a game = consecutive rallies with the same server",
+            "games": "verdict = whether the point winners fit padel game scoring (a plausibility "
+                     "check on winner_team); incomplete = touches unannotated time",
+            "winner_team_game_fit": "present only where the cheapest unique change of point winners "
+                                    "(cost = end_confidence) that makes the game valid differs from "
+                                    "Astra's winner_team; a suggestion, not ground truth",
         },
+        "lineups": LINEUPS,
         "summary": summary, "rallies": out, "changeovers": changeovers,
+        "games": games,
         "serve_observations": serves,
         "chunk_notes": {c["id"]: c["answer"]["notes"] for c in chunks},
     }

@@ -28,3 +28,7 @@ Note that only OpenAI's 6.3 Astra can do this, since only it has the native vide
 - Each Astra call costs ~23k input tokens of fixed overhead (2 requests × 11.6k, never cached across runs). Batch up to ~180 s per call (fps 1, res 240, + audio ≈ 51k tokens) rather than many small calls.
 - Astra times padel hits from the audio "pock" (±0.1–0.25 s even at fps 1–2). Hitter attribution by clothing and side was reliable; shot type at fps ≤2 is not. Snap hit times to local audio onsets. In the 360p10 proxy the audio lags the picture by ~0.1 s.
 - In ffmpeg, `-ss` before `-i` with `drawtext %{pts}` labels the frames with their true times, but the first frame can start up to 0.5 s after the requested time. Trust the burned-in label, not the requested `-ss`.
+- Astra can return `frames_complete=false` / "pagination error" with exit code 0 when the exec script stops after one page. `pipeline/astra_annotate.py run` moves such answers to `work/<m>/astra/rejected/` and asks again; never merge them.
+- In this match the partners rotate between sets (set 3 = P1+P4 vs P2+P3) and ends swap only at set breaks. Check who partners whom with a still at each set start; do not assume fixed teams or the official change-of-ends rule.
+- Astra winners at fps 1 fit padel game scoring in only 4/30 games: treat `winner_team` as a weak label. Game-scoring consistency (`games[].verdict` in annotations.json) is a free accuracy proxy.
+- Do not snap hit times to local audio onsets: the source audio is hall-wide 8 kHz (r≈0.04 with on-court motion).

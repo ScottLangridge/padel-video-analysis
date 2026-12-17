@@ -29,7 +29,8 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [ ] Ball: CNN verifier for seed candidates (precision)
 
 ## Phase 4–5: Annotation + fusion
-- [~] Astra batch annotation: overview → pilot → full (resumable, cached)
+- [x] Astra batch annotation: overview → pilot → full (resumable, cached) → data/court7_2026-12-16/astra/annotations.json
+- [ ] Astra winners are weak (4/30 games fit scoring): optional dense end-of-rally pass
 - [ ] Fusion → data/<m>/match.json
 
 ## Phase 6–7: Web app + analyses

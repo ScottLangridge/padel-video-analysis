@@ -11,3 +11,40 @@ Credits refresh every 5h. Log every `codex exec` call here.
 | 2026-12-17 01:39 | exp4 batched 3-min rally+hit list, sparse frames + audio | 180s @ 1140s, view 0-180s, res 240, fps 2, frames+audio | in 50,849 (cached 11,598) / out 1,103 (reasoning 20) | partial: exec yielded at 30 s, model answered from 103.5 s; fps2+audio hits MAD 0.07 s |
 | 2026-12-17 01:44 | exp5 = exp4 with exec yield/output limits lifted | 180s @ 1140s, view 0-180s, res 240, fps 2, frames+audio | in 23,690 (cached 11,646) / out 393 (reasoning 0) | NO: 94 MB output > 64 MiB exec cap, nothing delivered (wasted ~24k tokens) |
 | 2026-12-17 01:47 | exp6 batched 3-min rally+hit list, fps1 + audio | 180s @ 1140s, view 0-180s, res 240, fps 1, frames+audio | in 50,930 (cached 11,705) / out 1,787 (reasoning 41) | YES: 7 rallies/52 hits in 3 min; MAD 0.12 s, p90 0.26 s; near hitters 5/5 correct |
+| 2026-12-17 01:57 | overview part 1 (0-2680s) | 2680s @ 0s, view 0-2680s, res 240, fps 0.08, frames | in 53,831 (cached 11,929) / out 1,069 (reasoning 0) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:03 | overview part 2 (2680-5354s) | 2674.04s @ 2680s, view 0-2674.04s, res 240, fps 0.08, frames | in 53,658 (cached 12,003) / out 1,006 (reasoning 10) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:06 | chunk c05 (chunk_template.txt) | 150s @ 1175s, view 0-150s, res 240, fps 1, frames+audio | in 46,720 (cached 12,411) / out 2,346 (reasoning 60) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:08 | chunk c13 (chunk_template.txt) | 170s @ 2474s, view 0-170s, res 240, fps 1, frames+audio | in 49,811 (cached 12,410) / out 2,561 (reasoning 45) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:10 | chunk c26 (chunk_template.txt) | 164s @ 4561s, view 0-164s, res 240, fps 1, frames+audio | in 48,957 (cached 12,411) / out 2,570 (reasoning 37) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:16 | chunk c01 (v2) | 165.5s @ 537.5s, view 0-165.5s, res 240, fps 1, frames+audio | in 49,178 (cached 12,461) / out 2,388 (reasoning 55) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:18 | chunk c02 (v2) | 161s @ 695s, view 0-161s, res 240, fps 1, frames+audio | in 48,781 (cached 12,456) / out 2,661 (reasoning 43) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:21 | chunk c03 (v2) | 176s @ 848s, view 0-176s, res 240, fps 1, frames+audio | in 51,528 (cached 12,457) / out 2,984 (reasoning 60) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:23 | chunk c04 (v2) | 167s @ 1016s, view 0-167s, res 240, fps 1, frames+audio | in 49,719 (cached 12,458) / out 2,430 (reasoning 92) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:25 | chunk c06 (v2) | 177s @ 1317s, view 0-177s, res 240, fps 1, frames+audio | in 51,405 (cached 12,458) / out 3,126 (reasoning 142) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:27 | chunk c07 (v2) | 165s @ 1486s, view 0-165s, res 240, fps 1, frames+audio | in 49,430 (cached 12,458) / out 2,780 (reasoning 94) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:30 | chunk c08 (v2) | 182s @ 1643s, view 0-182s, res 240, fps 1, frames+audio | in 51,902 (cached 22,440) / out 2,764 (reasoning 30) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:32 | chunk c09 (v2) | 169s @ 1850s, view 0-169s, res 240, fps 1, frames+audio | in 49,549 (cached 12,457) / out 2,470 (reasoning 51) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:34 | chunk c10 (v2) | 160s @ 2011s, view 0-160s, res 240, fps 1, frames+audio | in 48,484 (cached 12,456) / out 3,088 (reasoning 56) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:35 | chunk c11 (v2) | 150s @ 2163s, view 0-150s, res 240, fps 1, frames+audio | in 46,512 (cached 12,457) / out 1,685 (reasoning 56) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:37 | chunk c12 (v2) | 177s @ 2305s, view 0-177s, res 240, fps 1, frames+audio | in 50,646 (cached 12,458) / out 2,683 (reasoning 53) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:39 | chunk c14 (v2) | 159s @ 2636s, view 0-159s, res 240, fps 1, frames+audio | in 48,126 (cached 12,460) / out 2,399 (reasoning 91) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:47 | chunk c15 (v2) | 171s @ 2787s, view 0-171s, res 240, fps 1, frames+audio | in 50,077 (cached 24,914) / out 2,899 (reasoning 196) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:48 | chunk c16 (v2) | 180s @ 2950s, view 0-180s, res 240, fps 1, frames+audio | in 26,989 (cached 12,457) / out 633 (reasoning 23) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:50 | chunk c17 (v2) | 160s @ 3122s, view 0-160s, res 240, fps 1, frames+audio | in 48,306 (cached 12,458) / out 2,302 (reasoning 36) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:52 | chunk c18 (v2) | 168s @ 3274s, view 0-168s, res 240, fps 1, frames+audio | in 49,870 (cached 12,457) / out 2,706 (reasoning 30) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:54 | chunk c19 (v2) | 161s @ 3434s, view 0-161s, res 240, fps 1, frames+audio | in 48,327 (cached 22,442) / out 2,701 (reasoning 89) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:56 | chunk c20 (v2) | 177s @ 3587s, view 0-177s, res 240, fps 1, frames+audio | in 51,033 (cached 12,458) / out 2,705 (reasoning 57) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 02:58 | chunk c21 (v2) | 105.25s @ 3756s, view 0-105.25s, res 240, fps 1, frames+audio | in 40,869 (cached 12,459) / out 1,740 (reasoning 42) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:00 | chunk c22 (v2) | 176.5s @ 3917.5s, view 0-176.5s, res 240, fps 1, frames+audio | in 50,770 (cached 12,461) / out 2,416 (reasoning 63) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:02 | chunk c23 (v2) | 163s @ 4086s, view 0-163s, res 240, fps 1, frames+audio | in 49,013 (cached 22,441) / out 2,769 (reasoning 78) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:04 | chunk c24 (v2) | 166s @ 4241s, view 0-166s, res 240, fps 1, frames+audio | in 49,324 (cached 12,457) / out 2,901 (reasoning 50) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:06 | chunk c25 (v2) | 170s @ 4399s, view 0-170s, res 240, fps 1, frames+audio | in 50,098 (cached 12,459) / out 3,116 (reasoning 58) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:08 | chunk c27 (v2) | 169s @ 4717s, view 0-169s, res 240, fps 1, frames+audio | in 50,052 (cached 22,441) / out 3,166 (reasoning 83) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:10 | chunk c28 (v2) | 151s @ 4878s, view 0-151s, res 240, fps 1, frames+audio | in 47,624 (cached 12,456) / out 3,041 (reasoning 72) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:13 | chunk c29 (v2) | 170s @ 5021s, view 0-170s, res 240, fps 1, frames+audio | in 50,283 (cached 12,459) / out 3,401 (reasoning 75) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:15 | chunk c30 (v2) | 165.75s @ 5183s, view 0-165.75s, res 240, fps 1, frames+audio | in 49,397 (cached 12,459) / out 2,833 (reasoning 101) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:16 | chunk c05 (v2) | 150s @ 1175s, view 0-150s, res 240, fps 1, frames+audio | in 46,813 (cached 12,457) / out 2,597 (reasoning 95) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:18 | chunk c13 (v2) | 170s @ 2474s, view 0-170s, res 240, fps 1, frames+audio | in 49,904 (cached 12,458) / out 2,608 (reasoning 43) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:20 | chunk c26 (v2) | 164s @ 4561s, view 0-164s, res 240, fps 1, frames+audio | in 49,048 (cached 12,457) / out 2,740 (reasoning 113) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:23 | chunk c16 (v2) | 180s @ 2950s, view 0-180s, res 240, fps 1, frames+audio | in 51,112 (cached 12,459) / out 2,687 (reasoning 65) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 03:20 | SUMMARY of the full-match run (rows 01:55–03:20 above) | 2 overview + 3 pilot v1 + 31 chunk v2 (c16 re-asked: first answer lost frames after page 1) | in 1,757,146 (cached 499,749) / out 90,971 | yes: data/court7_2026-12-16/astra/annotations.json; pilot v1 answers superseded by v2 but kept in cache |
