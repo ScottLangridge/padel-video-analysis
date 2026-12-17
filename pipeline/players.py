@@ -32,11 +32,10 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import match_cli  # noqa: E402
 from player_tracking.appearance import stage_appearance  # noqa: E402
 from player_tracking.check import stage_check  # noqa: E402
-from player_tracking.common import RATE, Ctx  # noqa: E402,F401  (RATE: tests/pipeline/test_periods.py)
+from player_tracking.common import Ctx  # noqa: E402
 from player_tracking.detect import stage_detect  # noqa: E402
 from player_tracking.export import stage_export  # noqa: E402
 from player_tracking.identify import stage_identify  # noqa: E402
-from player_tracking.periods import segment_periods  # noqa: E402,F401  (tests/pipeline/test_periods.py)
 from player_tracking.tracklets import stage_tracklets  # noqa: E402
 
 

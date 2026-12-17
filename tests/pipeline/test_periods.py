@@ -1,4 +1,4 @@
-"""End-period segmentation (players.py segment_periods) on frequent changeovers.
+"""End-period segmentation (player_tracking.periods.segment_periods) on frequent changeovers.
 
 This match changed ends only at set breaks, so the standard rule (ends change after every odd game:
 periods of 1-2 games) is simulated: blocks of set 1 (team A near) and set 2 (team B near) from the
@@ -13,7 +13,8 @@ import sys
 import numpy as np
 
 from _lib import REAL_MATCH, ROOT, skip  # also puts pipeline/ on sys.path
-import players as P  # noqa: E402
+from player_tracking.common import RATE  # noqa: E402
+from player_tracking.periods import segment_periods  # noqa: E402
 
 TRACKLETS = ROOT / "work" / REAL_MATCH / "players/tracklets.npz"
 SETS = {"A_near": (600.0, 1800.0), "B_near": (1900.0, 3840.0)}     # sources inside one end period
@@ -50,8 +51,8 @@ def main() -> int:
         return skip(f"{TRACKLETS} missing")
     z = np.load(TRACKLETS)
     det, desc, clean, tid, joins, total = synth(z["det"], z["desc"], z["clean"], z["tid"])
-    n = int(math.ceil(total * P.RATE))
-    periods, info = P.segment_periods(det, desc, clean, tid, n)
+    n = int(math.ceil(total * RATE))
+    periods, info = segment_periods(det, desc, clean, tid, n)
     found = info["boundaries_s"]
     print("joins", joins)
     print("found", found, info["boundary_scores"], info["boundary_swap"])
@@ -62,7 +63,7 @@ def main() -> int:
     # and the real match: exactly its two set-break changeovers. These times are ground truth (the
     # players' set breaks, data/<m>/match_config.json), not a pipeline output, so pinning them is
     # allowed (AGENTS.md: no pins of real-match outputs).
-    periods, info = P.segment_periods(z["det"], z["desc"], z["clean"], z["tid"], int(math.ceil(5354.2 * P.RATE)))
+    periods, info = segment_periods(z["det"], z["desc"], z["clean"], z["tid"], int(math.ceil(5354.2 * RATE)))
     real = info["boundaries_s"]
     assert len(real) == 2 and abs(real[0] - 1840) <= 30 and abs(real[1] - 3900) <= 40, real
     print("ok: test_periods")
