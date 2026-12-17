@@ -13,6 +13,7 @@ contains the candidate verifier (v3), a tiny CNN that scores "is this candidate 
 .venv/bin/python pipeline/ball_verify.py score          # verifier score of every cached candidate (parallel, resumable)
 .venv/bin/python pipeline/ball.py track                 # every rally: candidates + flights (parallel, resumable)
 .venv/bin/python pipeline/ball.py track --rallies r031  # some rallies
+.venv/bin/python pipeline/ball.py hits                  # hit-support test on existing records (track runs it itself)
 .venv/bin/python pipeline/ball.py export                # rally checkpoints -> work/<match>/ball.json
 .venv/bin/python pipeline/ball.py check --rallies r031  # eye-check sheets -> work/ball_check/v3/check_r031_{s,e}.jpg
 ```
@@ -108,6 +109,8 @@ SCHEMA §2: x across, y along, z up, origin at the centre of the net on the floo
   - sanity flags (v3): `ray_s` (seconds the path moves > 4 m/s in 3D but < 1 px per frame in the
     image: motion along the camera ray) and `energy_gain` (largest speed gain in m/s at a floor,
     glass or net contact). Above 0.3 s or 1.5 m/s the flight's quality is × 0.3;
+  - hit test (v3, see Method "Hit support"): `hit_support` {`n_before`, `n_after`, `evidence`}
+    or null, and `no_contact_score` (0..1 or null). The hit event carries the same two in `ext`;
   - `chain`: the fitted path. `T` holds the boundary times and `kinds` the boundary kinds (`hit`,
     `F`, `BN`, `BF`, `L`, `R`, `N`, `end`). `p0` is the start position. `v` is the velocity at the
     start of each piece. `ball_flight.Chain.from_dict(chain).pos(t)` evaluates the path at any time.
@@ -363,6 +366,44 @@ crosses the net decides the outcome:
 - a glass or fence contact first is `out_back`, `out_left` or `out_right`;
 - a bounce on the hitter's own side, or a net contact, is `net`.
 
+**Hit support** (v3, `hit_support`, `no_contact_score`). About 10 % of Astra's hits are phantoms
+(no racket contact; data/<m>/labels/hits_audit.json). For every hit between two flights of the
+same point, the test asks whether ONE continuous flight explains the detections within 0.8 s of
+the claimed hit:
+- detections: the verified inliers (score ≥ 0.25) of both flights on their side of the hit, plus
+  those that either flight would pass through if it ran on across the hit;
+- with the hit: the two flights joined (velocity free at the hit), refined on those detections;
+- without: the best of three refined no-hit paths (the incoming piece running on, the outgoing
+  piece run backwards, a floor bounce instead of the hit). The bounce counts only if it passes the
+  hard physics check `passive_contact_ok` (restitution, and the tangential velocity keeping its
+  direction): refine's robust loss alone lets a racket contact pass as a 'bounce';
+- `evidence` = cost(without) − cost(with), capped at 5000; null with fewer than 3 detections on a
+  side (`n_before`, `n_after`).
+
+`no_contact_score` = 0.8 / (1 + exp((ln(1 + evidence) − ln 11) / 0.4)) when tested, 0.5 with too
+few detections, null for a rally's first hit or a hit after a terminal flight.
+
+Against the 103 decided audit labels (32 phantoms):
+
+| case | hits | phantoms |
+|---|---|---|
+| tested | 43 | 9 |
+| of those, evidence < 10 | 4 | 3 |
+| of those, evidence 10–100 | 4 | 0 |
+| too few detections on a side | 35 | 19 |
+| not applicable (first hit, after a terminal flight) | 25 | 4 |
+
+- On the tested hits, AUC(−evidence) is 0.75.
+- The in-play phantoms are the ones the test finds. 2 of the 3 tested in-play phantoms score
+  ≥ 0.4, against 1 of the 34 tested in-play real hits.
+- Dead-ball phantoms mostly score high evidence. The ball does change direction there: it is
+  caught, bounced or knocked back between points. Fuse's other rules handle those.
+- Added as a fifth feature to fuse's phantom logistic model, the score moves the leave-one-out
+  AUC from 0.827 to 0.829 (82 labels). That is too little to justify a fuse hook, so fuse does not
+  use it yet. The score is exported for analyses and for a later model with more labels.
+- Runtime: about 4 min for the match (5 processes), as `ball.py hits` on existing records. `track`
+  runs it itself.
+
 **Dead ball** (v3, `live_contacts`). After the last hit of a point (a terminal flight), the ball
 goes dead at the deciding contact: an out bounce, a glass/fence contact before the bounce, the net,
 or, after a bounce in, the next floor bounce (back/side glass rebounds in between stay). Contacts
@@ -502,7 +543,31 @@ is ~15 min at 6 processes; the actual 24.6 min reflects the shared machine.
 - Both steps are resumable: one cache or checkpoint file per window or rally. Rallies are
   scheduled longest first.
 
-**Full-match result** (court7_2026-12-16): 195 of 195 rallies tracked, 0 errors.
+v3 run (load 25–29: other agents' pose jobs used most of the 8 threads):
+
+| step | processes | wall time | CPU-side time |
+|---|---|---|---|
+| verifier scoring, 199 windows (decode + crops + CNN) | 5 | 2.6 h | 44.8 k s summed per window (225 s per window under that load; 14–70 s each when the machine was quieter) |
+| flights, 195 rallies | 3–5 | ~85 min | 20.9 k s summed per rally (v2: 8.8 k s at load 6–10) |
+| hit-support test | 5 | 4 min | |
+| export | 1 | 5 s | |
+
+Six windows hung in forked torch workers. Scoring now spawns its workers, and those 6 took 87 s.
+
+**Full-match result, v3** (court7_2026-12-16): 195 of 195 rallies, 0 errors.
+- Rally quality: ≥ 0.5 in 168, ≥ 0.3 in 185 (median 0.71).
+- Track: 1358 flights. With a position: 74 % of the 73.8 k samples (v2 file 81 %). With
+  conf ≥ 0.5: 57 % (v2 file 69 %).
+- Events with conf ≥ 0.5:
+  - 567 bounces (492 in, 33 out);
+  - 49 wall contacts (23 back glass, 15 side glass, 11 side mesh; v2 had 127);
+  - 8 net (v2 had 24).
+- Outcomes: 771 in, 353 volleyed, 120 net, 68 out, 21 serve faults, 25 unknown.
+- 162 `before_hit` bounces.
+
+v2 numbers, for reference:
+
+**Full-match result, v2**: 195 of 195 rallies tracked, 0 errors.
 - Rally quality: ≥ 0.5 in 176, ≥ 0.3 in 192 (median 0.72).
 - Track: 1358 flights; 59.9 k of 73.8 k samples (81 %) have a position, 35.7 k (48 %) with
   conf ≥ 0.5.

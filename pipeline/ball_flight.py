@@ -967,6 +967,65 @@ def contact_evidence(cam, C: WindowCands, chain: "Chain", idx, start_prior, end_
     return out
 
 
+def sub_chain(chain: "Chain", ta: float, tb: float) -> "Chain":
+    """The part of `chain` over [ta, tb] (contacts inside kept), as a Chain of its own."""
+    T = np.asarray(chain.T, float)
+    ks = [k for k in range(1, len(T) - 1) if ta < T[k] < tb]
+    v0 = chain.vel(ta)[0]
+    return Chain([ta] + [T[k] for k in ks] + [tb], [HIT] + [chain.kinds[k] for k in ks] + [END],
+                 chain.pos(ta)[0], np.vstack([v0] + [chain.v[k] for k in ks]))
+
+
+def join_at_hit(a: "Chain", b: "Chain") -> "Chain":
+    """One chain made of `a` then `b` (b starts where a ends), with a HIT boundary between them:
+    the velocity may jump there. (b's own start position is replaced by a's end.)"""
+    return Chain(list(a.T) + list(b.T[1:]), list(a.kinds[:-1]) + [HIT] + list(b.kinds[1:]),
+                 a.p0, np.vstack([a.v, b.v]))
+
+
+def no_hit_variants(ch: "Chain", k: int) -> list:
+    """Chains without the hit at boundary k, as starting points for the 'no racket contact'
+    fit: the piece before k running on (a's velocity); the piece after k run backwards to the
+    start (b's velocity); and a floor bounce in place of the hit (the ball bounced past the
+    player)."""
+    out = [drop_contact(ch, k)]
+    dt = ch.T[k] - ch.T[0]
+    vb = ch.v[k]
+    p0 = ch.P[k] - vb * dt + 0.5 * G * dt ** 2
+    v = np.delete(ch.v, k, axis=0)
+    v[k - 1] = vb - G * dt
+    if k - 1 == 0:
+        out.append(Chain(np.delete(ch.T, k), [x for i, x in enumerate(ch.kinds) if i != k], p0, v))
+    kinds = list(ch.kinds)
+    kinds[k] = FLOOR
+    out.append(Chain(ch.T, kinds, ch.p0, ch.v))
+    return out
+
+
+def passive_contact_ok(chain: "Chain", k: int, n_sigma=2.5) -> bool:
+    """Whether contact k of a fitted chain is physically a passive bounce/rebound: the normal
+    velocity reverses with a restitution within n_sigma of REST, and the tangential velocity keeps
+    its direction and roughly its size. refine's robust loss lets a racket contact pass as a
+    'bounce' at a modest cost; this is the hard check."""
+    kind = chain.kinds[k]
+    if kind not in PLANE:
+        return False
+    ax, _ = PLANE[kind]
+    _, vin, vout = chain.contact(k)
+    e, se, a_t, sa = REST[kind]
+    if vin[ax] * vout[ax] >= 0:
+        return False
+    if abs(abs(vout[ax]) / max(1e-6, abs(vin[ax])) - e) > n_sigma * se + 0.8 / max(1.0, abs(vin[ax])):
+        return False
+    ti, to = np.delete(vin, ax), np.delete(vout, ax)
+    ni, no = float(np.linalg.norm(ti)), float(np.linalg.norm(to))
+    if ni < 1.0 and no < 1.5:
+        return True
+    if ni * no > 0 and float(ti @ to) / (ni * no) < np.cos(np.radians(25)):
+        return False
+    return abs(no / max(1e-6, ni) - a_t) <= n_sigma * sa + 1.5 / max(1.0, ni)
+
+
 def energy_gain(chain: "Chain") -> float:
     """Largest speed gain (m/s) at a passive contact (0 when none gains). Contacts on the hitter's
     own side within 0.6 s of the hit are left out: there a 'bounce' that speeds the ball up is

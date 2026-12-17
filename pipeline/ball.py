@@ -26,6 +26,7 @@ Usage
 from __future__ import annotations
 
 import argparse
+import glob
 import json
 import os
 import subprocess
@@ -1060,6 +1061,9 @@ def track_rally(rally: dict, cam: Camera, players: Players, match: str, pad=1.0,
             inl_t = np.array(fl["inliers"], float) / W.fps
             good = int(np.sum((inl_t > Te - 0.3) & (inl_t <= Te + 1e-6))) >= 5 and (fl["rms_px"] or 9) < 3.0
             prev = {"res": best, "end_pos": chain.P[-1], "good_end": good}
+    hs = hit_support({"flights": flights}, fitter, W)
+    for f, x in zip(flights, hs):
+        f["hit_support"] = x
     rec = {"id": rally["id"], "t0": t0, "t1": t1, "end_s": rally["end_s"], "fps": C.fps, "n_cands": int(len(C.a)),
            "verifier": bool(C.has_vs),
            "n_segments": len(segs), "n_fits": fitter.n_fits, "flights": flights,
@@ -1220,6 +1224,93 @@ def flight_events(f: dict, rec: dict) -> tuple:
     return cs, t_dead, outcome, first_in
 
 
+P["hs_win"] = 0.8          # s each side of a claimed hit used by the hit-support test
+P["hs_min_obs"] = 3        # verified detections needed on each side for the test to speak
+
+
+def hit_support(rec: dict, fitter, W) -> list:
+    """Per flight of a rally record: does the ball data need a racket contact at the flight's
+    start (the claimed hit)? Tests ONE continuous flight against the two fitted flights across
+    the hit, on the detections within hs_win of it:
+      with:   the two flights joined, velocity free to jump at the hit (refined);
+      without: the best of three no-hit paths (the incoming piece running on, the outgoing piece
+              run backwards, or a floor bounce in place of the hit), refined on the same detections.
+    evidence = cost(without) - cost(with) (refine cost units, ~ (px / sigma)^2 / 2 per detection).
+    A real hit changes direction: evidence is large. A phantom (no contact; the ball flies on) or a
+    claimed hit with no ball around scores low or has too few detections (`n_before` / `n_after`:
+    verified detections on each side). Returns one dict per flight, or None (the rally's first
+    hit, a hit after a terminal flight, or a flight without a fitted path)."""
+    cam = fitter.cam
+    fl = rec["flights"]
+    out = [None] * len(fl)
+    for j in range(1, len(fl)):
+        fa, fb = fl[j - 1], fl[j]
+        if fa["terminal"] or not fa.get("chain") or not fb.get("chain") or abs(fa["t1"] - fb["t0"]) > 1e-3:
+            continue
+        A, B = flight_chain(fa), flight_chain(fb)
+        h = float(fb["t0"])
+        ta = max(float(A.T[0]) + 0.02, h - P["hs_win"])
+        tb = min(float(B.T[-1]) - 0.02, h + P["hs_win"])
+        if tb - h < 0.06 or h - ta < 0.06:
+            continue
+        sa, sb = bf.sub_chain(A, ta, h), bf.sub_chain(B, h, tb)
+        idx = set()
+        for c, (u0, u1) in ((sa, (ta, h)), (sb, (h, tb))):     # each flight's own detections
+            inl, _, _, _ = fitter.associate_fn(c.pos, u0, u1, strict=True)
+            idx.update(int(i) for i in inl if W.vs[i] >= P["verif_support"])
+        # the two fitted flights need not meet exactly at the hit (separate fits): the joined
+        # chain starts from A's end and is refitted to both sides' detections before comparing
+        ch = bf.join_at_hit(sa, sb)
+        kh = len(sa.T) - 1
+        variants = bf.no_hit_variants(ch, kh)
+        # ... and the detections a continuous flight would pass through (one side's flight run on
+        # across the hit): a phantom next to a lost flight is still testable
+        for c in variants[:2]:
+            inl, _, _, _ = fitter.associate_fn(c.pos, ta, tb, strict=True)
+            idx.update(int(i) for i in inl if W.vs[i] >= P["verif_support"])
+        idx = np.array(sorted(idx), np.int64)
+        tt = W.t[idx] if len(idx) else np.zeros(0)
+        nb, na = int(np.sum(tt < h - 0.02)), int(np.sum(tt > h + 0.02))
+        r = {"n_before": nb, "n_after": na, "evidence": None}
+        if nb >= P["hs_min_obs"] and na >= P["hs_min_obs"]:
+            sp = (ch.p0, (2.0, 2.0, 2.0))
+            try:
+                ch, c_with = bf.refine(cam, W, None, sp, None, idx=idx, init=ch, max_nfev=80)
+                variants = bf.no_hit_variants(ch, kh)
+                c_wo = np.inf
+                for v in variants:
+                    v2, c = bf.refine(cam, W, None, sp, None, idx=idx, init=v, max_nfev=80)
+                    # the bounce-instead-of-hit variant counts only if the bounce is physical
+                    if all(bf.passive_contact_ok(v2, k) for k in range(1, len(v2.T) - 1)
+                           if abs(v2.T[k] - h) < 0.2):
+                        c_wo = min(c_wo, c)
+                if np.isfinite(c_with):      # no physical no-hit path at all: capped
+                    r["evidence"] = round(float(min(c_wo, c_with + 5000.0) - c_with), 1)
+            except Exception:
+                pass
+        out[j] = r
+    return out
+
+
+def no_contact_score(hs: dict | None) -> float | None:
+    """0..1: how strongly the ball data says there was NO racket contact at a claimed hit (from
+    hit_support). None when the test does not apply (first hit, after a terminal flight). Few
+    detections on either side give a neutral-to-high score; a direction change the data needs
+    gives ~0. Calibrated on data/<m>/labels/hits_audit.json (see docs/BALL.md)."""
+    if hs is None:
+        return None
+    if hs["evidence"] is None:
+        return HS_MODEL["few_obs"]
+    e = max(0.0, hs["evidence"])
+    return round(float(HS_MODEL["top"] / (1.0 + np.exp((np.log1p(e) - np.log1p(HS_MODEL["e50"])) / HS_MODEL["s"]))), 3)
+
+
+# no_contact_score calibration (hits_audit.json, 103 decided labels; docs/BALL.md "Hit support"):
+# tested hits with evidence < 10 were 3 phantoms / 1 real, 10..100: 0 / 3; few detections on a
+# side: 19 / 35 phantoms (the overall rate is 32 / 103)
+HS_MODEL = {"e50": 10.0, "s": 0.4, "top": 0.8, "few_obs": 0.5}
+
+
 def rally_samples(rec: dict, cam: Camera, rate=25.0) -> dict:
     """Per-sample track of a rally on the t = k / rate grid: u, v (source px), x, y, z (court m),
     conf, observed (a detection within one source frame), flight index. NaN / -1 where no flight."""
@@ -1374,6 +1465,44 @@ def track_all(match: str, workers=6, ids=None, pad=1.0) -> None:
                   file=sys.stderr, flush=True)
 
 
+def _hits_job(args):
+    """hit_support for an existing rally record (adds `hit_support` to its flights, in place)."""
+    match, rid = args
+    cv2.setNumThreads(1)
+    pth = _paths(match)
+    if "cam" not in _W:
+        _W["cam"] = Camera(json.load(open(pth["cal"])))
+    p = os.path.join(pth["rallies"], f"{rid}.json")
+    rec = json.load(open(p))
+    if "error" in rec:
+        return rid, 0
+    C = load_window_cands(match, rec["t0"], rec["t1"], _W["cam"])
+    C.mark_people(load_person_boxes(match, rec["t0"], rec["t1"]))
+    W = bf.WindowCands(C.fr, C.uv, C.n, C.q, C.inp.astype(float), C.fps, C.vs)
+    fitter = bf.Fitter(_W["cam"], W)
+    hs = hit_support(rec, fitter, W)
+    for f, x in zip(rec["flights"], hs):
+        f["hit_support"] = x
+    with open(p + ".tmp", "w") as fh:
+        json.dump(rec, fh)
+    os.replace(p + ".tmp", p)
+    return rid, sum(x is not None for x in hs)
+
+
+def hits_all(match: str, workers=6, ids=None) -> None:
+    """Add the hit-support test (hit_support) to existing rally records (track runs it itself)."""
+    import multiprocessing as mp
+    pth = _paths(match)
+    rids = sorted(os.path.basename(p)[:-5] for p in glob.glob(os.path.join(pth["rallies"], "*.json")))
+    if ids:
+        rids = [r for r in rids if r in ids]
+    t = time.time()
+    with mp.get_context("fork").Pool(workers) as pool:
+        for k, (rid, n) in enumerate(pool.imap_unordered(_hits_job, [(match, r) for r in rids]), 1):
+            print(f"[ball] hits {k}/{len(rids)} {rid}: {n} tested, elapsed {time.time() - t:.0f} s",
+                  file=sys.stderr, flush=True)
+
+
 def _event_conf(f: dict, t: float, fps: float) -> float:
     """Trust in a contact of flight f at time t: the flight's quality, lowered when no supported
     detection lies within 0.1 s on each side (the contact is then an extrapolation)."""
@@ -1441,6 +1570,10 @@ def export(match: str, rate_hz: float = 25.0) -> str:
                            "player": f["hitter"], "shot_type": f["shot_type"],
                            "conf": _event_conf(f, f["t0"], fps), "rms_px": f["rms_px"],
                            "ext": {"rally_id": r["id"], "flight": fid, "t_astra": f["t_anchor"]}})
+            hs = f.get("hit_support")
+            if "hit_support" in f:
+                events[-1]["ext"]["no_contact_score"] = no_contact_score(hs)
+                events[-1]["ext"]["hit_support"] = hs
             for c in f["contacts"]:
                 X = np.array(c["pos"])
                 e = {"type": c["type"], "t": c["t"], "court": [round(float(X[0]), 2), round(float(X[1]), 2)],
@@ -1462,6 +1595,8 @@ def export(match: str, rate_hz: float = 25.0) -> str:
                             "contacts": [c["kind"] for c in f["contacts"]], "outcome": f["outcome"],
                             "t_dead": None if t_dead is None else round(float(t_dead), 3),
                             "ray_s": f.get("ray_s"), "energy_gain": f.get("energy_gain"),
+                            **({"hit_support": f["hit_support"], "no_contact_score": no_contact_score(f["hit_support"])}
+                               if "hit_support" in f else {}),
                             "first_bounce_in": f["first_bounce_in"], "quality": round(flight_quality(f), 3),
                             "n_inliers": f["n_inliers"], "n_frames": f["n_frames"], "rms_px": f["rms_px"],
                             "margin": f["margin"], "chain": f["chain"]})
@@ -1528,7 +1663,7 @@ def check_rally(match: str, rid: str, out_dir: str, n=12, seed=0, rec_dir=None) 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("cmd", choices=["track", "export", "check"])
+    ap.add_argument("cmd", choices=["track", "hits", "export", "check"])
     ap.add_argument("--match", default="court7_2026-12-16")
     ap.add_argument("--rallies", nargs="*", help="Astra rally ids (default: all)")
     ap.add_argument("--workers", type=int, default=6)
@@ -1537,6 +1672,8 @@ def main(argv=None):
     a = ap.parse_args(argv)
     if a.cmd == "track":
         track_all(a.match, a.workers, a.rallies)
+    elif a.cmd == "hits":
+        hits_all(a.match, a.workers, a.rallies)
     elif a.cmd == "export":
         print(export(a.match))
     else:

@@ -402,3 +402,18 @@
     the tally and the corrected game is recomputed. Non-points leave the score unchanged, and
     deleting them changes nothing.
   - Both suites pass on the HEAD and the new match.json.
+- Full v3 run and export (`work/<m>/ball.json`, still padel-ball/2):
+  - 195/195 rallies, 0 errors; rally quality median 0.71.
+  - Positions with conf ≥ 0.5 drop from 69 % to 57 % of samples (the price of precision).
+  - Walls at conf ≥ 0.5 drop from 127 to 49.
+  - Verifier scoring took 2.6 h wall at load ~27. Six windows hung in forked torch workers;
+    scoring now uses spawn. Tracking took ~85 min.
+- Hit-support test for phantom hits (coordinator request): per hit between two flights, ONE
+  continuous flight against the two fitted flights on the detections within 0.8 s. Fields:
+  `hit_support`, `no_contact_score`. On hits_audit.json (103 decided labels):
+  - 43 hits are testable; evidence < 10 catches 3 of them, 3 phantoms and 1 real (2 of the 3
+    tested in-play phantoms);
+  - AUC 0.75 on the tested hits;
+  - as a fifth feature in fuse's phantom model it moves the LOO AUC from 0.827 to 0.829, so there
+    is no fuse hook.
+  Fuse was re-run on the v3 ball.json; scripts/test.sh passes (24 suites).

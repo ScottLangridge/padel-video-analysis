@@ -410,7 +410,8 @@ _W = {}
 
 def score_all(match: str, workers=4, only=None):
     """Verifier score of every candidate of every cached window (resumable: one file per window).
-    Candidates whose frame was not decoded (window edges) keep NaN."""
+    Candidates whose frame was not decoded (window edges) keep NaN. Workers are spawned, not
+    forked: forked torch workers deadlocked on 6 of 199 windows."""
     import multiprocessing as mp
     files = sorted(glob.glob(os.path.join(ROOT, "work", match, "ball", "cands", "cands_*.npz")))
     if only:
@@ -419,7 +420,7 @@ def score_all(match: str, workers=4, only=None):
     todo.sort(key=lambda a: -os.path.getsize(a[1]))
     print(f"[verif] scoring {len(todo)} of {len(files)} windows", file=sys.stderr, flush=True)
     t = time.time()
-    with mp.get_context("fork").Pool(workers) as pool:
+    with mp.get_context("spawn").Pool(workers) as pool:
         for k, (p, n, dt) in enumerate(pool.imap_unordered(_score_job, todo), 1):
             print(f"[verif] {k}/{len(todo)} {os.path.basename(p)}: {n} cands in {dt:.0f} s, elapsed "
                   f"{time.time() - t:.0f} s", file=sys.stderr, flush=True)
