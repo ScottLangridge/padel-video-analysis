@@ -5,6 +5,7 @@ Deterministic and re-runnable. Reads only cached outputs, never calls Astra or a
 
   data/<m>/astra/annotations.json   rallies, hits (hitter, type, serve result), end reasons, line-ups
   data/<m>/astra/overview.json      player appearance, warm-up end, changeovers, breaks
+  data/<m>/astra/endings.json       targeted ending pass per rally (optional, may be partial)
   data/<m>/calibration.json         camera calibration (copied into match.calibration)
   work/<m>/players.json             player tracks, 5 Hz, court metres (optional, may be partial)
   work/<m>/ball.json                ball track group + contact events (optional, may be partial)
@@ -13,21 +14,23 @@ Steps (docs/PIPELINE.md "fuse" has the reasoning)
   1. players P1..P4: appearance from the overview (+ tracker colours in ext)
   2. rallies from Astra, with the line-up per rally (`rally.teams`: partners rotate in set 3) and
      the ends per rally (`rally.sides`: player tracks where they agree, else the overview)
-  3. shots + hit events; contact_court = the hitter's feet at the hit time from the tracks;
-     side-of-net and alternation sanity checks (flags in rally.ext.flags, lower confidence)
-  4. winner per rally from (last hitter, end reason), compared with Astra's winner_team and the
-     merge's game-fit suggestion (every candidate kept in rally.prov.winner_team.candidates)
-  5. padel score reconstruction (Viterbi over score states, advantage and golden point both
-     tried) -> score_before per rally, games that fit, the scoring format that fits better
+  3. shots + hit events; the hitter's team from Astra (or, where two calls disagree, the ball and
+     alternation), the player within the team from geometry; contact_court = the hitter's feet
+  4. serve geometry: the server (deeper teammate) and the serve side (deuce/ad) per rally
+  5. winner evidence per rally (chunk answer, endings pass, ball track), then the padel score
+     model (score_model.py): an HMM per set over score states x service order, with missed points
+     and non-points; source reliabilities calibrated by EM; scoring format chosen per set ->
+     winner_team = posterior argmax, confidence = posterior, score_before from the Viterbi path
   6. ball: tracks group + bounce/wall/net events with `in` where the geometry decides it
   7. segments: warm-up, play (rally windows), dead, changeover/break (overview)
   8. validate, save, write work/<m>/fuse_report.md
 
-Usage: python3 pipeline/fuse.py [--match court7_2026-12-16] [--quiet]
+Usage: python3 pipeline/fuse.py [--match court7_2026-12-16] [--no-endings] [--quiet]
 """
 from __future__ import annotations
 
 import argparse
+import bisect
 import datetime as dt
 import json
 import math
@@ -38,9 +41,10 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import model  # noqa: E402
+import score_model as SM  # noqa: E402
 
 ROOT = Path(__file__).resolve().parents[1]
-VERSION = "0.1.0"
+VERSION = "0.2.0"
 
 # Source video facts (the stage that encodes proxies does not write a manifest yet).
 SOURCE = {"path": "assets/Court7___16-12-2026___20-00-46___21-30-17__000__2L_1L_192.168.194.7__04a0b816.mp4",
@@ -57,6 +61,20 @@ SHOT_TYPES = {"serve": "serve", "forehand": "forehand", "backhand": "backhand", 
               "smash": "smash", "bandeja": "bandeja", "vibora": "vibora", "lob": "lob", "other": "other"}
 # Astra's "return" and "off_the_glass" describe the situation, not the stroke: type unknown, kept in ext.
 ERROR_REASONS = {"net", "out_left", "out_right", "out_back", "forced_error", "unforced_error", "error"}
+# score model (docs/PIPELINE.md "fuse" step 5)
+SERVE_DEPTH_GAP = 1.0   # m: the serving teammate this much deeper (|y|) than the partner is the server
+ASTRA_SIDE_REL = 0.85   # P(Astra's serve_side_camera is right) before combining with the tracks
+SIDE_REL_CAP = 0.98     # the two side observations are not fully independent (same serve time)
+P_UNFINISHED = 0.02     # a set before a set break ends unfinished in the score model
+P_UNFINISHED_LAST = 0.3 # the last set may stop at the end of the court booking
+EM_ITERS = 2            # source-reliability calibration rounds
+REL_PRIOR_N = 8.0       # pseudo-counts towards the stated confidence
+REL_MIN, REL_MAX = 0.52, 0.95
+SERVER_REL = 0.85       # prior P(observed server = the real one)
+SERVER_PARTNER = 0.12   # prior P(observed server = the real server's partner)
+OBS_PRIOR_N = 20.0      # pseudo-counts for the server / side accuracies
+P_FORMAT_SWITCH = 0.1   # prior that the scoring format (advantage / golden point) changes between sets
+BALL_ENDING_CONF = 0.7  # stated confidence of the ball-track ending (calibrated like the others)
 
 
 def other(t):
@@ -110,11 +128,85 @@ class Tracks:
                     best = i
         return None if best is None else (self.p[pid]["x"][best], self.p[pid]["y"][best], best)
 
+    def median_xy(self, pid, t0, t1):
+        """Median (x, y) of player pid over [t0, t1], or None if no sample."""
+        if not self.ok or pid not in self.p:
+            return None
+        a, b = max(0, int(math.floor((t0 - self.t0) * self.rate))), min(self.n, int((t1 - self.t0) * self.rate) + 1)
+        pl = self.p[pid]
+        xs = [pl["x"][i] for i in range(a, b) if pl["x"][i] is not None]
+        ys = [pl["y"][i] for i in range(a, b) if pl["y"][i] is not None]
+        return (median(xs), median(ys)) if xs and ys else None
+
     def ys(self, pid, t0, t1):
         if not self.ok or pid not in self.p:
             return []
         a, b = max(0, int((t0 - self.t0) * self.rate)), min(self.n, int((t1 - self.t0) * self.rate) + 1)
         return [y for y in self.p[pid]["y"][a:b] if y is not None]
+
+
+class Ball:
+    """Ball positions (work/<m>/ball.json group, docs/BALL.md) and contact events by time."""
+
+    def __init__(self, doc):
+        self.doc = doc or {}
+        self.group = self.doc.get("group")
+        self.hits = sorted((e for e in self.doc.get("events", []) if e["type"] == "hit" and e.get("court")),
+                           key=lambda e: e["t"])
+        self._ht = [e["t"] for e in self.hits]
+
+    def hit_near(self, t, tol=0.3):
+        """The ball-track hit event nearest to t within tol, or None."""
+        i = bisect.bisect_left(self._ht, t)
+        c = [self.hits[j] for j in (i - 1, i) if 0 <= j < len(self.hits) and abs(self.hits[j]["t"] - t) <= tol]
+        return min(c, key=lambda e: abs(e["t"] - t)) if c else None
+
+    def position(self, t):
+        """Ball (x, y) at time t from the track (nearest sample), or None."""
+        if not self.group:
+            return None
+        s = model.track_sample(self.group, "ball", t)
+        if not s or s.get("x") is None or s.get("y") is None:
+            return None
+        return s["x"], s["y"]
+
+
+# endings.json end types -> the annotation end reasons the winner rule understands
+ENDING_HOW = {"winner_bounce_in_then_unreturned": "winner", "double_bounce_missed": "winner",
+              "out_before_bounce_back": "out_back", "out_side_left": "out_left", "out_side_right": "out_right",
+              "net": "net", "double_fault": "double_fault", "forced_error": "forced_error",
+              "unforced_error": "unforced_error"}
+
+
+def load_endings(path: Path):
+    """data/<m>/astra/endings.json (pipeline/astra_endings.py merge): a targeted Astra pass on each
+    rally's ending. `rallies` is a dict keyed by the Astra rally id (a list with `rally_id` is also
+    read); per rally `status` ("ok" counts), `winner_team`, `last_hitter`, `end_type`,
+    `confidence`, `evidence`, `consistent` (end type, last hitter and winner agree),
+    `ended_in_clip`, `t_end`. Returns normalised dicts (empty if the file is missing)."""
+    doc = read_json(path)
+    if doc is None:
+        return []
+    items = doc if isinstance(doc, list) else (doc.get("rallies") or doc.get("endings") or [])
+    if isinstance(items, dict):
+        items = [{"rally_id": k, **v} for k, v in sorted(items.items())]
+    out = []
+    for it in items:
+        if not isinstance(it, dict) or it.get("status", "ok") != "ok":
+            continue
+        w = it.get("winner_team", it.get("winner"))
+        how = it.get("end_type", it.get("end_reason", it.get("how")))
+        conf = it.get("confidence")
+        out.append({"id": it.get("rally_id") or it.get("astra_id") or it.get("id"),
+                    "t": it.get("t_end", it.get("end_s")),
+                    "winner": w if w in ("A", "B") else None,
+                    "last_hitter": it.get("last_hitter") if it.get("last_hitter") not in (None, "unclear") else None,
+                    "how": how if isinstance(how, str) else None,
+                    "rule_how": ENDING_HOW.get(how, how) if isinstance(how, str) else None,
+                    "confidence": float(conf) if isinstance(conf, (int, float)) else None,
+                    "consistent": it.get("consistent"), "ended_in_clip": it.get("ended_in_clip"),
+                    "evidence": it.get("evidence")})
+    return out
 
 
 def median(v):
@@ -150,167 +242,6 @@ def sides_from_tracks(tr: Tracks, lineup: dict, t0: float, t1: float):
     return tside, "tracks"
 
 
-# ============================================================================ score model
-POINT_NAMES = ("0", "15", "30", "40")
-
-
-class Scoring:
-    """Padel scoring state machine for one set. State (gA, gB, pA, pB) or DONE.
-    golden: at 40-40 the next point wins the game. Tie-break at 6-6 (first to 7, by 2)."""
-
-    DONE = "DONE"
-
-    def __init__(self, golden: bool):
-        self.golden = golden
-
-    @staticmethod
-    def tiebreak(s):
-        return s[0] == 6 and s[1] == 6
-
-    def server_index(self, s):
-        """Index into the 4-player service rotation of the server of the next point."""
-        g = s[0] + s[1]
-        if self.tiebreak(s):
-            k = s[2] + s[3]
-            return (g + (k + 1) // 2) % 4
-        return g % 4
-
-    def point(self, s, w):
-        gA, gB, pA, pB = s
-        pA, pB = (pA + 1, pB) if w == "A" else (pA, pB + 1)
-        if self.tiebreak(s):
-            if max(pA, pB) >= 7 and abs(pA - pB) >= 2:
-                return self.DONE
-            if pA >= 10 and pB >= 10:            # keep the state space finite; -4 keeps server phase
-                pA, pB = pA - 4, pB - 4
-            return (gA, gB, pA, pB)
-        hi, lo = max(pA, pB), min(pA, pB)
-        won = hi >= 4 and (hi - lo >= 2 or self.golden)
-        if not won:
-            if pA >= 3 and pB >= 3:              # deuce / advantage
-                pA, pB = 3 + (pA > pB), 3 + (pB > pA)
-            return (gA, gB, pA, pB)
-        gA, gB = (gA + 1, gB) if pA > pB else (gA, gB + 1)
-        hi, lo = max(gA, gB), min(gA, gB)
-        if (hi >= 6 and hi - lo >= 2) or hi == 7:
-            return self.DONE
-        return (gA, gB, 0, 0)
-
-    def label(self, s):
-        gA, gB, pA, pB = s
-        if self.tiebreak(s):
-            return [pA, pB]
-        if pA >= 3 and pB >= 3:
-            return ["AD", "40"] if pA > pB else ["40", "AD"] if pB > pA else ["40", "40"]
-        return [POINT_NAMES[pA], POINT_NAMES[pB]]
-
-
-def rotations(lineup: dict):
-    """The 8 possible service orders of a set: [first server, opponent, partner, opponent's partner]."""
-    out = []
-    for t in ("A", "B"):
-        u = other(t)
-        for a in lineup[t]:
-            for b in lineup[u]:
-                a2 = next(p for p in lineup[t] if p != a)
-                b2 = next(p for p in lineup[u] if p != b)
-                out.append([a, b, a2, b2])
-    return out
-
-
-def flip_cost(p):
-    p = min(0.95, max(0.55, p))
-    return math.log(p / (1 - p))
-
-
-def fit_set(points: list, lineup: dict, golden: bool, set_open_gap: float, set_close_gap: float,
-            last_set: bool):
-    """Viterbi over score states for one set.
-
-    points[i]: {"w": evidence winner or None, "p": its probability, "server": observed server or
-    None, "skip": cost of treating the rally as not a point, "gap": seconds since the previous
-    rally (dead time in which missed points could hide), "uncovered": the gap touches time no
-    Astra chunk saw}.
-    Returns the best path over the 8 service orders: per rally the chosen action, the state before
-    it, missed points inserted before it, the expected server; plus the total cost and the order.
-    """
-    sc = Scoring(golden)
-    DONE = Scoring.DONE
-
-    def phantom_cost(gap, uncovered):
-        if uncovered:
-            return 0.8
-        if gap < 15:
-            return 6.0
-        return 1.5 if gap >= 50 else 3.0
-
-    best = None
-    for order in rotations(lineup):
-        team_of = {p: t for t, ps in lineup.items() for p in ps}
-
-        def serve_cost(s, obs):
-            if obs is None:
-                return 0.0
-            exp = order[sc.server_index(s)]
-            if obs == exp:
-                return 0.0
-            return 0.8 if team_of.get(obs) == team_of.get(exp) else 2.5
-
-        def expand(layer, pc):
-            """Up to 2 missed points: state -> (cost, origin state, number of missed points)."""
-            pre = {s: (c, s, 0) for s, c in layer.items()}
-            frontier = {s: (c, s) for s, c in layer.items()}
-            for k in (1, 2):
-                nxt = {}
-                for s, (c, origin) in frontier.items():
-                    if s == DONE:
-                        continue
-                    for w in ("A", "B"):
-                        s2 = sc.point(s, w)
-                        if s2 not in nxt or c + pc < nxt[s2][0] - 1e-12:
-                            nxt[s2] = (c + pc, origin)
-                for s2, (c2, origin) in nxt.items():
-                    if s2 not in pre or c2 < pre[s2][0] - 1e-12:
-                        pre[s2] = (c2, origin, k)
-                frontier = nxt
-            return pre
-
-        layer = {(0, 0, 0, 0): 0.0}
-        pres, outs = [], []
-        for i, pt in enumerate(points):
-            pre = expand(layer, phantom_cost(set_open_gap if i == 0 else pt["gap"], pt["uncovered"]))
-            out = {}
-            for s, (c, _, _) in pre.items():
-                cands = [("skip", s, c + (pt["skip"] if s != DONE else min(pt["skip"], 8.0)))]
-                if s != DONE:
-                    sv = serve_cost(s, pt["server"])
-                    for w in ("A", "B"):
-                        wc = 0.0 if pt["w"] in (None, w) else flip_cost(pt["p"])
-                        cands.append((w, sc.point(s, w), c + sv + wc))
-                for act, s2, c2 in cands:
-                    if s2 not in out or c2 < out[s2][0] - 1e-12:
-                        out[s2] = (c2, s, act)
-            pres.append(pre)
-            outs.append(out)
-            layer = {s: v[0] for s, v in out.items()}
-        closing = expand(layer, phantom_cost(set_close_gap, False))
-        final = {s: (c + (0.0 if s == DONE else (3.0 if last_set else 6.0)), origin, k)
-                 for s, (c, origin, k) in closing.items()}
-        s_end, (cost, s, n_end) = min(final.items(), key=lambda kv: (kv[1][0], str(kv[0])))
-        if best is not None and cost >= best["cost"] - 1e-12:
-            continue
-        path = [None] * len(points)
-        for i in range(len(points) - 1, -1, -1):
-            _, pre_s, act = outs[i][s]
-            _, origin, k = pres[i][pre_s]
-            path[i] = {"act": act, "state": pre_s, "phantoms": k,
-                       "server": None if pre_s == DONE else order[sc.server_index(pre_s)]}
-            s = origin
-        best = {"cost": cost, "order": order, "path": path, "end_state": s_end,
-                "phantoms_at_end": n_end, "golden": golden}
-    return best
-
-
 # ============================================================================ main fusion
 def load_config(data_dir: Path) -> dict:
     """data/<m>/match_config.json (match constants; read through pipeline/config.py when it exists).
@@ -325,7 +256,7 @@ def load_config(data_dir: Path) -> dict:
 
 
 class Fuser:
-    def __init__(self, match_id: str):
+    def __init__(self, match_id: str, use_endings: bool = True):
         self.id = match_id
         self.data = ROOT / "data" / match_id
         cfg = load_config(self.data)
@@ -342,12 +273,19 @@ class Fuser:
             "calibration": self.data / "calibration.json",
             "players": self.work / "players.json",
             "ball": self.work / "ball.json",
+            "endings": self.data / "astra" / "endings.json",
+            "chunks": self.data / "astra" / "chunks.json",
         }
+        self.cfg = cfg
         self.ann = read_json(self.paths["annotations"])
         self.ov = read_json(self.paths["overview"])
         self.cal = read_json(self.paths["calibration"])
         self.tr = Tracks(read_json(self.paths["players"]))
         self.ball = read_json(self.paths["ball"])
+        self.bt = Ball(self.ball)
+        self.endings = load_endings(self.paths["endings"]) if use_endings else []
+        chunks = read_json(self.paths["chunks"]) or {}
+        self.chunk_spans = sorted((c["start_s"], c["start_s"] + c["dur_s"]) for c in chunks.get("chunks", []))
         if not self.ann or not self.ov:
             raise SystemExit("fuse: needs data/<m>/astra/annotations.json and overview.json (run astra_merge)")
         self.lineups = self.ann.get("lineups") or self.ov.get("lineups")
@@ -372,16 +310,17 @@ class Fuser:
                     near = c["near_team_after"]
         return {near: "near", other(near): "far"}
 
-    def uncovered(self, a, b):
-        """True if [a, b] touches time that no answered Astra chunk covered."""
-        chunks = read_json(self.data / "astra" / "chunks.json") or {}
-        spans = [(c["start_s"], c["start_s"] + c["dur_s"]) for c in chunks.get("chunks", [])]
-        t = a
-        for s, e in sorted(spans):
-            if s > t + 1e-6:
-                break
-            t = max(t, e)
-        return t < b - 1e-6
+    def uncovered_s(self, a, b):
+        """Seconds of [a, b] that no answered Astra chunk covered."""
+        if b <= a:
+            return 0.0
+        cov, t = 0.0, a
+        for s, e in self.chunk_spans:
+            lo, hi = max(s, t), min(e, b)
+            if hi > lo:
+                cov += hi - lo
+                t = hi
+        return max(0.0, (b - a) - cov)
 
     def tracker_lineup(self, t):
         """The partner pairs the player tracker found at time t (players.json `lineups`), or None."""
@@ -517,7 +456,7 @@ class Fuser:
                         "end_confidence": ar.get("end_confidence"), "notes": ar.get("notes"),
                         "chunks": ar.get("chunks"), "flags": flags,
                         "dead_ball_hits": [{"t": h["t"], "player": h["player"]} for h in dead_hits]},
-                "_hits": keep, "_shots": rshots, "_events": revents,
+                "_hits": keep, "_shots": rshots, "_events": revents, "_ann": ar,
             }
             rallies.append(rally)
         self.rallies = rallies
@@ -577,176 +516,460 @@ class Fuser:
                     stats["server_not_back"] += 1
         self.check_stats = stats
 
-    # --- 4. winner logic
-    def winners(self):
+    # --- 4. serve geometry: who served from which side (players.json at the serve)
+    def serve_geometry(self):
+        """Per rally the serve observations for the score model (r["_serve"]):
+        server_obs   the deeper player of the serving team (Astra's team is reliable; the server
+                     stands behind the baseline, the partner at the net) when one teammate is >= 1 m
+                     deeper, else Astra's server;
+        side         'deuce' (the server's right) or 'ad', from the server's x relative to the
+                     partner's, oriented per end (near: right = +x; far: right = -x), combined with
+                     Astra's serve_side_camera (camera left/right, flipped for the far end);
+        side_rel     P(side is right): Bayes combination of the two observations' reliabilities."""
+        stats = Counter()
         for r in self.rallies:
-            lineup = r["teams"]
-            lh = r["last_hitter"]
-            lt = self.team_in(lineup, lh) if lh else None
-            er, ar = r["end_reason"], r["ext"]["astra_end_reason"]
-            if er == "winner":
-                rule = lt
-            elif er in ERROR_REASONS or ar in ERROR_REASONS:
-                rule = other(lt)
-            elif er == "double_fault":
-                rule = other(r["serving_team"])
+            ar, lineup = r["_ann"], r["teams"]
+            t = r["serve_t"] or ar.get("serve_t") or (r["start_t"] + 1.0)
+            team = r["serving_team"]
+            g = {"t": r3(t), "server_obs": r["server"], "side": None, "side_rel": None, "side_cat": None,
+                 "geo_side": None, "astra_side": None, "depth_gap_m": None, "d_m": None}
+            geo_rel = None
+            if team in lineup and self.tr.ok:
+                a, b = lineup[team]
+                pa, pb = self.tr.median_xy(a, t - 0.8, t), self.tr.median_xy(b, t - 0.8, t)
+                if pa and pb:
+                    gap = abs(pa[1]) - abs(pb[1])
+                    g["depth_gap_m"] = r3(abs(gap))
+                    if abs(gap) >= SERVE_DEPTH_GAP:
+                        srv, strong = (a if gap > 0 else b), True
+                        g["server_obs"] = srv
+                        stats["server_by_depth"] += 1
+                        if srv != r["server"]:
+                            stats["server_depth_differs_from_hit"] += 1
+                    else:
+                        srv, strong = (r["server"] if r["server"] in (a, b) else None), False
+                    if srv:
+                        ps, pm = (pa, pb) if srv == a else (pb, pa)
+                        o = 1.0 if ps[1] < 0 else -1.0
+                        d = o * (ps[0] - pm[0])
+                        g["d_m"] = r3(d)
+                        g["geo_side"] = "deuce" if d > 0 else "ad"
+                        geo_rel = 0.95 if strong and abs(d) >= 1.5 else 0.75
+            cam = ar.get("serve_side_camera")
+            end = r["sides"].get(team) if team else None
+            if cam in ("left", "right") and end in ("near", "far"):
+                g["astra_side"] = "deuce" if (cam == "right") == (end == "near") else "ad"
+            gs, asd = g["geo_side"], g["astra_side"]
+            if gs and asd:
+                ra = ASTRA_SIDE_REL
+                if gs == asd:
+                    p = geo_rel * ra / (geo_rel * ra + (1 - geo_rel) * (1 - ra))
+                    g["side"], g["side_rel"] = gs, min(SIDE_REL_CAP, p)
+                    g["side_cat"] = "agree" if geo_rel >= 0.9 else "agree_weak"
+                    stats["side_agree"] += 1
+                else:
+                    pg = geo_rel * (1 - ra) / (geo_rel * (1 - ra) + (1 - geo_rel) * ra)
+                    g["side"], g["side_rel"] = (gs, pg) if pg >= 0.5 else (asd, 1 - pg)
+                    g["side_cat"] = "disagree"
+                    stats["side_disagree"] += 1
+            elif gs:
+                g["side"], g["side_rel"] = gs, geo_rel
+                g["side_cat"] = "tracks_only"
+                stats["side_geo_only"] += 1
+            elif asd:
+                g["side"], g["side_rel"] = asd, ASTRA_SIDE_REL
+                g["side_cat"] = "astra_only"
+                stats["side_astra_only"] += 1
             else:
-                rule = None
-            astra = r["ext"]["astra_winner_team"] if r["ext"]["astra_winner_team"] in ("A", "B") else None
-            fit = r["ext"]["winner_team_game_fit"]
-            conf = r["ext"]["end_confidence"] or 0.3
-            flags = r["ext"]["flags"]
-            # Documented rule (docs/PIPELINE.md): the (last hitter, end reason) semantics decide;
-            # Astra's own winner_team only when that rule has no answer. The game-fit suggestion and
-            # the score reconstruction never overwrite it; they lower the confidence instead.
-            if rule is not None:
-                pick, src, p = rule, "rule", conf
-                if astra is not None and astra != rule:
-                    flags.append("astra_winner_contradicts_end_reason")
-                    p = 0.5
-            elif astra is not None:
-                pick, src, p = astra, "astra", conf * 0.7
-            else:
-                pick, src, p = None, None, 0.0
-            if "last_hitter_differs_from_last_hit" in flags:
-                p *= 0.7
-            r["_ev"] = {"w": pick, "p": p, "src": src}
-            r["winner_team"] = pick
-            r["prov"]["winner_team"] = {"source": "fused", "confidence": r3(p), "rule": src,
-                                        "candidates": {"rule": rule, "astra": astra, "game_fit": fit}}
+                stats["side_none"] += 1
+            g["side_rel"] = r3(g["side_rel"])
+            r["_serve"] = g
+        self.serve_stats = stats
 
-    # --- 5. score reconstruction
-    def score(self):
+    # --- 5. winner evidence
+    def match_ending(self, r):
+        """The endings.json record for a rally: by Astra rally id, else by time near the rally end."""
+        if not self.endings:
+            return None
+        aid = r["ext"]["astra_id"]
+        for e in self.endings:
+            if e["id"] == aid:
+                return e
+        c = [e for e in self.endings if isinstance(e["t"], (int, float))
+             and r["start_t"] - 1.0 <= e["t"] <= r["end_t"] + 3.0]
+        return min(c, key=lambda e: abs(e["t"] - r["end_t"])) if c else None
+
+    def rule_winner(self, lineup, last_hitter, end_reason, serving_team):
+        """The winner implied by (last hitter, end reason): winner -> the hitter's team; net, out,
+        forced or unforced error -> the other team; double fault -> the receivers."""
+        lt = self.team_in(lineup, last_hitter) if last_hitter else None
+        if end_reason == "winner":
+            return lt
+        if end_reason in ERROR_REASONS or (end_reason or "").startswith("out"):
+            return other(lt)
+        if end_reason == "double_fault":
+            return other(serving_team)
+        return None
+
+    def ball_ending(self, r):
+        """Winner evidence from the ball track after the last hit: the first contact after it
+        (within the rally + 2 s) decides when it is clear. A bounce in the opponents' half (inside
+        the court) -> the hitter's team won (nobody touched it again); a bounce on the hitter's own
+        half, the net, or a wall before any bounce -> the other team. Another hit first -> none
+        (a hit was missed). Returns (team, note) or None."""
+        if not self.ball or not r["_events"]:
+            return None
+        last = r["_events"][-1]
+        team = self.team_in(r["teams"], last["player"])
+        side = r["sides"].get(team)
+        if side not in ("near", "far"):
+            return None
+        evs = sorted((e for e in self.ball.get("events", []) if last["t"] + 0.1 < e["t"] <= r["end_t"] + 2.0
+                      and e["type"] in ("hit", "bounce", "wall", "net")), key=lambda e: e["t"])
+        if not evs or evs[0]["type"] == "hit":
+            return None
+        e = evs[0]
+        if e["type"] in ("net", "wall"):
+            return other(team), f"{e['type']} at {e['t']:.2f} s before any bounce"
+        if not e.get("court"):
+            return None
+        x, y = e["court"]
+        if abs(y) < 0.5:
+            return None
+        own = (y < 0) == (side == "near")
+        if own:
+            return other(team), f"first bounce on the hitter's own half (y={y:+.1f} m)"
+        inside = abs(x) <= model.COURT.get("half_width", 5.0) and abs(y) <= model.COURT.get("half_length", 10.0)
+        return (team, f"first bounce in the opponents' half (y={y:+.1f} m), not returned") if inside else \
+            (other(team), f"first bounce outside the court ({x:+.1f}, {y:+.1f})")
+
+    def evidence(self):
+        """Per rally the winner evidence sources r["_src"] = [(source, pick, stated confidence)]:
+          astra    the chunk answer: the (last hitter, end reason) rule, else its winner_team; when
+                   the two disagree the source is dropped (it contradicts itself)
+          endings  the targeted endings pass (endings.json): its winner, else its own rule
+          ball     the ball track's first contact after the last hit (ball_ending)
+        and the prior that the rally is not a point (q_skip). Source reliabilities are calibrated
+        against the score model (score())."""
+        stats = Counter()
+        for r in self.rallies:
+            lineup, flags = r["teams"], r["ext"]["flags"]
+            # the chunk answer's own last hitter (the endings pass may have changed the player)
+            astra_last = r["_events"][-1]["prov"].get("player", {}).get("astra_player") if r["_events"] else None
+            rule = self.rule_winner(lineup, astra_last or r["last_hitter"], r["ext"]["astra_end_reason"],
+                                    r["serving_team"])
+            astra = r["ext"]["astra_winner_team"] if r["ext"]["astra_winner_team"] in ("A", "B") else None
+            conf = r["ext"]["end_confidence"] or 0.5
+            if "last_hitter_differs_from_last_hit" in flags:
+                conf *= 0.85
+            src = []
+            if rule is not None and astra is not None and rule != astra:
+                flags.append("astra_winner_contradicts_end_reason")
+            elif rule or astra:
+                src.append(("astra", rule or astra, conf))
+            astra_pick = src[0][1] if src else None
+            be = self.ball_ending(r)
+            if be is not None:
+                src.append(("ball", be[0], BALL_ENDING_CONF))
+                r["ext"]["ball_ending"] = {"winner": be[0], "note": be[1]}
+                stats["ball_endings"] += 1
+            end = self.match_ending(r)
+            e_pick = None
+            if end is not None:
+                stats["endings_matched"] += 1
+                e_pick = end["winner"]
+                if e_pick is None and end["last_hitter"]:
+                    e_pick = self.rule_winner(lineup, end["last_hitter"], end["rule_how"], r["serving_team"])
+                usable = end["ended_in_clip"] is not False
+                if e_pick and usable:
+                    c = end["confidence"] if end["confidence"] is not None else 0.6
+                    if end["consistent"] is False:      # its end type, last hitter and winner disagree
+                        c *= 0.6
+                        stats["endings_self_inconsistent"] += 1
+                    src.append(("endings", e_pick, c))
+                    stats["endings_with_winner"] += 1
+                    if astra_pick and astra_pick != e_pick:
+                        stats["endings_disagree_astra"] += 1
+                r["ext"]["ending"] = {k: end[k] for k in ("winner", "last_hitter", "how", "confidence",
+                                                          "consistent", "evidence")}
+            q = 0.03
+            n_live = sum(1 for sh in r["_shots"] if sh["outcome"] not in ("fault", "let"))
+            if r["end_reason"] == "let" or (end and (end["how"] or "").lower() in ("let", "not_a_point", "no_point")):
+                q, src = 0.9, []
+            elif n_live <= 1 and r["end_reason"] not in ("winner", "double_fault"):
+                q = 0.25
+            elif not src:
+                q = 0.1
+            if "cut_by_chunk_edge" in flags or "starts_without_serve" in flags:
+                q = max(q, 0.12)
+            r["_src"] = src
+            r["_q_skip"] = q
+            r["prov"]["winner_team"] = {"source": "fused", "candidates": {
+                "rule": rule, "astra": astra, "endings": e_pick, "game_fit": r["ext"]["winner_team_game_fit"]}}
+        self.evidence_stats = stats
+
+    @staticmethod
+    def conf_bin(c):
+        return "lo" if c < 0.6 else "mid" if c < 0.75 else "hi"
+
+    def p_a(self, r, rel):
+        """P(winner = A | evidence): independent sources combined as log-odds."""
+        llr = 0.0
+        for name, pick, c in r["_src"]:
+            a = rel[(name, self.conf_bin(c))]
+            llr += (1 if pick == "A" else -1) * math.log(a / (1 - a))
+        return 1 / (1 + math.exp(-llr))
+
+    # --- 6. score model
+    def set_windows(self):
+        """Rallies per set and the dead time that opens/closes each set (set breaks are the
+        changeovers marked set_break; the first set opens at the warm-up end)."""
+        cos = [c for c in (self.cfg.get("changeovers") or []) if c.get("set_break") is not False]
         sets = {}
         for r in self.rallies:
             sets.setdefault(r["ext"]["set"] or 1, []).append(r)
-        set_ids = sorted(sets)
-        changeovers = [c["t_s"] for c in self.ov.get("changeovers", [])]
-        bounds = [self.ov.get("match_start_s") or 0] + changeovers + [self.ov.get("match_end_s") or self.source["duration"]]
-        results = {}
-        for golden in (False, True):
-            res = []
-            for si, sid in enumerate(set_ids):
-                rs = sets[sid]
-                pts = []
-                for j, r in enumerate(rs):
-                    prev_end = rs[j - 1]["end_t"] if j else None
-                    nh = len(r["_shots"])
-                    skip = 5.0
-                    if nh <= 1:
-                        skip = 1.0
-                    if r["_ev"]["w"] is None:
-                        skip = min(skip, 1.5)
-                    if "cut_by_chunk_edge" in r["ext"]["flags"]:
-                        skip = max(0.5, skip - 1.0)
-                    srv = r["server"]
-                    pts.append({"w": r["_ev"]["w"], "p": r["_ev"]["p"], "server": srv, "skip": skip,
-                                "gap": (r["start_t"] - prev_end) if prev_end is not None else 999,
-                                "uncovered": prev_end is not None and self.uncovered(prev_end, r["start_t"])})
-                t_open = bounds[si] if si < len(bounds) else rs[0]["start_t"]
-                t_close = bounds[si + 1] if si + 1 < len(bounds) else rs[-1]["end_t"]
-                best = fit_set(pts, rs[0]["teams"], golden,
-                               set_open_gap=rs[0]["start_t"] - t_open,
-                               set_close_gap=t_close - rs[-1]["end_t"],
-                               last_set=si == len(set_ids) - 1)
-                res.append(best)
-            results[golden] = res
-        cost = {g: sum(b["cost"] for b in res) for g, res in results.items()}
-        golden = cost[True] < cost[False] - 1e-9
-        self.score_info = {"cost_advantage": round(cost[False], 3), "cost_golden": round(cost[True], 3),
-                           "golden_point": golden}
-        chosen, alt = results[golden], results[not golden]
-        sc = Scoring(golden)
-        sc_alt = Scoring(not golden)
-        completed = []          # finished sets so far [[gA, gB], ...]
-        games_summary = []
-        for si, sid in enumerate(set_ids):
-            rs, best, best_alt = sets[sid], chosen[si], alt[si]
-            cur_game, game_ok = None, True
-            set_games = []
-            for r, step, astep in zip(rs, best["path"], best_alt["path"]):
-                s = step["state"]
-                ext = r["ext"]
-                fit_w = step["act"] if step["act"] in ("A", "B") else None
-                ev = r["_ev"]["w"]
-                ext["score"] = {"fit_winner": fit_w, "skipped_as_not_a_point": step["act"] == "skip",
-                                "missed_points_before": step["phantoms"], "expected_server": step["server"],
-                                "alt_format_fit_winner": astep["act"] if astep["act"] in ("A", "B") else None,
-                                "alt_format_score_before": None if astep["state"] == Scoring.DONE else {
-                                    "games": list(astep["state"][:2]), "points": sc_alt.label(astep["state"])}}
-                r["prov"]["winner_team"]["candidates"]["score_fit"] = fit_w
-                r["prov"]["winner_team"]["candidates"]["score_fit_alt_format"] = ext["score"]["alt_format_fit_winner"]
-                if s == Scoring.DONE:
-                    r["score_before"] = None
-                    ext["flags"].append("after_reconstructed_set_end")
-                else:
-                    srv_team = self.team_in(r["teams"], step["server"])
-                    r["score_before"] = {"sets": [list(x) for x in completed], "games": [s[0], s[1]],
-                                         "points": sc.label(s), "serving_team": srv_team}
-                    # game bookkeeping for the report
-                    gkey = (s[0], s[1])
-                    if gkey != cur_game:
-                        if cur_game is not None:
-                            set_games.append(game_ok)
-                        cur_game, game_ok = gkey, True
-                    if step["phantoms"] or step["act"] == "skip" or (ev and fit_w and ev != fit_w) \
-                            or (r["server"] and r["server"] != step["server"]):
-                        game_ok = False
-                # confidence
-                p = r["_ev"]["p"]
-                if fit_w is None and ev is None:
-                    p = 0.0
-                elif ev is None:
-                    r["winner_team"] = fit_w        # no direct evidence: the score fit is the only guess
-                    r["prov"]["winner_team"]["rule"] = "score_fit"
-                    p = 0.3
-                elif fit_w is not None and fit_w != ev:
-                    ext["flags"].append("winner_conflicts_score_reconstruction")
-                    p = min(p, 0.35)
-                elif fit_w is None:
-                    p = min(p, 0.3)
-                if r["end_reason"] == "let":
-                    r["winner_team"], p = None, 0.0
-                r["prov"]["winner_team"]["confidence"] = r3(p)
-                r["confidence"] = r3(p)
-                sb_conf = 0.25 if step["phantoms"] or step["act"] == "skip" else 0.5
-                r["prov"]["score_before"] = {"source": "fused", "confidence": sb_conf,
-                                             "note": f"padel score reconstruction ({'golden point' if golden else 'advantage'})"}
-            if cur_game is not None:
-                set_games.append(game_ok)
-            end = best["end_state"]
-            # the set result: replay the last state through the remaining path
-            final = self._final_games(best, rs, sc)
-            completed.append(final)
-            games_summary.append({"set": sid, "games": final, "order": best["order"],
-                                  "finished": end == Scoring.DONE, "games_played": len(set_games),
-                                  "games_fit_as_is": sum(set_games), "cost": round(best["cost"], 3),
-                                  "missed_points": sum(st["phantoms"] for st in best["path"]) + best["phantoms_at_end"],
-                                  "skipped_rallies": sum(st["act"] == "skip" for st in best["path"]),
-                                  "winner_flips": sum(1 for r, st in zip(rs, best["path"])
-                                                      if st["act"] in ("A", "B") and r["_ev"]["w"]
-                                                      and st["act"] != r["_ev"]["w"])})
-        self.score_info["sets"] = games_summary
-        self.score_info["alt_sets"] = [{"set": sid, "cost": round(b["cost"], 3), "finished": b["end_state"] == Scoring.DONE}
-                                       for sid, b in zip(set_ids, alt)]
+        ids = sorted(sets)
+        t_first = self.ov.get("warmup_end_s") or 0.0
+        t_last = self.ov.get("match_end_s") or self.source["duration"]
+        out = []
+        for i, sid in enumerate(ids):
+            rs = sets[sid]
+            t_open = t_first if i == 0 else (cos[i - 1]["t_to"] if i - 1 < len(cos) else rs[0]["start_t"])
+            t_close = cos[i]["t_from"] if i < len(cos) else t_last
+            t_open, t_close = min(t_open, rs[0]["start_t"]), max(t_close, rs[-1]["end_t"])
+            out.append({"set": sid, "rallies": rs, "lineup": rs[0]["teams"],
+                        "open": (rs[0]["start_t"] - t_open, self.uncovered_s(t_open, rs[0]["start_t"])),
+                        "close": (t_close - rs[-1]["end_t"], self.uncovered_s(rs[-1]["end_t"], t_close)),
+                        "last": i == len(ids) - 1})
+        return out
+
+    def observations(self, rs, rel):
+        obs = []
+        for j, r in enumerate(rs):
+            g = r["_serve"]
+            prev_end = rs[j - 1]["end_t"] if j else r["start_t"]
+            obs.append(SM.Obs(p_a=self.p_a(r, rel), server=g["server_obs"],
+                              server_rel=rel["server:right"], server_mate=rel["server:partner"],
+                              side=g["side"], side_rel=rel["side:" + g["side_cat"]] if g["side"] else 0.5,
+                              q_skip=r["_q_skip"],
+                              gap_s=r["start_t"] - prev_end, uncovered_s=self.uncovered_s(prev_end, r["start_t"])))
+        return obs
+
+    def fit_match(self, windows, goldens, rel, orders=None):
+        """The score model over every set (goldens: the scoring format per set); `orders` (one list
+        per set) restricts the service orders."""
+        fits = [SM.fit_set(self.observations(w["rallies"], rel), w["lineup"], goldens[i], w["open"], w["close"],
+                           P_UNFINISHED_LAST if w["last"] else P_UNFINISHED, orders[i] if orders else None)
+                for i, w in enumerate(windows)]
+        return self.assemble(windows, fits)
 
     @staticmethod
-    def _final_games(best, rs, sc):
-        """Games of the set at its end (count the game that the final DONE transition won)."""
-        last = None
-        for r, st in zip(rs, best["path"]):
-            s = st["state"]
-            if s != Scoring.DONE:
-                act = st["act"]
-                last = sc.point(s, act) if act in ("A", "B") else s
-                if last == Scoring.DONE:
-                    gA, gB = s[0], s[1]
-                    if sc.tiebreak(s):
-                        return [7, 6] if act == "A" else [6, 7]
-                    return [gA + 1, gB] if act == "A" else [gA, gB + 1]
-        if last is None or last == Scoring.DONE:
-            return [0, 0]
-        return [last[0], last[1]]
+    def assemble(windows, fits):
+        chosen, weights, total = SM.combine_sets(fits, [w["lineup"] for w in windows])
+        post = [SM.mixed_posterior(f, wt) for f, wt in zip(fits, weights)]
+        return {"fits": fits, "chosen": chosen, "weights": weights, "log_evidence": total, "post": post}
+
+    def calibrate(self, windows, res, goldens):
+        """One EM step (Dawid-Skene style): every observation type's accuracy = its expected
+        agreement with the model's posterior, shrunk towards its prior (self.rel_prior with
+        self.rel_n pseudo-counts). Winner sources per stated-confidence bin: agreement with the
+        posterior winner. Server: P(observed = the server of the posterior state), P(= that
+        server's partner). Serve side per category: P(observed = the side of the posterior state)."""
+        num, den = Counter(), Counter()
+        for si, (w, post) in enumerate(zip(windows, res["post"])):
+            sc, fits, wts = SM.Scoring(goldens[si]), res["fits"][si], res["weights"][si]
+            orders = [o for o in sorted(fits) if fits[o].post is not None]
+            wsum = sum(wts[o] for o in orders)
+            team_of = {p: t for t, ps in w["lineup"].items() for p in ps}
+            for i, (r, p) in enumerate(zip(w["rallies"], post)):
+                pp = p["A"] + p["B"]
+                for name, pick, c in r["_src"]:
+                    key = (name, self.conf_bin(c))
+                    num[key] += p[pick]                 # P(point and pick won)
+                    den[key] += pp
+                g = r["_serve"]
+                srv, side = g["server_obs"], g["side"]
+                right = mate = side_ok = 0.0
+                for o in orders:
+                    wo = wts[o] / wsum
+                    for st, q in fits[o].post[i]["state_p"].items():
+                        if st == SM.DONE:
+                            continue
+                        e = o[sc.server_index(st)]
+                        if srv:
+                            right += wo * q * (e == srv)
+                            mate += wo * q * (e != srv and team_of.get(e) == team_of.get(srv))
+                        if side:
+                            side_ok += wo * q * (SM.Scoring.side(st) == side)
+                if srv:
+                    num["server:right"] += right
+                    num["server:partner"] += mate
+                    den["server:right"] += 1
+                    den["server:partner"] += 1
+                if side:
+                    num["side:" + g["side_cat"]] += side_ok
+                    den["side:" + g["side_cat"]] += 1
+        new = {}
+        for key, pr in self.rel_prior.items():
+            n0 = self.rel_n[key]
+            new[key] = (num[key] + n0 * pr) / (den[key] + n0)
+        for key in new:
+            if isinstance(key, tuple):
+                new[key] = min(REL_MAX, max(REL_MIN, new[key]))
+        new["server:right"] = min(0.95, max(0.5, new["server:right"]))
+        new["server:partner"] = min(1 - new["server:right"] - 0.005, max(0.02, new["server:partner"]))
+        for key in [k for k in new if isinstance(k, str) and k.startswith("side:")]:
+            new[key] = min(0.99, max(0.55, new[key]))
+        return new
+
+    def score(self):
+        windows = self.set_windows()
+        # reliability per (source, bin): prior = the mean stated confidence in the bin
+        stated = {}
+        for r in self.rallies:
+            for name, _, c in r["_src"]:
+                stated.setdefault((name, self.conf_bin(c)), []).append(c)
+        self.rel_prior = {k: min(REL_MAX, max(REL_MIN, sum(v) / len(v))) for k, v in stated.items()}
+        self.rel_n = {k: REL_PRIOR_N for k in self.rel_prior}
+        # server and serve-side observation accuracies (priors; calibrated below like the sources)
+        self.rel_prior.update({"server:right": SERVER_REL, "server:partner": SERVER_PARTNER})
+        self.rel_n.update({"server:right": OBS_PRIOR_N, "server:partner": OBS_PRIOR_N})
+        side_prior = {}
+        for r in self.rallies:
+            if r["_serve"]["side"]:
+                side_prior.setdefault("side:" + r["_serve"]["side_cat"], []).append(r["_serve"]["side_rel"])
+                stated.setdefault("side:" + r["_serve"]["side_cat"], []).append(1)
+            if r["_serve"]["server_obs"]:
+                stated.setdefault("server:right", []).append(1)
+                stated.setdefault("server:partner", []).append(1)
+        for k, v in side_prior.items():
+            self.rel_prior[k], self.rel_n[k] = sum(v) / len(v), OBS_PRIOR_N
+        rel = dict(self.rel_prior)
+        n = len(windows)
+        first = {g: self.fit_match(windows, [g] * n, rel) for g in (False, True)}
+        # scoring format per set (advantage / golden point), switching between sets is a priori rare
+        set_ev = {g: [SM.lse([x.log_z for x in f.values()]) - math.log(len(f)) for f in first[g]["fits"]]
+                  for g in (False, True)}
+        goldens = SM.choose_formats(set_ev[False], set_ev[True], P_FORMAT_SWITCH)
+        res = self.assemble(windows, [first[g]["fits"][i] for i, g in enumerate(goldens)])
+        if EM_ITERS:
+            # calibrate with the service orders that carry weight, then refit every order
+            keep = [[o for o, wt in sorted(ws.items()) if wt > 1e-3] for ws in res["weights"]]
+            for _ in range(EM_ITERS):
+                rel = self.calibrate(windows, res, goldens)
+                res = self.fit_match(windows, goldens, rel, keep)
+            res = self.fit_match(windows, goldens, rel)
+        self.rel = rel
+        n_golden = sum(goldens)
+        self.goldens = goldens
+        self.score_info = {
+            "golden_point": n_golden * 2 > n, "golden_point_by_set": {str(w["set"]): g for w, g in zip(windows, goldens)},
+            "log_evidence": round(res["log_evidence"], 3),
+            "format_log_evidence": [{"set": w["set"], "advantage": round(set_ev[False][i], 3),
+                                     "golden": round(set_ev[True][i], 3)} for i, w in enumerate(windows)],
+            "reliability": {(k if isinstance(k, str) else f"{k[0]}:{k[1]}"): {
+                "prior": r3(self.rel_prior[k]), "fitted": r3(v), "n": len(stated[k])}
+                for k, v in sorted(rel.items(), key=lambda kv: str(kv[0]))}}
+        completed, sets_summary, games = [], [], []
+        for si, w in enumerate(windows):
+            golden = goldens[si]
+            sc = SM.Scoring(golden)
+            order = res["chosen"][si]
+            best = res["fits"][si][order]
+            alt_fits = first[not golden]["fits"][si]
+            alt_best = max((x for x in alt_fits.values() if x.path is not None), key=lambda x: (x.log_z, x.order))
+            wts = res["weights"][si]
+            post = res["post"][si]
+            obs = self.observations(w["rallies"], rel)
+            cur = None
+            for i, (r, step, astep, p, o) in enumerate(zip(w["rallies"], best.path, alt_best.path, post, obs)):
+                ext, flags = r["ext"], r["ext"]["flags"]
+                s = step["state"]
+                pp = p["A"] + p["B"]
+                pa = p["A"] / pp if pp > 1e-12 else 0.5
+                win = ("A" if pa >= 0.5 else "B") if pp > 1e-12 else None
+                conf = max(pa, 1 - pa)
+                map_w = step["act"] if step["act"] in ("A", "B") else None
+                if map_w and win and map_w != win:
+                    flags.append("map_winner_differs_from_posterior")
+                if r["end_reason"] == "let":
+                    win, conf = None, 0.0
+                if p["missed"] >= 0.5:
+                    flags.append("suspected_missing_point_before")
+                if p["skip"] >= 0.5:
+                    flags.append("suspected_not_a_point")
+                raw = next((pk for nm, pk, _ in r["_src"] if nm == "astra"), None)
+                if win and raw and raw != win:
+                    flags.append("winner_changed_by_score_model")
+                r["winner_team"] = win
+                r["confidence"] = r3(conf)
+                pw = r["prov"]["winner_team"]
+                pw.update(confidence=r3(conf), rule="score_model", p_point=r3(pp),
+                          note="posterior of the padel score model over every evidence source")
+                pw["candidates"].update(score_model=win, map=map_w, evidence_p_a=r3(o.p_a), posterior_p_a=r3(pa),
+                                        alt_format_map=astep["act"] if astep["act"] in ("A", "B") else None)
+                exp_server = step["server"]
+                exp_side = None if s == SM.DONE else SM.Scoring.side(s)
+                ext["score"] = {"p_a": r3(pa), "p_point": r3(pp), "p_not_a_point": r3(p["skip"]),
+                                "missed_before": r3(p["missed"]), "map_winner": map_w,
+                                "map_missed_before": step["missed"], "map_not_a_point": step["act"] == "skip",
+                                "expected_server": exp_server, "observed_server": r["_serve"]["server_obs"],
+                                "expected_side": exp_side, "observed_side": r["_serve"]["side"],
+                                "side_rel": r3(o.side_rel) if o.side else None, "serve_geometry": {
+                                    k: r["_serve"][k] for k in ("geo_side", "astra_side", "depth_gap_m", "d_m")}}
+                if s == SM.DONE:
+                    r["score_before"] = None
+                    flags.append("after_reconstructed_set_end")
+                    r["prov"]["score_before"] = {"source": "fused", "confidence": 0.0,
+                                                 "note": "the score model ends the set before this rally"}
+                else:
+                    sp = SM.state_confidence(res["fits"][si], wts, i, s)
+                    r["score_before"] = {"sets": [list(x) for x in completed], "games": [s[0], s[1]],
+                                         "points": sc.label(s), "serving_team": self.team_in(r["teams"], exp_server)}
+                    r["prov"]["score_before"] = {"source": "fused", "confidence": r3(sp),
+                                                 "note": f"most likely path of the padel score model "
+                                                         f"({'golden point' if golden else 'advantage'}); "
+                                                         f"confidence = posterior of this exact score"}
+                    key = (w["set"], s[0], s[1])
+                    if key != (cur or {}).get("key"):
+                        cur = {"key": key, "set": w["set"], "games_before": [s[0], s[1]], "server": exp_server,
+                               "rallies": [], "missed": 0, "skips": 0, "raw_ok": True, "obs_ok": True, "conf": []}
+                        games.append(cur)
+                    # missed points that end the previous game belong to it
+                    if step["missed"] and s[2] + s[3] == 0 and len(games) > 1 and games[-2]["set"] == w["set"]:
+                        games[-2]["missed"] += step["missed"]
+                    else:
+                        cur["missed"] += step["missed"]
+                    cur["rallies"].append(r["id"])
+                    cur["skips"] += step["act"] == "skip"
+                    cur["conf"].append(conf)
+                    # raw fit (the fuse v1 measure): the chunk answer's winner and server unchanged
+                    if map_w is None or raw != map_w or r["_ann"].get("server") != exp_server:
+                        cur["raw_ok"] = False
+                    if (o.server and o.server != exp_server) or (o.side and o.side != exp_side):
+                        cur["obs_ok"] = False
+            if games and games[-1]["set"] == w["set"]:
+                games[-1]["missed"] += best.missed_at_end
+            final = best.final_games
+            completed.append(final)
+            sg = [g for g in games if g["set"] == w["set"]]
+            sets_summary.append({
+                "set": w["set"], "games": final, "finished": best.end_state == SM.DONE,
+                "order": list(order), "order_weight": r3(wts[order]), "games_played": len(sg),
+                "games_raw_fit": sum(g["raw_ok"] and not g["missed"] and not g["skips"] for g in sg),
+                "games_complete": sum(not g["missed"] and not g["skips"] for g in sg),
+                "games_obs_consistent": sum(g["obs_ok"] for g in sg),
+                "missed_points": sum(st["missed"] for st in best.path) + best.missed_at_end,
+                "not_points": sum(st["act"] == "skip" for st in best.path),
+                "winner_changes": sum(1 for r, st in zip(w["rallies"], best.path) if st["act"] in ("A", "B")
+                                      and any(nm == "astra" and pk != st["act"] for nm, pk, _ in r["_src"])),
+                "alt_format_games": alt_best.final_games})
+        for g in games:
+            g["min_conf"] = r3(min(g["conf"]))
+            g["mean_conf"] = r3(sum(g["conf"]) / len(g["conf"]))
+            del g["conf"], g["key"]
+        self.score_info["sets"] = sets_summary
+        self.score_info["games"] = games
 
     # --- 6. ball
     def ball_events(self):
@@ -797,43 +1020,87 @@ class Fuser:
             out.append(ev)
         return out, stats
 
+    def ball_at(self, t):
+        """Where the ball was at a hit time: a ball-track hit event within 0.3 s, else the track
+        position within one sample. Returns ((x, y), source) or (None, None)."""
+        e = self.bt.hit_near(t)
+        if e is not None:
+            return (e["court"][0], e["court"][1]), "ball_hit"
+        pos = self.bt.position(t)
+        return (pos, "ball_track") if pos else (None, None)
+
+    def nearest_to_ball(self, ball, pos):
+        """The one player in pos {pid: (x, y, i)} within 2.5 m of the ball and >= 1.5 m nearer than
+        every other, or None. Returns (pid, note)."""
+        d = sorted((math.hypot(v[0] - ball[0], v[1] - ball[1]), p) for p, v in pos.items())
+        if len(d) >= 2 and d[0][0] <= 2.5 and d[1][0] - d[0][0] >= 1.5:
+            return d[0][1], f"ball {d[0][0]:.1f} m from {d[0][1]}, {d[1][0]:.1f} m from {d[1][1]}"
+        return None, None
+
     def choose_hitters(self):
-        """Astra's hitter is reliable at TEAM level only (it agrees with the tracks' ends 1339/1339,
-        but two Astra calls named the same player for only 12 of 19 shared hits). So the team comes
-        from Astra and the player within the team from geometry, first rule that decides:
-          1. serve_depth: a serve; one teammate at least 2.5 m deeper (|y|) than the partner
-             (both-back serve formations stay undecided);
-          2. ball_contact: a ball-track hit within 0.3 s; one teammate within 2.5 m of it and the
-             other at least 1.5 m further away (ball contact positions can be wrong, so serves
-             are decided by depth first);
+        """Astra's hitter is reliable at TEAM level (it agrees with the tracks' ends 1339/1339) but
+        not within the team (two calls on the same frames name the same player 71 % of the time).
+        Where two calls disagreed, `hits[].alternatives` holds the other call's player; for the last
+        hit, the endings pass's `last_hitter` is one more candidate when it differs.
+
+        Team: Astra's, unless the candidates (Astra's player + alternatives) span both teams; then
+        the ball decides (nearest candidate to the ball), else alternation with the neighbouring
+        hits, else Astra's first call.
+        Player within the team, first rule that decides:
+          1. serve_depth: a serve; one teammate at least 2.5 m deeper (|y|) than the partner;
+          2. ball_contact: the ball position at the hit (ball-track hit within 0.3 s, else the track
+             sample); one teammate within 2.5 m of it and the other at least 1.5 m further away;
           3. return_diagonal: the shot after the deciding serve; exactly one receiver on the other
              side of the centre line (x) from the server, both |x| > 0.3 m;
-          4. astra: Astra's player, at reduced confidence.
-        The method and Astra's original player are kept in event.prov.player."""
+          4. astra_agree / astra: Astra's player (reduced confidence; lower again when the two
+             calls disagreed and the higher-confidence call is kept).
+        The method, Astra's original player and the alternatives are kept in event.prov.player."""
         stats = Counter()
-        ball_hits = [e for e in (self.ball or {}).get("events", []) if e["type"] == "hit" and e.get("court")]
+        endings_by_id = {e["id"]: e for e in self.endings}
         for r in self.rallies:
             lineup = r["teams"]
-            pairs = list(zip(r["_shots"], r["_events"]))
-            serve_k = max((k for k, (s, _) in enumerate(pairs) if s["type"] == "serve"), default=None)
-            for k, (s, e) in enumerate(pairs):
-                team = self.team_in(lineup, e["player"])
+            pairs = list(zip(r["_shots"], r["_events"], r["_hits"]))
+            serve_k = max((k for k, (s, _, _) in enumerate(pairs) if s["type"] == "serve"), default=None)
+            astra_team = [self.team_in(lineup, e["player"]) for _, e, _ in pairs]
+            for k, (s, e, h) in enumerate(pairs):
+                astra_p = e["player"]
+                alts = [a for a in (h.get("alternatives") or []) if self.team_in(lineup, a.get("player"))]
+                if k == len(pairs) - 1 and endings_by_id.get(r["ext"]["astra_id"]):
+                    end = endings_by_id[r["ext"]["astra_id"]]
+                    if end["last_hitter"] and end["last_hitter"] != astra_p and self.team_in(lineup, end["last_hitter"]):
+                        alts.append({"player": end["last_hitter"], "confidence": end["confidence"], "chunk": "endings"})
+                cands = [astra_p] + [a["player"] for a in alts if a["player"] != astra_p]
+                ball, ball_src = self.ball_at(e["t"])
+                team = astra_team[k]
+                team_note = None
+                cand_teams = {self.team_in(lineup, p) for p in cands}
+                if len(cand_teams) > 1:
+                    stats["team_disagreements"] += 1
+                    pos = {p: v for p in cands if (v := self.tr.at(p, e["t"]))}
+                    pick = self.nearest_to_ball(ball, pos)[0] if ball and len(pos) == len(cands) else None
+                    if pick:
+                        team, team_note = self.team_in(lineup, pick), f"candidates on both teams; ball ({ball_src}) nearest {pick}"
+                    else:
+                        nb = {astra_team[j] for j in (k - 1, k + 1) if 0 <= j < len(pairs)
+                              and pairs[j][0]["outcome"] not in ("fault", "let")}
+                        ok = [t for t in cand_teams if t not in nb]
+                        if len(nb) == 1 and len(ok) == 1:
+                            team, team_note = ok[0], "candidates on both teams; alternation with the neighbouring hits"
+                    if team != astra_team[k]:
+                        stats["team_changed"] += 1
                 mates = lineup.get(team, [])
-                pos = {p: self.tr.at(p, e["t"]) for p in mates}
-                pos = {p: v for p, v in pos.items() if v}
+                pos = {p: v for p in mates if (v := self.tr.at(p, e["t"]))}
                 pick, method, conf, note = None, None, None, None
-                if pick is None and s["type"] == "serve" and len(pos) == 2:
+                if s["type"] == "serve" and len(pos) == 2:
                     (pa, va), (pb, vb) = sorted(pos.items(), key=lambda kv: -abs(kv[1][1]))
                     if abs(va[1]) - abs(vb[1]) >= 2.5:
                         pick, method, conf = pa, "serve_depth", 0.85
                         note = f"{pa} at |y|={abs(va[1]):.1f} m, partner at {abs(vb[1]):.1f} m"
-                bh = [b for b in ball_hits if abs(b["t"] - e["t"]) <= 0.3]
-                if pick is None and bh and len(pos) == 2:
-                    b = min(bh, key=lambda b: abs(b["t"] - e["t"]))
-                    d = sorted((math.hypot(v[0] - b["court"][0], v[1] - b["court"][1]), p) for p, v in pos.items())
-                    if d[0][0] <= 2.5 and d[1][0] - d[0][0] >= 1.5:
-                        pick, method, conf = d[0][1], "ball_contact", 0.8
-                        note = f"ball contact {d[0][0]:.1f} m from {d[0][1]}, {d[1][0]:.1f} m from {d[1][1]}"
+                if pick is None and ball and len(pos) == 2:
+                    pick, note = self.nearest_to_ball(ball, pos)
+                    if pick:
+                        method, conf = "ball_contact", 0.8 if ball_src == "ball_hit" else 0.7
+                        note = f"{note} ({ball_src})"
                 if pick is None and serve_k is not None and k == serve_k + 1 and len(pos) == 2:
                     srv = self.tr.at(pairs[serve_k][1]["player"], pairs[serve_k][1]["t"])
                     if srv and abs(srv[0]) > 0.3 and all(abs(v[0]) > 0.3 for v in pos.values()):
@@ -841,19 +1108,34 @@ class Fuser:
                         if len(diag) == 1:
                             pick, method, conf = diag[0], "return_diagonal", 0.85
                             note = f"receiver diagonal to the server (server x={srv[0]:+.1f} m)"
-                astra_p = e["player"]
                 if pick is None:
-                    pick, method, conf = astra_p, "astra", r3((e["confidence"] or 0.5) * 0.7)
-                    note = "Astra's player; only its team is reliable"
+                    in_team = [a for a in [{"player": astra_p, "confidence": e["confidence"]}] + alts
+                               if self.team_in(lineup, a["player"]) == team]
+                    if not in_team:     # the team changed and only the other call named someone in it
+                        in_team = [{"player": next(p for p in mates), "confidence": 0.3}]
+                    best = max(in_team, key=lambda a: (a.get("confidence") or 0, a["player"] == astra_p))
+                    split = len({a["player"] for a in in_team}) > 1
+                    pick = best["player"]
+                    method = "astra" if not split else "astra_higher_confidence"
+                    conf = r3((best.get("confidence") or 0.5) * (0.5 if split else 0.7))
+                    note = "Astra's player; only its team is reliable" + (
+                        "; the two Astra calls named different players" if split else "")
                 stats[f"hitter_{method}"] += 1
+                if alts:
+                    stats["hits_with_alternatives"] += 1
                 if pick != astra_p:
                     stats[f"hitter_{method}_changed"] += 1
                     r["ext"]["flags"].append("hitter_changed_from_astra")
                 e["player"] = pick
                 e["confidence"] = conf
-                e["prov"]["player"] = {"source": "astra" if method == "astra" else "fused", "confidence": conf,
-                                       "method": method, "astra_player": astra_p,
+                e["prov"]["player"] = {"source": "astra" if method.startswith("astra") else "fused",
+                                       "confidence": conf, "method": method, "astra_player": astra_p,
                                        "astra_confidence": s["confidence"], "note": note}
+                if alts:
+                    e["prov"]["player"]["alternatives"] = [{"player": a["player"], "confidence": a.get("confidence"),
+                                                            "chunk": a.get("chunk")} for a in alts]
+                if team_note:
+                    e["prov"]["player"]["team_note"] = team_note
         self.hitter_stats = stats
 
     def bounce_in(self, r, shot, hit, court):
@@ -949,7 +1231,8 @@ class Fuser:
         self.build()
         self.choose_hitters()
         self.summaries_and_checks()
-        self.winners()
+        self.serve_geometry()
+        self.evidence()
         self.score()
         ball_events, ball_stats = self.ball_events()
         shots, events = [], []
@@ -974,12 +1257,14 @@ class Fuser:
         warmup_end = segments[0]["t1"]
         proxy_rel = f"work/{self.id}/proxy/{self.proxy_file}"
         self.ensure_proxy_link(proxy_rel)
-        inputs = [p for p in self.paths.values() if p.exists()]
+        inputs = [p for k, p in self.paths.items() if p.exists() and (k != "endings" or self.endings)]
         cal = dict(self.cal) if self.cal else None
         match = {
             "schema": model.SCHEMA, "id": self.id, "title": self.title,
             "recorded_at": self.recorded[0], "recorded_end": self.recorded[1],
-            "format": {"golden_point": self.score_info["golden_point"], "sets": 3, "final_set": "set"},
+            "format": {"golden_point": self.score_info["golden_point"], "sets": 3, "final_set": "set",
+                       "ext": {"golden_point_by_set": self.score_info["golden_point_by_set"],
+                               "note": "the scoring format that fits each set (fuse score model)"}},
             "video": {"source": dict(self.source), "proxy": {"path": proxy_rel, **self.proxy}, "warmup_end": warmup_end},
             "calibration": cal,
             "teams": {"A": {"name": "Team A"}, "B": {"name": "Team B"}},
@@ -989,7 +1274,7 @@ class Fuser:
             "sidecars": {"tracks": "tracks.json"},
             "provenance": {
                 "pipeline_version": VERSION,
-                "generated_at": mtime_iso(inputs + [Path(__file__)]),
+                "generated_at": mtime_iso(inputs + [Path(__file__), Path(SM.__file__)]),
                 "stages": [
                     {"name": "calibrate", "outputs": [f"data/{self.id}/calibration.json"], "produced": ["calibration"]},
                     {"name": "players", "outputs": [f"work/{self.id}/players.json"],
@@ -1002,10 +1287,17 @@ class Fuser:
                     {"name": "astra_annotate", "outputs": [f"data/{self.id}/astra/annotations.json"],
                      "produced": ["rallies.*", "shots.type", "events[hit].player", "events[hit].t"],
                      "notes": self.ann.get("source")},
+                    {"name": "astra_endings", "outputs": [f"data/{self.id}/astra/endings.json"],
+                     "produced": ["rallies.winner_team (evidence)"],
+                     "notes": f"{len(self.endings)} rallies answered" if self.endings else "not used"},
                     {"name": "fuse", "version": VERSION, "outputs": [f"data/{self.id}/match.json", f"data/{self.id}/tracks.json"],
                      "produced": ["rallies.winner_team", "rallies.score_before", "rallies.sides", "rallies.teams",
                                   "segments", "format.golden_point"],
-                     "params": {"play_pad_s": PLAY_PAD, "hit_track_tol_s": HIT_TRACK_TOL, "side_margin_m": SIDE_MARGIN}},
+                     "params": {"play_pad_s": PLAY_PAD, "hit_track_tol_s": HIT_TRACK_TOL, "side_margin_m": SIDE_MARGIN,
+                                "score_model": {"max_missed": SM.MAX_MISSED, "p_missed": SM.P_MISSED,
+                                                "pause_s": SM.PAUSE_S, "game_break_s": SM.GAME_BREAK_S,
+                                                "point_s": SM.POINT_S, "em_iters": EM_ITERS,
+                                                "p_format_switch": P_FORMAT_SWITCH}}},
                 ],
             },
             "ext": {"fuse": {"score": {k: v for k, v in self.score_info.items()},
@@ -1037,6 +1329,75 @@ class Fuser:
             link.unlink()
         link.symlink_to(os.path.relpath(target, link.parent))
 
+    def score_report(self, R):
+        """The winner and score-model sections of fuse_report.md."""
+        si, ss, es = self.score_info, self.serve_stats, self.evidence_stats
+        sets, games = si["sets"], si["games"]
+        n_g = len(games)
+        confs = [r["confidence"] for r in R if r["winner_team"]]
+        bins = [(0.9, 1.01), (0.8, 0.9), (0.7, 0.8), (0.6, 0.7), (0.5, 0.6)]
+        hist = ", ".join(f"{lo:.1f}-{min(hi, 1.0):.1f}: {sum(lo <= c < hi for c in confs)}" for lo, hi in bins)
+        sbc = [r["prov"]["score_before"]["confidence"] for r in R]
+        lines = ["## Winner evidence", "",
+                 "Sources per rally (docs/PIPELINE.md fuse step 5): `astra` = the chunk answer's (last hitter, "
+                 "end reason) rule, else its winner_team (dropped when the two disagree); `endings` = the "
+                 "targeted endings pass (`data/<m>/astra/endings.json`). Each source's accuracy per "
+                 "stated-confidence bin is calibrated against the score model (EM, shrunk to the stated value).", "",
+                 f"- endings.json: {'present, ' + str(es.get('endings_matched', 0)) + ' rallies matched, ' + str(es.get('endings_with_winner', 0)) + ' with a winner, ' + str(es.get('endings_disagree_astra', 0)) + ' disagree with the chunk answer' if self.endings else 'not present'}",
+                 "- reliability (prior -> fitted, n): " + "; ".join(
+                     f"{k} {v['prior']} -> {v['fitted']} ({v['n']})" for k, v in si["reliability"].items()),
+                 f"- rule vs Astra winner_team disagreements (source dropped): "
+                 f"{self.report['flags'].get('astra_winner_contradicts_end_reason', 0)}",
+                 f"- serve side observations: tracks and Astra agree {ss.get('side_agree', 0)}, disagree "
+                 f"{ss.get('side_disagree', 0)}, tracks only {ss.get('side_geo_only', 0)}, Astra only "
+                 f"{ss.get('side_astra_only', 0)}, none {ss.get('side_none', 0)}; server = deeper teammate in "
+                 f"{ss.get('server_by_depth', 0)} rallies ({ss.get('server_depth_differs_from_hit', 0)} differ from the serve hit's player)",
+                 "", "## Score model", "",
+                 "HMM over padel score states per set (score_model.py): 8 service orders per set (prior: the "
+                 "rotation continues across sets with unchanged partners), up to 2 missed points per gap "
+                 "(Poisson in the dead time), rallies that are not points, emissions = winner evidence, "
+                 "observed server, observed serve side (deuce/ad parity). Forward-backward marginals give "
+                 "`winner_team` (argmax) and `confidence`; the Viterbi path gives `score_before` (its "
+                 "confidence = posterior of that exact score).", "",
+                 "- format per set (log evidence advantage / golden point; switching between sets has prior "
+                 f"{P_FORMAT_SWITCH}): " + "; ".join(
+                     f"set {x['set']} **{'golden point' if si['golden_point_by_set'][str(x['set'])] else 'advantage'}** "
+                     f"({x['advantage']} / {x['golden']})" for x in si["format_log_evidence"]) +
+                 f"; `format.golden_point` = {si['golden_point']} (majority of sets)",
+                 "",
+                 "| set | games (A-B) | finished | games | raw fit | complete | servers+sides agree | winner changes | missed points | not points | service order (weight) |",
+                 "|---|---|---|---|---|---|---|---|---|---|---|"]
+        for s in sets:
+            lines.append(f"| {s['set']} | {s['games'][0]}-{s['games'][1]} | {s['finished']} | {s['games_played']} | "
+                         f"{s['games_raw_fit']} | {s['games_complete']} | {s['games_obs_consistent']} | "
+                         f"{s['winner_changes']} | {s['missed_points']} | {s['not_points']} | "
+                         f"{' '.join(s['order'])} ({s['order_weight']}) |")
+        tot = lambda k: sum(s[k] for s in sets)
+        miss = [r for r in R if "suspected_missing_point_before" in r["ext"]["flags"]]
+        extra = [r for r in R if "suspected_not_a_point" in r["ext"]["flags"]]
+        lines += ["",
+                  f"- games: **{tot('games_raw_fit')}/{n_g}** fit padel scoring with the chunk answers' winners "
+                  f"and servers unchanged and no missed point or non-point (raw fit, the fuse v1 measure); **{tot('games_complete')}/{n_g}** are fully "
+                  f"accounted for by the observed rallies (no missed point, no non-point); servers and serve sides "
+                  f"agree with the path in {tot('games_obs_consistent')}/{n_g}. The final winners fit by construction.",
+                  f"- winner confidence (posterior) over {len(confs)} rallies: {hist}; median "
+                  f"{median(confs):.2f}; winners changed from the chunk answer: "
+                  f"{self.report['flags'].get('winner_changed_by_score_model', 0)}",
+                  f"- score_before confidence: median {median(sbc):.2f}, >= 0.5 in {sum(c >= 0.5 for c in sbc)}/{len(sbc)}",
+                  f"- suspected missing points (expected missed >= 0.5) before {len(miss)} rallies: " +
+                  ", ".join(f"{r['id']} ({r['start_t']:.0f} s, {r['ext']['score']['missed_before']:.2f})" for r in miss),
+                  f"- suspected non-points (P >= 0.5) {len(extra)}: " +
+                  ", ".join(f"{r['id']} ({r['start_t']:.0f} s, {r['ext']['score']['p_not_a_point']:.2f})" for r in extra),
+                  "", "Per game (Viterbi path):", "",
+                  "| set | games before | server | rallies | missed | not points | raw fit | min / mean confidence |",
+                  "|---|---|---|---|---|---|---|---|"]
+        for g in games:
+            lines.append(f"| {g['set']} | {g['games_before'][0]}-{g['games_before'][1]} | {g['server']} | "
+                         f"{g['rallies'][0]}..{g['rallies'][-1]} ({len(g['rallies'])}) | {g['missed']} | {g['skips']} | "
+                         f"{'yes' if g['raw_ok'] and not g['missed'] and not g['skips'] else 'no'} | "
+                         f"{g['min_conf']} / {g['mean_conf']} |")
+        return lines + [""]
+
     # --- report
     def write_report(self, m, issues, ball_stats, sizes):
         R = m["rallies"]
@@ -1044,8 +1405,6 @@ class Fuser:
         E = m["events"]
         si = self.score_info
         cs = self.check_stats
-        ann_games = self.ann.get("summary", {}).get("game_verdicts", {})
-        ann_fit = sum(v for k, v in ann_games.items() if k in ("valid", "golden_ok"))
         lines = [f"# Fuse report: {self.id}", "",
                  f"Generated by `pipeline/fuse.py` {VERSION} from cached stage outputs (inputs up to "
                  f"{m['provenance']['generated_at']}).", "",
@@ -1076,37 +1435,13 @@ class Fuser:
                   f"({ball_stats.get('ball_hits', 0)} ball-track hits)",
                   "- hitter within the team (Astra gives the team; docs/PIPELINE.md): " + ", ".join(
                       f"{m} {self.hitter_stats.get('hitter_' + m, 0)} (changed {self.hitter_stats.get('hitter_' + m + '_changed', 0)})"
-                      for m in ("serve_depth", "ball_contact", "return_diagonal", "astra")),
-                  "", "## Winner logic", "",
-                  "Rule: the winner follows from the last hit's player and the end reason (winner -> the "
-                  "hitter's team; net/out/forced or unforced error -> the other team; double fault -> the "
-                  "receivers). Astra's winner_team is used only when that rule has no answer. Game-fit and "
-                  "score-fit winners are kept as candidates and lower the confidence when they disagree.", "",
-                  f"- rule vs Astra winner_team disagreements: {self.report['flags'].get('astra_winner_contradicts_end_reason', 0)}",
-                  f"- rallies where the merge's game-fit suggestion differs: "
-                  f"{sum(1 for r in R if r['ext'].get('winner_team_game_fit'))}",
-                  f"- rallies where the score reconstruction prefers the other winner: "
-                  f"{self.report['flags'].get('winner_conflicts_score_reconstruction', 0)}",
-                  f"- winner unknown after fusion: {sum(1 for r in R if r['winner_team'] is None)}",
-                  "", "## Score reconstruction", "",
-                  f"Viterbi over padel score states per set (8 service orders tried, missed points and "
-                  f"non-point fragments allowed at a cost). Total cost: advantage {si['cost_advantage']}, "
-                  f"golden point {si['cost_golden']} -> **{'golden point' if si['golden_point'] else 'advantage'}** fits better.", "",
-                  "| set | games (A-B) | finished | games | games fit as-is | winner flips | missed points | skipped rallies | service order |",
-                  "|---|---|---|---|---|---|---|---|---|"]
-        for s in si["sets"]:
-            lines.append(f"| {s['set']} | {s['games'][0]}-{s['games'][1]} | {s['finished']} | {s['games_played']} | "
-                         f"{s['games_fit_as_is']} | {s['winner_flips']} | {s['missed_points']} | {s['skipped_rallies']} | "
-                         f"{' '.join(s['order'])} |")
-        tot = sum(s["games_played"] for s in si["sets"])
-        fit = sum(s["games_fit_as_is"] for s in si["sets"])
-        lines += ["", f"Games that fit padel scoring with Astra's winners and servers unchanged: **{fit}/{tot}** "
-                      f"(the merge's naive per-server check: {ann_fit}/{sum(ann_games.values())}). "
-                      "Team letters in set 3 follow the set-3 line-up (A = P1+P4). The fit is weakly determined: "
-                      "Astra's point winners are close to coin flips (many winner flips are cheap), so a single "
-                      "changed hitter can move a set result (set 1 flipped between 3-6 and 6-3 during development). "
-                      "Treat score_before as a plausible reconstruction (prov confidence <= 0.5), not as the score.", "",
-                  "## Contradictions and flags", "",
+                      for m in ("serve_depth", "ball_contact", "return_diagonal", "astra", "astra_higher_confidence")),
+                  f"- hits with a second Astra call's player (`alternatives`): {self.hitter_stats.get('hits_with_alternatives', 0)}, "
+                  f"candidates on both teams {self.hitter_stats.get('team_disagreements', 0)} "
+                  f"(team changed {self.hitter_stats.get('team_changed', 0)})",
+                  ""]
+        lines += self.score_report(R)
+        lines += ["## Contradictions and flags", "",
                   f"- hitter on the wrong side of the net (tracks vs team side): {cs.get('hitter_wrong_side', 0)}",
                   f"- alternation breaks (same team hits twice in a row): {cs.get('alternation_breaks', 0)}",
                   f"- line-up (partner pairs) agrees with the player tracker: {cs.get('lineup_agrees_with_tracks', 0)}"
@@ -1129,8 +1464,9 @@ def main():
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("--match", default="court7_2026-12-16")
     ap.add_argument("--quiet", action="store_true")
+    ap.add_argument("--no-endings", action="store_true", help="ignore data/<m>/astra/endings.json (A/B runs)")
     a = ap.parse_args()
-    Fuser(a.match).run(quiet=a.quiet)
+    Fuser(a.match, use_endings=not a.no_endings).run(quiet=a.quiet)
     return 0
 
 

@@ -15,7 +15,7 @@ python3 pipeline/run.py --dry-run           # print the commands only
 oldest output, and **missing** when an output does not exist. Cheap stages list their own script as
 an input, so a code change reruns them. The expensive CV stages (`players`, `ball`) do not: they
 have finer caches of their own (per 60 s chunk or per window) and are rerun on purpose with
-`--stage`. `astra_annotate` never runs implicitly, because a chunk that is not cached costs credits.
+`--stage`. `astra_annotate` and `astra_endings` never run implicitly, because an answer that is not cached costs credits.
 CV stages use `.venv/bin/python` (CPU torch, OpenCV, OpenVINO); `model.py`, `fuse.py` and `run.py`
 need only the standard library.
 
@@ -30,7 +30,8 @@ need only the standard library.
 | 4 | ball | `pipeline/ball.py --rallies ...`, then `--export` | source video, calibration, rally windows, audio, person boxes | `work/<m>/ball/track_*.json`, `work/<m>/ball.json` | ~2-4 h full match |
 | 5 | astra_annotate | `pipeline/astra_annotate.py plan` / `run` | activity, overview, prompts | `data/<m>/astra/chunks.json`, raw answers `work/<m>/astra/chunk_*.json` (cached forever) | Astra credits |
 | 6 | astra_merge | `pipeline/astra_merge.py all` | cached overview + chunk answers | `data/<m>/astra/overview.json`, `annotations.json` | seconds |
-| 7 | fuse | `pipeline/fuse.py` | annotations, overview, chunks, calibration, players.json, ball.json | `data/<m>/match.json`, `tracks.json`, `work/<m>/fuse_report.md` | ~10 s |
+| 6b | astra_endings | `pipeline/astra_endings.py plan` / `run` / `merge` | annotations, source video, calibration | `data/<m>/astra/endings.json` (per-rally ending: last hitter, end type, winner, confidence) | Astra credits |
+| 7 | fuse | `pipeline/fuse.py` (+ `score_model.py`) | annotations, overview, chunks, endings, calibration, match_config, players.json, ball.json | `data/<m>/match.json`, `tracks.json`, `work/<m>/fuse_report.md` | ~5 s |
 
 Details per stage: docs/CALIBRATION.md, docs/PLAYERS.md, docs/BALL.md, meta/ASTRA.md. Proxy encode
 settings and timings: meta/ENVIRONMENT.md.
@@ -44,13 +45,15 @@ The browser plays `video.proxy.path` = `work/<m>/proxy/match_720p25.mp4`. The pr
 
 Deterministic: the same inputs give byte-identical outputs (`provenance.generated_at` is the newest
 input's mtime, not the clock). It tolerates partial inputs: missing player tracks mean no contact
-positions and sides from the overview; ball data only where `ball.json` has windows. It never reads
-Astra rally ids, so a re-merge that drops or renumbers rallies only changes the output rallies.
+positions and sides from the overview; ball data only where `ball.json` has windows; endings only
+for the rallies `endings.json` has answered (`--no-endings` ignores the file, for A/B runs). It
+never reads Astra rally ids except to join `endings.json`, so a re-merge that drops or renumbers
+rallies only changes the output rallies.
 
 1. **Players.** P1-P4 with the overview's appearance (first sentence; full text and the tracker's
    colours in `ext`). `players[].team` is the starting line-up.
 2. **Line-up and ends per rally.** `rally.teams` is Astra's line-up at the rally start (partners
-   rotate for set 3: P1+P4 vs P2+P3), cross-checked against the tracker's `lineups` (200/200
+   rotate for set 3: P1+P4 vs P2+P3), cross-checked against the tracker's `lineups` (195/195
    agree). `rally.sides` comes from the player tracks when every player's median half over the
    rally agrees with the line-up, else from the overview (`prov.sides` says which).
 3. **Shots and hits.** One shot per Astra hit; Astra's serve results become serve shots
@@ -59,31 +62,62 @@ Astra rally ids, so a re-merge that drops or renumbers rallies only changes the 
    fault) are dropped and listed in `rally.ext.dead_ball_hits`. Astra's `return` and
    `off_the_glass` are situations, not strokes: type `unknown`, Astra's word in `shot.ext`.
    **Hitter:** Astra is reliable for the *team* (it matches the tracks' ends 1339/1339) but not for
-   the player within the team, so the player is chosen by the first rule that decides:
-   `serve_depth` (one teammate >= 2.5 m deeper), `ball_contact` (ball-track hit within 0.3 s, one
-   teammate within 2.5 m and >= 1.5 m nearer), `return_diagonal` (the receiver across the centre
-   line from the server), else `astra` (confidence x 0.7). `event.prov.player` holds the method and
-   Astra's original player. `contact_court`/`px` = the hitter's feet from the tracks at the hit time.
+   the player within the team (two calls on the same frames agree on the player 71 % of the time).
+   Candidates are Astra's player, the other call's player where two calls disagreed
+   (`hits[].alternatives`), and for the last hit the endings pass's `last_hitter`. If the
+   candidates span both teams, the team is the one nearest to the ball, else the one that keeps
+   alternation with the neighbouring hits. Within the team the first rule that decides:
+   `serve_depth` (one teammate >= 2.5 m deeper), `ball_contact` (the ball at the hit, from a
+   ball-track hit within 0.3 s or else the ball track itself: one teammate within 2.5 m and >= 1.5 m
+   nearer), `return_diagonal` (the receiver across the centre line from the server), else `astra`
+   (confidence x 0.7) or `astra_higher_confidence` (the two calls disagree: the higher-confidence
+   one, confidence x 0.5). `event.prov.player` holds the method, Astra's player and the
+   alternatives. `contact_court`/`px` = the hitter's feet from the tracks at the hit time.
    **Sanity checks** (flags in `rally.ext.flags`, lower hit confidence): hitter on the wrong half
    for its team, same team hitting twice in a row, server in front of |y| = 5 m.
-4. **Winner.** Rule, in order: (a) from the last hit's player and the end reason: `winner` -> the
-   hitter's team; `net`, `out_*`, forced or unforced error -> the other team; `double_fault` -> the
-   receivers; (b) only if (a) has no answer, Astra's `winner_team` (confidence x 0.7); (c) only if
-   neither exists, the score reconstruction's winner (confidence 0.3). Astra's winner, the merge's
-   `winner_team_game_fit` and the score-fit winners (both formats) are kept in
-   `rally.prov.winner_team.candidates`; a score-fit disagreement caps the confidence at 0.35.
-   The reconstruction never overwrites (a): the winner stays consistent with the end reason.
-5. **Score.** A Viterbi search per set over padel score states (games, points, deuce or golden
-   point, tie-break at 6-6, set won at 6 by 2 or 7-5/7-6). Observations: the evidence winner (cost of
-   choosing the other one = log-odds of its confidence, clamped to 0.55..0.95) and the observed
-   server against the server the state implies (8 possible service orders per set tried; teammate
-   mismatch 0.8, other team 2.5). It may insert up to 2 missed points before a rally (cheap in long
-   gaps or in time no Astra chunk covered) and treat a fragment as not a point. Set boundaries are the
-   overview changeovers; an unfinished set costs extra. Advantage and golden point are both run;
-   the cheaper is `format.golden_point`. `rally.score_before` comes from the best path;
-   `rally.ext.score` has the fit winner, missed points, the other format's score. On court7:
-   advantage fits far better (cost 30 vs 61); 5 of 30 games fit with Astra's winners unchanged.
-   The fit is weak (point winners are near coin flips), so `prov.score_before.confidence` <= 0.5.
+4. **Serve geometry** (`rally.ext.score.serve_geometry`). At the serve (median over the 0.8 s
+   before it) the serving team's deeper player is the server when one teammate is >= 1 m deeper
+   (the server stands behind the baseline, the partner at the net). The serve side follows from
+   the server's x relative to the partner's, oriented per end: near end, the server's right is +x;
+   far end, -x. Right = deuce. It is combined (Bayes) with Astra's camera-relative
+   `serve_side_camera`, flipped for the far end; on court7 the two agree for 189 of 191 serves.
+   Padel facts used below: the first point of a game is served from the deuce side and the sides
+   alternate (in a tie-break too), so the side gives the parity of the points played in the game.
+5. **Winner and score: the score model** (`pipeline/score_model.py`).
+   *Winner evidence* per rally, each source as (winner, stated confidence): `astra` = the chunk
+   answer's (last hitter, end reason) rule (`winner` -> the hitter's team; `net`, `out_*`, forced
+   or unforced error -> the other team; `double_fault` -> the receivers), else its `winner_team`;
+   dropped when those two disagree. `endings` = the endings pass (its winner, else its own rule;
+   x 0.6 when its end type, hitter and winner disagree; ignored when the ending was not in its clip).
+   `ball` = the ball track's first contact after the last hit (a bounce in the opponents' half ->
+   the hitter won; own half, net or a wall first -> the other team). Sources combine as log-odds.
+   *Model:* an HMM per set over score states (games, points; deuce/advantage or golden point;
+   tie-break at 6-6) x the set's service order (the 8 orders of the 4 players; prior 0.6 that the
+   rotation simply continues from the previous set when the partnerships did not change). Each
+   rally is a point won by A or B, or "not a point" (a let, a fault fragment, a warm-up ball;
+   prior 3 %, 25 % for a serve-only rally, 90 % for a let). Before each rally up to 2 points nobody
+   saw may be inserted: prior 0.05 per gap (plus the time no Astra chunk covered), and the dead time
+   itself is evidence: within a game the pause is lognormal with median 8 s (sigma 0.4), a game
+   boundary adds 12 s, a missed point adds its duration (11 s) and another pause (measured on
+   court7). Emissions: the winner evidence, the observed server against the server the state
+   implies (P(right) 0.85, P(partner) 0.12 before calibration), the observed side against the
+   state's parity. A set before a set break must end (P(unfinished) 0.02; the last set 0.3).
+   *Calibration:* two EM rounds (Dawid-Skene style) re-estimate each source's accuracy per
+   stated-confidence bin, the server accuracy and the side accuracy per category from their
+   expected agreement with the posterior, shrunk to the priors.
+   *Format:* advantage and golden point are fitted per set; the per-set log evidence chooses, with
+   prior 0.1 that the format changes between sets (`format.golden_point` = the majority,
+   `format.ext.golden_point_by_set` the detail).
+   *Outputs:* forward-backward marginals (mixed over the service orders by their posterior weight)
+   give `winner_team` = argmax and `confidence` = its posterior; `prov.winner_team` keeps every
+   candidate (`rule`, `astra`, `endings`, `game_fit`, `score_model`, the Viterbi winner `map`,
+   `evidence_p_a`, `posterior_p_a`, the other format's `alt_format_map`) and `p_point`.
+   `score_before` is replayed from the Viterbi path (so the scores form one consistent sequence);
+   its `prov.score_before.confidence` is the posterior probability of that exact score. Where the
+   marginal argmax and the Viterbi winner differ (posterior near 0.5) the rally is flagged
+   `map_winner_differs_from_posterior`. Flags `suspected_missing_point_before` (expected missed
+   points >= 0.5) and `suspected_not_a_point` (P >= 0.5); `rally.ext.score` has the numbers,
+   the expected and observed server and side. Runtime about 3 s.
 6. **Ball.** `ball.json`'s group is copied to `tracks.json` (`ball`). Bounce, wall and net events
    go to the shot whose hit precedes them; a bounce before the first serve is `pre_serve`. The
    first bounce after a hit gets `in`: in the opponents' half; for a serve, in the diagonal service
@@ -91,10 +125,31 @@ Astra rally ids, so a re-merge that drops or renumbers rallies only changes the 
 7. **Segments.** Warm-up up to the first play segment; play = rally window +- 0.4 s; the rest is
    dead, except overview changeovers and breaks.
 8. **Validate and save.** `model.validate` must report no errors, or nothing is written. The report
-   (counts, coverage, contradictions, score fit) goes to `work/<m>/fuse_report.md`.
+   (counts, coverage, contradictions, score model per set and per game) goes to
+   `work/<m>/fuse_report.md`.
 
-Constants (source video, proxy, title, recording times) come from `data/<m>/match_config.json`
-(through `pipeline/config.py` when it exists), with built-in court7 defaults.
+Constants (source video, proxy, title, recording times, changeovers) come from
+`data/<m>/match_config.json` (through `pipeline/config.py`), with built-in court7 defaults.
+
+### Score model results (court7)
+
+Fuse v1 (one Viterbi path, advantage only, winners as evidence, no serve sides) on the re-merged
+annotations: 7/30 games fit padel scoring with Astra's winners and servers unchanged, 36 winner
+flips; every winner kept the rule's answer with a confidence capped at 0.35 where the fit
+disagreed. Fuse v2 without endings:
+
+* Format: sets 1 and 2 are **golden point** (log evidence +9.6 and +9.3 nats over advantage:
+  eight 7-point games and no game longer than 7 points), set 3 is **advantage** (+20 nats: games
+  of 8-10 points with perfectly alternating serve sides). Sets 3-6, 7-5, 3-6.
+* Games: 21/30 are fully accounted for by the observed rallies (no missed point, no non-point);
+  in 24/30 every observed server and serve side agrees with the path. The v1 measure (chunk
+  answer's winners and servers unchanged, no missed point or non-point) is 3/30: the stricter path
+  (sides, gaps) leaves less room, and the chunk answer's winners are close to coin flips.
+* Posterior winner confidence over 195 rallies: >= 0.9: 4, 0.8-0.9: 15, 0.7-0.8: 30, 0.6-0.7: 51,
+  0.5-0.6: 95 (median 0.61): without a better winner source most points stay uncertain, which
+  the confidences now say. 4 suspected missing points (all in set 3) and 7 suspected non-points
+  (R001, the first rally, served by P3 before the first game, is one).
+* With endings: see `work/<m>/fuse_report.md` (the endings pass fills in batch by batch).
 
 ## Known limits
 
@@ -103,3 +158,10 @@ Constants (source video, proxy, title, recording times) come from `data/<m>/matc
 * Rally ids are `R` + chronological index. A re-run that adds or removes rallies shifts ids, and
   overrides keyed by the old ids then show up as warnings (SCHEMA §9).
 * Hit times are Astra's (median 0.16 s from the ball tracker's); they are not snapped yet.
+* The score model treats every gap as independent and the service order as fixed per set; a
+  rally split into two by Astra costs one "not a point". Set results hinge on a few game
+  winners: with near-coin-flip winner evidence, one changed source (e.g. 9 endings in game 1)
+  can flip a set (set 1 between 3-6 and 6-3). Trust `score_before` only where its confidence is
+  high.
+* `score_before` comes from the jointly most likely path, `winner_team` from the per-rally
+  marginals; they can disagree where the posterior is near 0.5 (flagged).

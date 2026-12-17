@@ -8,7 +8,7 @@ its inputs (mtime caching). docs/PIPELINE.md describes every stage.
   python3 pipeline/run.py --status            # what is fresh, stale or missing; runs nothing
   python3 pipeline/run.py --dry-run           # print the commands that would run
 
-Astra stages (`astra_annotate`) are never run implicitly: they spend credits on chunks that are not
+Astra stages (`astra_annotate`, `astra_endings`) are never run implicitly: they spend credits on chunks that are not
 cached yet. Name them with --stage to run them. Every other stage only reads local files.
 """
 from __future__ import annotations
@@ -65,9 +65,16 @@ def stages(m: str) -> list[dict]:
                                            f"{d}/astra/chunks.json", "pipeline/astra_merge.py"],
          "outputs": [f"{d}/astra/overview.json", f"{d}/astra/annotations.json"],
          "cmds": [[PY, "pipeline/astra_merge.py", "all"]]},
+        {"name": "astra_endings", "astra": True,
+         "inputs": [f"{d}/astra/annotations.json"],
+         "outputs": [f"{d}/astra/endings.json"],
+         "cmds": [[PY, "pipeline/astra_endings.py", "plan", "--match", m],
+                  [PY, "pipeline/astra_endings.py", "run", "--match", m],
+                  [PY, "pipeline/astra_endings.py", "merge", "--match", m]]},
         {"name": "fuse", "inputs": [f"{d}/astra/annotations.json", f"{d}/astra/overview.json", f"{d}/astra/chunks.json",
-                                    f"{d}/calibration.json", f"{w}/players.json", f"{w}/ball.json",
-                                    "pipeline/fuse.py", "pipeline/model.py"],
+                                    f"{d}/astra/endings.json", f"{d}/calibration.json", f"{d}/match_config.json",
+                                    f"{w}/players.json", f"{w}/ball.json",
+                                    "pipeline/fuse.py", "pipeline/score_model.py", "pipeline/model.py"],
          "outputs": [f"{d}/match.json", f"{d}/tracks.json", f"{w}/fuse_report.md"],
          "cmds": [[sys.executable, "pipeline/fuse.py", "--match", m]]},
     ]
