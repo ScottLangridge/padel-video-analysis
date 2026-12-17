@@ -34,7 +34,7 @@ import datetime as dt
 import json
 import os
 import sys
-from types import SimpleNamespace
+from dataclasses import dataclass
 
 import cv2
 import numpy as np
@@ -562,7 +562,34 @@ def median_background(video: str, dur: float, n_frames: int, size) -> tuple[np.n
     return bg, times
 
 
-def fit_camera(bg: np.ndarray, guides: dict, size) -> SimpleNamespace:
+@dataclass
+class CameraFit:
+    """Everything fit_camera fitted (steps 2-5) that the outputs report. Raw px unless `_u`
+    (undistorted px); court metres for `court`."""
+    lm: dict                    # landmark name -> raw px (detect_landmarks)
+    line_info: dict             # guide line -> detection info
+    H_p2c: np.ndarray           # raw-px floor homography (the schema H), px -> court
+    H_c2p: np.ndarray           # ... court -> px
+    names: list                 # landmark names used by the homography, in row order
+    px: np.ndarray              # their raw px
+    court: np.ndarray           # their court positions (m)
+    err: np.ndarray             # homography residual per landmark (px)
+    err_m: np.ndarray           # ... in metres on the court
+    rms: float                  # RMS of err (px)
+    K: np.ndarray               # intrinsics (final, principal point = lens centre)
+    dist: object                # lens distortion coefficients (fit_lens)
+    lens_stats: dict            # plumb-line residual stats per line
+    Hu_p2c: np.ndarray          # homography of the undistorted landmarks, px -> court
+    Hu_c2p: np.ndarray          # ... court -> px
+    px_u: np.ndarray            # undistorted landmark px
+    err_u: np.ndarray           # undistorted homography residual per landmark (px)
+    cam_fit: object             # refine_camera fit report
+    pose: dict                  # pose_dict(K, rvec, tvec) + per-point PnP error `err`
+    f: float                    # focal length (px)
+    cam: "CameraModel"          # the full camera (projection, raw ground points)
+
+
+def fit_camera(bg: np.ndarray, guides: dict, size) -> CameraFit:
     """Steps 2-5 on the background: guide lines -> landmarks -> raw-px homography (the schema H),
     then the lens (plumb-line), intrinsics and pose, alternated (they are coupled):
     lens(K) -> undistorted landmarks -> net tape -> refine K + pose -> lens(K) ...
@@ -599,12 +626,12 @@ def fit_camera(bg: np.ndarray, guides: dict, size) -> SimpleNamespace:
     pose["err"] = np.linalg.norm(pnp_res, axis=1)
     f = float(K[0, 0])
     cam = CameraModel(pose["P"], K, dist, size)
-    return SimpleNamespace(lm=lm, line_info=line_info, H_p2c=H_p2c, H_c2p=H_c2p, names=names, px=px, court=court,
-                           err=err, err_m=err_m, rms=rms, K=K, dist=dist, lens_stats=lens_stats, Hu_p2c=Hu_p2c,
-                           Hu_c2p=Hu_c2p, px_u=px_u, err_u=err_u, cam_fit=cam_fit, pose=pose, f=f, cam=cam)
+    return CameraFit(lm=lm, line_info=line_info, H_p2c=H_p2c, H_c2p=H_c2p, names=names, px=px, court=court,
+                     err=err, err_m=err_m, rms=rms, K=K, dist=dist, lens_stats=lens_stats, Hu_p2c=Hu_p2c,
+                     Hu_c2p=Hu_c2p, px_u=px_u, err_u=err_u, cam_fit=cam_fit, pose=pose, f=f, cam=cam)
 
 
-def h_vs_lens(fit: SimpleNamespace, size) -> dict:
+def h_vs_lens(fit: CameraFit, size) -> dict:
     """How far the plain raw-px H is from the lens model over the visible floor."""
     gx, gy = np.meshgrid(np.linspace(-HW, HW, 21), np.linspace(-HL, HL, 41))
     grid = np.c_[gx.ravel(), gy.ravel()]
@@ -632,7 +659,7 @@ def make_masks(cam: CameraModel, size, bg: np.ndarray, check_dir: str) -> tuple[
     return mgeo, masks
 
 
-def measure_drift(video: str, guides: dict, dur: float, fit: SimpleNamespace, lm_court: dict, masks: dict,
+def measure_drift(video: str, guides: dict, dur: float, fit: CameraFit, lm_court: dict, masks: dict,
                   check_dir: str) -> list:
     """Step 7: refit the lines on single frames at the guides' check_times (players occlude some
     samples; RANSAC copes) and report how far the landmarks moved. Overlays at the first, middle and
@@ -671,7 +698,7 @@ def not_visible_landmarks(cam: CameraModel, lm_court: dict, size) -> list:
     return out
 
 
-def calibration_doc(fit: SimpleNamespace, size, H_vs_lens: dict, mgeo: dict, masks: dict, drift: list,
+def calibration_doc(fit: CameraFit, size, H_vs_lens: dict, mgeo: dict, masks: dict, drift: list,
                     not_visible: list, gpath: str, n_background: int, video: str) -> dict:
     """The calibration object (docs/SCHEMA.md §3.2) with the extras under `ext`."""
     names, px, court, err, err_m, px_u, err_u = fit.names, fit.px, fit.court, fit.err, fit.err_m, fit.px_u, fit.err_u
@@ -766,7 +793,7 @@ def write_outputs(match: str, cal: dict) -> None:
         print("wrote", os.path.relpath(out, ROOT))
 
 
-def print_report(cal: dict, fit: SimpleNamespace, H_vs_lens: dict, drift: list) -> None:
+def print_report(cal: dict, fit: CameraFit, H_vs_lens: dict, drift: list) -> None:
     err, err_u, ext = fit.err, fit.err_u, cal["ext"]
     print(f"reprojection RMS {fit.rms:.2f} px (max {err.max():.2f}); undistorted RMS "
           f"{np.sqrt(np.mean(err_u ** 2)):.2f}")
