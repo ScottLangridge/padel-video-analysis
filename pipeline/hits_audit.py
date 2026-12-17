@@ -129,7 +129,7 @@ def decode(video, t0, dur, W, H, idx):
     """Frames (BGR) at the frame indices idx (relative to t0) of the source video."""
     import numpy as np
     want, got = set(idx), {}
-    frames = media.pipe_frames(media.window_argv(video, t0, dur, nostdin=True), W * H * 3, kill=True)
+    frames = media.pipe_frames(media.window_argv(video, t0, dur, log_flag="-v", nostdin=True), W * H * 3, kill=True)
     try:
         for k, buf in enumerate(frames):
             if k in want:

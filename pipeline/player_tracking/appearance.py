@@ -43,7 +43,7 @@ def background(ctx: Ctx) -> np.ndarray:
             return bg
     stack = []
     for t in np.linspace(30, ctx.duration - 30, BG_FRAMES):
-        out = media.grab_frame_raw(ctx.video, t, ss_fmt=".2f", vf=f"crop={W}:{H - y0}:0:{y0}")
+        out = media.grab_frame_raw(ctx.video, t, log_flag="-v", ss_fmt=".2f", vf=f"crop={W}:{H - y0}:0:{y0}")
         stack.append(np.frombuffer(out, np.uint8).reshape(H - y0, W, 3))
     bg = np.median(np.array(stack), axis=0).astype(np.uint8)
     cv2.imwrite(str(path), bg)

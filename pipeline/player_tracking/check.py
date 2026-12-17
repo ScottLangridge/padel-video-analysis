@@ -13,7 +13,7 @@ PCOL = {"P1": (60, 80, 230), "P2": (40, 200, 250), "P3": (230, 120, 40), "P4": (
 
 
 def grab(video: Path, t: float, size) -> np.ndarray:
-    out = media.grab_frame_raw(video, t)
+    out = media.grab_frame_raw(video, t, log_flag="-v")
     return np.frombuffer(out, np.uint8).reshape(size[1], size[0], 3).copy()
 
 

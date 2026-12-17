@@ -89,7 +89,7 @@ def test_calibrate_grab_frame():
 
 
 def test_players_grabs():
-    calls, _ = last(media.grab_frame_raw, V, 31.0049, ss_fmt=".2f", vf="crop=8:4:0:2")   # players background
+    calls, _ = last(media.grab_frame_raw, V, 31.0049, log_flag="-v", ss_fmt=".2f", vf="crop=8:4:0:2")   # players background
     assert calls == [["ffmpeg", "-v", "error", "-ss", "31.00", "-i", V, "-frames:v", "1",
                       "-vf", "crop=8:4:0:2", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]], calls
     from player_tracking import check
