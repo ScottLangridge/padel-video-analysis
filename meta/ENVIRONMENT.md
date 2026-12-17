@@ -107,6 +107,8 @@ Findings:
 - The court polygon in `activity.py` (`COURT_POLY`, in 640x360 coordinates) is a hand-fitted approximation.
   Replace it with a proper homography when court calibration exists.
 - Faststart MP4s keep their moov atom only at the end of encoding: `ffprobe` fails on a partial file.
+- In ffmpeg, `-ss` before `-i` with `drawtext %{pts}` labels the frames with their true times, but the first
+  frame can start up to 0.5 s after the requested time. Trust the burned-in label, not the requested `-ss`.
 - Thread oversubscription (see YOLO above) also applies to OpenCV and numpy when several jobs run at once.
 
 ## Player tracking (pipeline/players.py, 2026-12-17)

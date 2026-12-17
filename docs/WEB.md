@@ -443,6 +443,40 @@ and the first layout of a big view (Insights, Stats), not script.
   (`padel.overrides.<match id>`) before load.
 * `window.padel` exposes `{match, player, state, ctx, viewer}` in the console.
 
+## Browser video inspection
+
+To have the app's playback checked by eye (overlay timing, condensed jumps), Claude records the
+browser and GPT 6.3 Astra watches the recording. Claude never watches the video itself.
+
+**Claude's part (Playwright).** Start `node src/server.js` if needed. In a persistent `node -i`
+terminal from the repo root, run the following one command at a time. The optional helper loads
+Playwright from the project or `~/browser-tools` (tested with 1.66.0 and its Chromium).
+
+```js
+const { page, record, close } = await require('./scripts/browser.cjs').openBrowser()
+await page.waitForFunction(() => document.querySelector('video')?.readyState >= 3)
+const clip = () => record(async p => { await p.getByTitle('Play (space)', {exact:true}).click(); await p.waitForTimeout(10000); await p.getByTitle('Pause (space)', {exact:true}).click() })
+await clip()
+// Inspect the returned WebM before deciding what to do next.
+await page.getByTitle('Next rally (N)', {exact:true}).click()
+await clip()
+await close()
+```
+
+- `openBrowser({ url, viewport: { width, height }, dir })` defaults to localhost:3000, 1280×800
+  and `work/qa/browser/`. Use any Playwright actions inside or between recordings. Each `record`
+  returns an absolute path to a silent WebM and keeps the page open. Pause playback explicitly
+  during review. For exact playback durations use the media clock. The example waits ten seconds
+  of wall time.
+
+**Astra's part (Video Understanding, via codex).** Pass each WebM path once to Video
+Understanding's `get_metadata` (uploads the clip), then reuse its `source_ref` with `video_view`.
+Forward frames with `image(block)`, follow pagination and check coverage. Describe visible
+evidence separately from browser telemetry. Delegate this to Astra as described in
+`meta/ASTRA.md`; cache the observations under `work/<match>/astra/browser/` and log the usage in
+`meta/ASTRA_USAGE.md`. This route bypasses `pipeline/astra.py`, so its token counts are not
+logged automatically.
+
 ## UI regression snapshots
 
 `scripts/ui-snapshots.mjs` checks that a change to `web/js/**` or `web/css/**` leaves what the
