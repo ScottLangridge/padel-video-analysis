@@ -166,18 +166,25 @@ disagreed. Fuse v2 without endings (after the review fixes):
   (cut before `window_s[0]`, at the last ball net/out flight before it if any), or where a ball
   net/out flight is on the hit nearest endings' last hit (same team). The ball's mid-rally
   net/out readings alone are not trusted (41 were contradicted by endings: glass play read as
-  out). Endings' last hit also cuts hits more than 1.5 s after it. The rally end becomes the
-  point-ending contact + 1.5 s, capped at Astra's end; play segments follow. Court7: 62 hits cut
-  in 36 rallies, 35 ends moved earlier by 74 s in all; play-segment time 2723 -> 2653 s. For
+  out). Endings' last hit also cuts hits more than 1.5 s after it (same team). The rally end
+  becomes the point-ending contact + 1.5 s, capped at Astra's end; play segments follow. For
   those rallies Astra's end reason is replaced (endings, else the ball, else unknown) and the
   chunk answer's (last hitter, end reason) rule is not used as winner evidence.
-* With endings (195/195; 33 "already over at start" being re-done) and the ball: fitted
-  reliabilities endings hi 0.92, astra hi 0.89, ball hi 0.69. Viterbi sets **6-3, 7-5, 4-5 (set 3
-  unfinished)**; P(set won) A/B: 0.67/0.07, 0.99/0.00, 0.03/0.01. Games: v1 raw fit 3/30, fully
-  accounted for 22/30, servers and sides agree 21/30. Winner confidence over 189 rallies:
-  >= 0.9: 125, 0.8-0.9: 26, 0.7-0.8: 14, 0.6-0.7: 13, 0.5-0.6: 11 (median 0.96); 34 winners
-  changed from the chunk answer. Suspected missing points before R126, R132, R140 (set 3 games
-  1-3); suspected non-points R001, R121, R134, R141, R153, R176.
+* Final run (all inputs: annotations, players, ball padel-ball/2, endings with the 33-rally redo;
+  low-confidence answers such as the 3 contradictory redos carry confidence 0.3):
+  * Trimming: 34 post-point hits cut in 18 rallies (endings' last hit 11, ball + endings 6,
+    already over 1); 21 ends moved earlier, 43 s; play-segment time 2723 -> 2684 s. 48 ball
+    mid-rally net/out readings contradicted by endings were not cut; 4 team mismatches flagged.
+  * Fitted reliabilities: endings hi 0.91, astra hi 0.89 / mid 0.81, ball hi 0.71.
+  * Viterbi sets **3-6, 7-5, 4-5 (set 3 unfinished)**; P(set won) A/B: 0.30/0.25, 0.99/0.00,
+    0.08/0.01. Set 1 is not settled: it hinges on game 2 (R009-R012) and has flipped between
+    6-3 and 3-6 with each evidence change.
+  * Games: v1 raw fit 3/30 (v1 itself: 7/30 on its own looser measure), fully accounted for by
+    the observed rallies 23/30, servers and sides agree 20/30.
+  * Winner confidence over 190 rallies: >= 0.9: 130, 0.8-0.9: 30, 0.7-0.8: 15, 0.6-0.7: 4,
+    0.5-0.6: 9 (median 0.96); 38 winners changed from the chunk answer.
+  * Suspected missing points before R126, R132, R140, R178 (set 3); suspected non-points R001,
+    R121, R134, R141, R153.
 
 ## Known limits
 
