@@ -384,6 +384,9 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["sample", "sheets", "collect", "fit", "eval"])
     ap.add_argument("files", nargs="*", help="collect: labelling answers (JSON lines)")
     ap.add_argument("--set-name", default="post_endings", help="collect: set of keys not in the sample")
+    # default resolved while the parser is built (unlike config.add_match_arg/match_arg): with two
+    # match configs this exits even when --match is given. Known, kept (deferred in
+    # meta/reviews/2026-12-17-tidy/PLAN.md).
     ap.add_argument("--match", default=C.default_match())
     ap.add_argument("--n", type=int, default=60)
     ap.add_argument("--seed", type=int, default=1217)

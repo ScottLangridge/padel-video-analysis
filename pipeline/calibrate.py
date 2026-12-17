@@ -782,13 +782,13 @@ def print_report(cal: dict, fit: SimpleNamespace, H_vs_lens: dict, drift: list) 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     ap.add_argument("--guides", default=None, help="default data/<match>/calibration_guides.json")
     ap.add_argument("--video", default=None, help="default: `video` in the guides file")
     ap.add_argument("--frames", type=int, default=25, help="frames for the median background")
     ap.add_argument("--check-dir", default=os.path.join(ROOT, "work", "calib_check"))
     args = ap.parse_args(argv)
-    args.match = args.match or C.default_match()
+    args.match = C.match_arg(args)
 
     gpath = args.guides or os.path.join(ROOT, "data", args.match, "calibration_guides.json")
     with open(gpath) as fh:

@@ -1164,14 +1164,14 @@ def summary(out):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["sample", "sheets", "refine", "zoom", "merge", "strips"])
-    ap.add_argument("--match", help="default: the only match (config.default_match)")
+    config.add_match_arg(ap, help="default: the only match (config.default_match)")
     ap.add_argument("--split", default="tune")
     ap.add_argument("--ids", nargs="*")
     ap.add_argument("--status", default="none", help="zoom: merged status to render (default none)")
     ap.add_argument("--tracks", help=f"strips: tracks sidecar (default tracks.json at {AUDIT_REV})")
     ap.add_argument("--out", help="strips: output directory (default balllab/strips)")
     a = ap.parse_args(argv)
-    a.match = a.match or config.default_match()
+    a.match = config.match_arg(a)
     if a.cmd == "sample":
         sample(a.match)
     elif a.cmd == "refine":

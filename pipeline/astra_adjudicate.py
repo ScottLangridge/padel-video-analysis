@@ -392,11 +392,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["plan", "run", "merge"])
     ap.add_argument("--round", type=int, default=1)
-    ap.add_argument("--match")
+    C.add_match_arg(ap, help=None)
     ap.add_argument("--only")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    m = Match(a.match or C.default_match())
+    m = Match(C.match_arg(a))
     rnd = ROUNDS[2] if a.round == 2 else ROUNDS[1]      # any other --round value means round 1
     batches = rnd.plan(m)
     if a.cmd == "plan":

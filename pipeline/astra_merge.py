@@ -736,9 +736,9 @@ def _union(spans: list[tuple[float, float]]) -> float:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", nargs="?", default="all", choices=["overview", "annotations", "all"])
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     a = ap.parse_args()
-    m = annotate.Match(a.match or C.default_match())
+    m = annotate.Match(C.match_arg(a))
     if a.what in ("overview", "all"):
         d = merge_overview(m)
         print("overview:", [(round(s["start_s"]), round(s["end_s"]), s["near_team"])

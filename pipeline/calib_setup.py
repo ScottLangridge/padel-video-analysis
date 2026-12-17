@@ -284,10 +284,10 @@ def guides_from_points(match: str) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["stills", "reuse", "guides"])
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     ap.add_argument("--from", dest="src", help="reuse: only try this match")
     a = ap.parse_args(argv)
-    m = a.match or C.default_match()
+    m = C.match_arg(a)
     if a.cmd == "stills":
         make_stills(m)
     elif a.cmd == "reuse":

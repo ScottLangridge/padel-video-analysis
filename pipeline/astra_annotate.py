@@ -366,14 +366,14 @@ class ChunkJob(J.AstraJob):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["overview", "plan", "run", "status", "todo"])
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     ap.add_argument("--only", help="comma-separated chunk ids")
     ap.add_argument("--version", default=CURRENT, choices=list(PROMPTS))
     ap.add_argument("--dry-run", action="store_true", help="overview: print the calls, spend nothing")
     ap.add_argument("--upgrade", action="store_true",
                     help="also re-ask chunks whose only usable answer is an older prompt version")
     a = ap.parse_args()
-    m = Match(a.match or C.default_match())
+    m = Match(C.match_arg(a))
     if a.cmd == "overview":
         m.answers.mkdir(parents=True, exist_ok=True)
         return run_overview(m, a.dry_run)

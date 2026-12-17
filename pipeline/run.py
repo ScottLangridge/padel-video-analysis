@@ -720,7 +720,7 @@ def cmd_status(a) -> int:
         doc = status_doc(a.match) if a.match else {"matches": all_matches()}
         print(json.dumps(doc))
         return 0
-    m = a.match or C.default_match()
+    m = C.match_arg(a)
     for s in status_doc(m)["stages"]:
         print(f"{s['name']:15} {s['kind']:12} {s['state']:10} {s['why']}")
     u = astra_usage(m)
@@ -745,7 +745,7 @@ def main(argv=None) -> int:
         ap.add_argument("--force", action="store_true", help="rewrite an existing match_config.json")
         ap.add_argument("--no-proxy", action="store_true", help="leave the proxies to `all`")
         return cmd_new(ap.parse_args(argv))
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     if sub == "status":
         ap.add_argument("--json", action="store_true", help="machine-readable (GET /api/status)")
         return cmd_status(ap.parse_args(argv))
@@ -753,7 +753,7 @@ def main(argv=None) -> int:
     if sub == "calibrate":
         a = ap.parse_args(argv)
         os.chdir(ROOT)
-        return run_calibrate(a.match or C.default_match(), a.dry_run)
+        return run_calibrate(C.match_arg(a), a.dry_run)
     ap.add_argument("--stage", action="append", help="run this stage (repeatable); always reruns it")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--yes-astra", action="store_true", help="spend Astra credits without asking")
@@ -762,7 +762,7 @@ def main(argv=None) -> int:
     else:
         ap.add_argument("--status", action="store_true", help="only report stage freshness")
     a = ap.parse_args(argv)
-    m = a.match or C.default_match()
+    m = C.match_arg(a)
     if not C.config_path(m).exists():
         raise SystemExit(f"no {rel(C.config_path(m))}: run `run.py new --video ...` first")
     names = [s["name"] for s in stages(m)]

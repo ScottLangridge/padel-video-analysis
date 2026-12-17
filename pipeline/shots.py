@@ -686,12 +686,12 @@ def cmd_pose(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", nargs="?", default="run", choices=["run", "eval", "sheet", "pose"])
-    ap.add_argument("--match", default=None)
+    C.add_match_arg(ap, help=None)
     ap.add_argument("--ids", default="")
     ap.add_argument("--rallies", default="")
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
-    a.match = a.match or C.default_match()
+    a.match = C.match_arg(a)
     {"run": cmd_run, "eval": cmd_eval, "sheet": cmd_sheet, "pose": cmd_pose}[a.cmd](a)
     return 0
 

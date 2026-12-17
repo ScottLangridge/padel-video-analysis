@@ -257,9 +257,9 @@ def run(match: str) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", nargs="?", default="run", choices=["run", "train", "eval"])
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     a = ap.parse_args(argv)
-    m = a.match or C.default_match()
+    m = C.match_arg(a)
     if a.cmd == "train":
         train(m)
     elif a.cmd == "eval":

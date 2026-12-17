@@ -464,13 +464,13 @@ def stills(m: Match, rids: list[str]) -> list[Path]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["plan", "plan-redo", "build", "estimate", "run", "status", "merge", "stills", "todo"])
-    ap.add_argument("--match")
+    C.add_match_arg(ap, help=None)
     ap.add_argument("--only", help="comma-separated batch ids")
     ap.add_argument("--version", default=CURRENT, choices=list(PROMPTS))
     ap.add_argument("--rallies", help="stills: comma-separated rally ids")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    m = Match(a.match or C.default_match())
+    m = Match(C.match_arg(a))
     if a.cmd == "plan":
         doc = plan(m)
         print(json.dumps(estimate(m, doc)))

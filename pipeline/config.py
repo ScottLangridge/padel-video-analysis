@@ -54,6 +54,21 @@ def default_match() -> str:
     raise SystemExit(f"pass --match (or set PADEL_MATCH): match configs found: {found or 'none'}")
 
 
+MATCH_HELP = "default: the only data/<m>/match_config.json, or $PADEL_MATCH"
+
+
+def add_match_arg(ap: argparse.ArgumentParser, help: str | None = MATCH_HELP) -> None:
+    """The `--match` option of a stage CLI (no parse-time default: see match_arg). `help` is the
+    text that script has always shown."""
+    ap.add_argument("--match", help=help)
+
+
+def match_arg(a: argparse.Namespace) -> str:
+    """The match a CLI works on: `--match`, else default_match() (resolved now, after parsing, so a
+    second match config only matters when --match is left out)."""
+    return a.match or default_match()
+
+
 @lru_cache(maxsize=None)
 def load(match: str) -> dict:
     p = config_path(match)
@@ -307,9 +322,9 @@ def straddles(lus: list[dict], t0: float, t1: float, cos: list[dict] | None = No
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["show", "sync-changeovers"])
-    ap.add_argument("--match")
+    add_match_arg(ap, help=None)
     a = ap.parse_args(argv)
-    m = a.match or default_match()
+    m = match_arg(a)
     if a.cmd == "show":
         print(json.dumps({"config": load(m), "warmup_end_s": warmup_end_s(m), "phases": phases(m),
                           "changeovers": changeovers(m), "lineups": lineups(m)}, indent=1))

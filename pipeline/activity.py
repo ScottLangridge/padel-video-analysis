@@ -227,10 +227,10 @@ def summarise(df: pd.DataFrame, rallies_csv: Path) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
+    C.add_match_arg(ap)
     ap.add_argument("--summary", action="store_true", help="only summarise existing CSV")
     args = ap.parse_args(argv)
-    match = args.match or C.default_match()
+    match = C.match_arg(args)
     out, rallies_csv = C.activity_paths(match)
     if not args.summary:
         media = C.media(match)

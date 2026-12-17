@@ -221,11 +221,11 @@ def load_scores(match: str, cpath: str) -> np.ndarray | None:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["score"])
-    ap.add_argument("--match", help="default: the only match (config.default_match)")
+    config.add_match_arg(ap, help="default: the only match (config.default_match)")
     ap.add_argument("--rallies", nargs="*", help="only cache files whose name contains one of these")
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
-    score_all(a.match or config.default_match(), a.workers, a.rallies)
+    score_all(config.match_arg(a), a.workers, a.rallies)
 
 
 if __name__ == "__main__":
