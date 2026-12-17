@@ -6,12 +6,31 @@
 // filling (a lob above the frame, an occlusion, the far end of a flight). Views draw the two
 // kinds differently, so a reader can tell what was seen from what was inferred.
 
-import { trackSamples, sampleTrack } from "./model.js";
+import { trackSamples, sampleTrack, upperBound } from "./model.js";
 
 /** docs/BALL.md: "Use conf >= 0.5 for decisions". */
 export const CONFIDENT = 0.5;
 
+/** Seconds the ball stays on screen after a rally's end_t (the point's last bounce / roll). */
+export const BALL_POST_ROLL = 1.0;
+
 const fin = Number.isFinite;
+
+/**
+ * The one rule for when a ball is drawn (video overlay, minimap, rally replay): only inside a
+ * rally's play window, [start_t, end_t + BALL_POST_ROLL]. Between rallies the track still has
+ * the ball being fed or picked up, which is not play. Returns {rally, t0, t1} or null.
+ */
+export function ballWindow(match, t) {
+  const rs = match?.index?.ralliesSorted;
+  if (!rs?.length || !fin(t)) return null;
+  // Rallies are ordered and do not overlap: only the last one starting at or before t can hold t.
+  const r = rs[upperBound(match.index.rallyStartT, t) - 1];
+  return r && t <= r.end_t + BALL_POST_ROLL ? { rally: r, t0: r.start_t, t1: r.end_t + BALL_POST_ROLL } : null;
+}
+
+/** ballWindow for a known rally: is t inside its ball window? */
+export const inBallWindow = (rally, t) => !!rally && t >= rally.start_t && t <= rally.end_t + BALL_POST_ROLL;
 
 /**
  * Ball samples with a court position in [t0, t1], oldest first:

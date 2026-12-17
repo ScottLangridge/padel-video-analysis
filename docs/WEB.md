@@ -45,6 +45,8 @@ The app opens on the Viewer in condensed mode at the first rally (condensed is r
 | `GET /api/matches` | `[{id, title, recorded_at, rallies, synthetic}]` for each `data/<id>/match.json` |
 | `PUT /data/<id>/overrides.json` | replace user corrections; optional `If-Match: <ETag>` (412 if the file changed) |
 | `PATCH /data/<id>/overrides.json` | merge a patch into them on the server (RFC 7386, nulls kept as delete instructions) |
+| `GET /api/status[?match=<id>]` | pipeline state from `pipeline/run.py status --json` (stages, outputs, coverage, Astra usage, calibration); without `match`: the matches that have a `match_config.json` |
+| `PUT /data/<id>/calibration_points.json` | court landmarks clicked in `/calibrate.html` (`{image_size, points: {name: [u, v]}}`, names from `pipeline/calib_setup.py`, inside the image); needs `data/<id>/match_config.json` |
 
 All static routes support `HEAD`, `Range` (206/416; a multi-range request gets the whole file
 with 200) and `If-Modified-Since` (304), which `<video>` needs to seek. `overrides.json` also gets
@@ -55,7 +57,9 @@ a content `ETag`. Paths are resolved inside their mount and symlinks escaping th
 Security: a request whose `Host` header is not `localhost`, `127.0.0.1` or `[::1]` (any port)
 gets 403 unless `HOST` opts in to the LAN. This blocks DNS-rebinding pages. Writes (PUT/PATCH)
 also need a loopback client address, a loopback `Host`, an `Origin` (if sent) equal to that host,
-`Content-Type: application/json`, and a JSON object of at most 4 MB. Writes to one match are
+`Content-Type: application/json`, and a JSON object of at most 4 MB. No other file under `data/`
+can be written. `/api/status` runs `python3` (or `$PYTHON`) with an argument list (no shell), the
+match id checked against the folder-name pattern, a 20 s timeout. Writes to one match are
 serialised under an in-process lock and use a unique temp file, so PATCHes never lose updates.
 Tests (all of them, plus the python suites and match validation: `scripts/test.sh`):
 `node tests/server/run.mjs` (server), `node tests/viewer/run.mjs` (playlist logic),
@@ -146,12 +150,18 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
   hasBallTrack`, cached per rally). Without it the stage shows a small "No ball track" chip
   (when the ball layers are on), the rally card says so, and the minimap's ball (interpolated
   between hit positions) is drawn hollow.
+* **When the ball is drawn.** One rule for the video overlay's trail, the minimap (ball, shot path,
+  marks) and the Rally replay ball: only inside a rally's play window plus a short post-roll,
+  `[start_t, end_t + BALL_POST_ROLL]` (1 s), from `ballpath.js ballWindow` / `inBallWindow`.
+  Between rallies the track still sees the ball being fed or picked up, which is not play.
 
 ## Module map
 
 | File | Role |
 |---|---|
-| `web/index.html` | the only page; loads `css/app.css` and `js/app.js` |
+| `web/index.html` | the app; loads `css/app.css` and `js/app.js` |
+| `web/calibrate.html`, `js/calibrate.js`, `css/calibrate.css` | court calibration for a new match: click landmarks on `work/<id>/calib/background.jpg`, live homography preview, save (docs/CALIBRATION.md "New match") |
+| `web/js/views/pipeline.js` | Pipeline tab: stage states, coverage, Astra usage, calibration, fuse report counts (`/api/status`) |
 | `web/css/app.css` | all shell + viewer styles; design tokens at the top (`--team-a`, `--ball`, ...) |
 | `web/js/app.js` | boot: match list, load, header (match picker, tabs, scoreboard), view registry, ctx |
 | `web/js/model.js`, `config.js` | data model loader and central config (owned by the data model, see SCHEMA.md) |

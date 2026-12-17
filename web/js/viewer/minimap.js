@@ -8,7 +8,8 @@
 
 import { COURT, ZONES } from "../config.js";
 import { shortName } from "../ui/names.js";
-import { sampleTrack, rallyAt } from "../model.js";
+import { sampleTrack } from "../model.js";
+import { ballWindow } from "../ballpath.js";
 import { svg, alpha } from "../ui/dom.js";
 
 const BALL = "#e4f25c", IN = "#5fd39a", OUT = "#ff5d5d", UNKNOWN = "#b9c4c2";
@@ -124,7 +125,9 @@ export class Minimap {
       } else g.setAttribute("visibility", "hidden");
     }
 
-    const rally = rallyAt(m, t);
+    // The rally whose ball, path and marks are shown: the same window as the video overlay's
+    // ball (play plus a short post-roll, ballpath.js ballWindow).
+    const rally = ballWindow(m, t)?.rally ?? null;
     if ((rally?.id ?? null) !== this._rallyId) {
       this._rallyId = rally?.id ?? null;
       this._evs = rally

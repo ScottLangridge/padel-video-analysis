@@ -7,7 +7,7 @@
 
 import { COURT } from "../config.js";
 import { sampleTrack } from "../model.js";
-import { ballSamples, ballRuns, confidencePieces, ballAt, isConfident } from "../ballpath.js";
+import { ballSamples, ballRuns, confidencePieces, ballAt, isConfident, inBallWindow } from "../ballpath.js";
 import { projectSegment, projectPolygon } from "./camera3d.js";
 import { alpha, stackLabels } from "../ui/dom.js";
 import { shortName } from "../ui/names.js";
@@ -40,9 +40,10 @@ export function rallyScene(match, rally) {
            confidentShare: samples.length ? nConf / samples.length : null };
 }
 
-/** The ball at t within the scene (null outside its runs). */
+/** The ball at t within the scene: null outside its runs and outside the rally's ball window
+ *  (ballpath.js ballWindow: the same rule as the video overlay and the minimap). */
 export function sceneBall(match, scene, t) {
-  if (!scene.hasBall || t < scene.t0 || t > scene.t1) return null;
+  if (!scene.hasBall || !inBallWindow(scene.rally, t)) return null;
   const b = ballAt(match, t);
   if (!b) return null;
   // Do not interpolate across a gap: t must lie inside a run.

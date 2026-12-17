@@ -6,7 +6,7 @@ import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { buildModel } from "../../web/js/model.js";
-import { ballSamples, ballRuns, confidencePieces, netCrossing, shotFlight, isConfident, CONFIDENT } from "../../web/js/ballpath.js";
+import { ballSamples, ballRuns, confidencePieces, netCrossing, shotFlight, isConfident, CONFIDENT, ballWindow, inBallWindow, BALL_POST_ROLL } from "../../web/js/ballpath.js";
 import { makeCamera, viewFromCalibration } from "../../web/js/views/camera3d.js";
 import { rallyScene, drawScene, sceneBall, shotAt } from "../../web/js/views/replayscene.js";
 import { PRESETS, presetView } from "../../web/js/views/replay.js";
@@ -203,6 +203,26 @@ if (realRaw) {
     check(flight.length === 0 || new Set(flight.map((p) => p.flight)).size === 1, "real: shotFlight keeps one flight");
   } else console.log("  (no ball track in the real tracks.json yet)");
 } else console.log("(real match not present; skipped)");
+
+// One ball-visibility rule (overlay, minimap, replay): the rally's [start_t, end_t + post-roll].
+{
+  const rs = syn.index.ralliesSorted;
+  let ok = true, agree = true;
+  for (let i = 0; i < rs.length; i++) {
+    const r = rs[i], next = rs[i + 1];
+    const post = r.end_t + BALL_POST_ROLL * 0.5, after = r.end_t + BALL_POST_ROLL + 0.05;
+    ok &&= ballWindow(syn, r.start_t + 0.01)?.rally === r && ballWindow(syn, post)?.rally === r;
+    if (!next || next.start_t > after) ok &&= ballWindow(syn, after) === null;
+    if (!(i && rs[i - 1].end_t + BALL_POST_ROLL >= r.start_t - 0.05)) ok &&= ballWindow(syn, r.start_t - 0.05) === null;
+    const sc = rallyScene(syn, r);
+    for (const t of [r.start_t - 0.5, r.start_t + 0.5, post, after]) {
+      if (sceneBall(syn, sc, t) && !inBallWindow(r, t)) agree = false;
+    }
+  }
+  check(ok, "ballWindow: rally window plus post-roll, nothing between rallies");
+  check(agree, "replay ball never shown outside the ball window");
+  check(ballWindow(syn, NaN) === null && ballWindow({ index: {} }, 1) === null, "ballWindow: no rallies / bad t");
+}
 
 console.log(`views: ${n - fails} passed, ${fails} failed`);
 process.exit(fails ? 1 : 0);

@@ -15,7 +15,7 @@ import * as model from "../model.js";
 import { eventsBetween, sampleTrack, trackSamples, pxFromCourt } from "../model.js";
 import { COURT } from "../config.js";
 import { alpha, stackLabels } from "../ui/dom.js";
-import { isConfident } from "../ballpath.js";
+import { isConfident, ballWindow } from "../ballpath.js";
 import { shortName } from "../ui/names.js";
 
 const BALL = "#e4f25c";         // optic yellow: the ball and nothing else
@@ -83,7 +83,9 @@ export const LAYERS = [
   {
     id: "trail", label: "Ball trail", key: "4", default: true,
     draw(g, f) {
-      const pts = [...trackSamples(f.match, "ball", "ball", f.t - 1, f.t)]
+      const win = ballWindow(f.match, f.t);         // the ball only during play (ballpath.js)
+      if (!win) return;
+      const pts = [...trackSamples(f.match, "ball", "ball", Math.max(f.t - 1, win.t0), f.t)]
         .filter((s) => Number.isFinite(s.u) && Number.isFinite(s.v));
       if (!pts.length) return;
       // Butt caps: round caps of translucent neighbours overlap and read as beads.
