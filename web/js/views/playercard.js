@@ -8,7 +8,7 @@ import { describePlayer } from "../insights/descriptive.js";
 import { ZONES } from "../config.js";
 import {
   h, s, clear, court, P, chips, empty, tip, play, playable, playerName, playerColour, playerIds,
-  fmtStat, fmtNum, fracText, heatOpacity, legend, marker, markerSwatch, fmtTime, rerenderOn,
+  fmtStat, fmtNum, fracText, heatOpacity, legend, marker, markerSwatch, fmtTime, rerenderOn, uncBar, uncLines,
 } from "./common.js";
 
 // Analysis keys this view reads (analyses/jobs.js); the shell waits for them before mount.
@@ -17,7 +17,7 @@ const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 // Key stats: comparison row ids, in display order.
 const KEY_STATS = ["inPct", "winnerRate", "errorRate", "unforcedRate", "winners", "errors", "firstIn", "servePts", "returnIn", "returnErr", "returnDeep",
-  "returnPts", "zoneNet", "distRally", "topSpeed", "hitShare"];
+  "returnPts", "zoneNet", "distRally", "topSpeed", "reactDelay", "firstStep", "recovered", "hitShare"];
 
 // Error kinds on the error map: shape + class, like the Shots view's outcomes.
 const OUT_SIDE = { shape: "cross", cls: "pv-o-out", label: "Out (side)" };
@@ -64,9 +64,12 @@ export default function playerCardView() {
       isNum(diff) ? h(`i.pv-pc-bar.${good}`, { style: { left: `${50 + Math.min(0, diff) * 50}%`, width: `${Math.abs(diff) * 50}%` } }) : null);
     const val = h("span.pv-pc-val", fmtStat(st, row.fmt));
     const frac = row.fmt === "pct" ? fracText(st) : "";
+    const unc = row.unc?.players?.[pid] ?? null;
+    const valsEl = h(`span.pv-pc-vals${unc?.small ? ".pv-small-n" : ""}`, val, frac ? h("span.pv-frac", ` ${frac}`) : null, uncBar(st, unc));
+    if (unc) tip(valsEl, [`${playerName(match, pid)}: ${row.label} ${fmtStat(st, row.fmt)}`, ...uncLines(unc)]);
     const el = h(`div.pv-pc-stat.${good}`,
       h("span.pv-pc-label", row.label),
-      h("span.pv-pc-vals", val, frac ? h("span.pv-frac", ` ${frac}`) : null),
+      valsEl,
       bar,
       h("span.pv-pc-avg.pv-muted", `avg ${fmtNum(avg, row.fmt === "pct" ? "pct" : row.fmt)}`));
     playable(val, ctx, st?.clips, `${playerName(match, pid)}: ${row.label}`);

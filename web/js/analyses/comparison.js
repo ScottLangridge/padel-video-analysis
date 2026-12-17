@@ -9,13 +9,15 @@ import movement from "./movement.js";
 import partners from "./partners.js";
 import contact from "./contact.js";
 import placement from "./placement.js";
+import reaction from "./reaction.js";
 import { playerIds, isNum } from "./util.js";
 import { fisher } from "../insights/stats.js";
 import { teamColumns } from "./lineups.js";
+import { lowShare, cellUncertainty } from "./uncertainty.js";
 
 /**
  * Row spec: [id, group, label, fmt, better, pick(result, who, isTeam) -> stat]
- * fmt: int | pct | m | s | m1 (metres, 1 decimal) | ratio ; better: "high" | "low" | null
+ * fmt: int | pct | m | s | s2 (seconds, 2 decimals) | m1 (metres, 1 decimal) | ratio ; better: "high" | "low" | null
  * `better` is set only on rates of countable events (pct with num/den): those are the only
  * rows where a best value is marked, and only when it passes a test (MARK below). Raw counts
  * (winners, errors, faults) are driven by volume and are never marked; time shares come from
@@ -62,6 +64,10 @@ const ROWS = [
   ["distMin", "Movement", "Distance per minute of play (pair: per player)", "m", null, (r, w, t) => r.movement[P(t)][w]?.perMinute],
   ["topSpeed", "Movement", "Top speed (m/s)", "num1", null, (r, w, t) => (t ? null : r.movement.players[w]?.topSpeed)],
   ["sprints", "Movement", "Sprints (≥ 3 m/s)", "int", null, (r, w, t) => (t ? null : r.movement.players[w]?.sprints)],
+  ["reactDelay", "Movement", "Time to get moving after the opponents' hit (median)", "s2", null, (r, w, t) => r.reaction[P(t)][w]?.delay],
+  ["anticipated", "Movement", "Already moving at the opponents' hit", "pct", null, (r, w, t) => r.reaction[P(t)][w]?.anticipated],
+  ["firstStep", "Movement", "First step towards the ball", "pct", "high", (r, w, t) => r.reaction[P(t)][w]?.firstStep],
+  ["recovered", "Movement", "In position when the opponents hit back", "pct", "high", (r, w, t) => r.reaction[P(t)][w]?.recovered],
   ["spacing", "Pair", "Partner spacing (mean)", "m1", null, (r, w, t) => (t ? r.partners.teams[w]?.spacing : null)],
   ["anyNet", "Pair", "At least one partner at the net", "pct", null, (r, w, t) => (t ? r.partners.teams[w]?.anyNet : null)],
   ["bothNet", "Pair", "Both partners at the net", "pct", null, (r, w, t) => (t ? r.partners.teams[w]?.formationShare?.bothNet : null)],
@@ -73,10 +79,25 @@ const ROWS = [
   ["deep", "Placement", "Rally shots landing deep (back zone)", "pct", "high", (r, w, t) => r.placement[P(t)][w]?.zones?.back],
 ];
 
+/**
+ * What each rate is built from, for its low-confidence share (uncertainty.js lowShare). Rows not
+ * listed here are not rates (counts, metres, seconds) and get no uncertainty record.
+ */
+export const BASIS = {
+  hitShare: "shots", inPct: "shots", winnerRate: "shots", errorRate: "shots", unforcedRate: "shots",
+  firstIn: "serves", secondIn: "serves", faultRate: "serves",
+  servePts: "points", returnPts: "points", returnPtsPair: "points",
+  returnIn: "shots", returnErr: "shots", returnDeep: "shots",
+  zoneNet: "tracks", zoneMid: "tracks", zoneBack: "tracks",
+  anyNet: "tracks", bothNet: "tracks", bothBack: "tracks", split: "tracks", transition: "tracks",
+  anticipated: "tracks", firstStep: "tracks", recovered: "tracks",
+  hitNet: "shots", hitBack: "shots", deep: "bounces",
+};
+
 /** When a best (or worst) value is marked: sample of at least minN, Fisher exact p < alpha. */
 export const MARK = { minN: 15, alpha: 0.05 };
 
-export const DEPENDS = [hits, outcomes, serves, returns, zones, movement, partners, contact, placement];
+export const DEPENDS = [hits, outcomes, serves, returns, zones, movement, partners, contact, placement, reaction];
 
 /**
  * The column whose rate is best (or worst) and differs from the others pooled with Fisher's
@@ -122,10 +143,23 @@ export default {
     const cols = teamColumns(match);
     const colResults = new Map(cols.map((c) => [c.id, c.slice === match ? r : resultsFor(c.slice)]));
     const safe = (fn) => { try { return fn() ?? null; } catch { return null; } };
+    // Low-confidence shares per player / team column and basis, computed once.
+    const lowMemo = new Map();
+    const low = (m, pids, basis) => {
+      const k = `${pids.join("+")}|${basis}|${m === match ? "" : m?.lineup?.key}`;
+      if (!lowMemo.has(k)) lowMemo.set(k, safe(() => lowShare(m, pids, basis)));
+      return lowMemo.get(k);
+    };
+    const colPlayers = (c) => c.players ?? ids.filter((p) => c.slice?.players?.find?.((q) => q.id === p)?.team === c.team);
     const rows = ROWS.map(([id, group, label, fmt, better, pick]) => {
       const players = Object.fromEntries(ids.map((p) => [p, safe(() => pick(r, p, false))]));
       const teams = Object.fromEntries(cols.map((c) => [c.id, safe(() => pick(colResults.get(c.id), c.team, true))]));
-      return { id, group, label, fmt, better, players, teams,
+      const basis = fmt === "pct" ? BASIS[id] : null;
+      const unc = basis ? {
+        players: Object.fromEntries(ids.map((p) => [p, cellUncertainty(players[p], low(match, [p], basis))])),
+        teams: Object.fromEntries(cols.map((c) => [c.id, cellUncertainty(teams[c.id], low(c.slice, colPlayers(c), basis))])),
+      } : null;
+      return { id, group, label, fmt, better, players, teams, basis, unc,
         best: marked(players, better, "best"), worst: marked(players, better, "worst"), bestTeam: markedTeams(teams, cols, better, "best") };
     });
     // Drop rows where nothing at all is known (e.g. position rows without tracks) only if asked.

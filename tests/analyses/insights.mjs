@@ -35,7 +35,7 @@ const load = (id) => {
 let failures = 0, passes = 0;
 function check(cond, msg) { if (cond) passes++; else { failures++; console.error(`  FAIL ${msg}`); } }
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
-const NEW = ["formations", "net-gaining", "chains", "pressure", "error-map", "movement", "returns", "coordination", "highlights"];
+const NEW = ["formations", "net-gaining", "chains", "pressure", "error-map", "movement", "returns", "coordination", "highlights", "reaction"];
 
 function noBad(obj, where, seen = new Set()) {
   if (!obj || typeof obj !== "object" || seen.has(obj)) return;

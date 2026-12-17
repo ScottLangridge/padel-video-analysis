@@ -43,6 +43,9 @@ export const DEFAULTS = {
     "middle-gap": { minN: 20 },
     "gap-points": { minN: 10 },
     "middle-winners": { minN: 10 },
+    "reaction-delay": { minN: 40 },                       // opponent hits with a measured movement onset
+    "first-step": { minN: 30 },                           // first steps with a direction to judge
+    "recovery": { minN: 30 },                             // own shots the opponents returned
   },
 };
 

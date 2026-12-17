@@ -367,3 +367,13 @@ tr.pv-play { text-decoration: none; }
 .pv-nap { color: var(--muted, #8a93a3); font-size: 11px; }
 .pv-tile-sub { font-size: 11px; color: var(--muted, #8a93a3); margin-top: 2px; }
 .pv-pc-list.descr .pv-pc-list-title { color: var(--muted, #8a93a3); }
+
+/* ------------------------------------------------------------ uncertainty of a rate (common.js withUncertainty) */
+.pv-ci { display: block; position: relative; height: 3px; margin: 3px 0 0 auto; width: 64px; max-width: 100%;
+  background: var(--pv-line); border-radius: 2px; }
+.pv-ci-range { position: absolute; top: 0; bottom: 0; background: var(--pv-muted); opacity: .55; border-radius: 2px; }
+.pv-ci-val { position: absolute; top: -2px; width: 2px; height: 7px; margin-left: -1px; background: var(--pv-text); border-radius: 1px; }
+.pv-small-n .pv-val, .pv-small-n .pv-frac, .pv-small-n.pv-pc-vals { opacity: .45; }
+.pv-small-n .pv-ci-range { opacity: .25; }
+.pv-lowconf .pv-val { text-decoration-style: dotted; }
+.pv-lowconf .pv-ci-range { background: repeating-linear-gradient(90deg, var(--pv-muted) 0 3px, transparent 3px 5px); }

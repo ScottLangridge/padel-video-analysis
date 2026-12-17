@@ -72,7 +72,7 @@ export function shotsCSV(match) {
   ]);
 }
 
-const UNITS = { pct: "fraction", m: "m", m1: "m", s: "s", int: "count", ratio: "ratio", num1: "" };
+const UNITS = { pct: "fraction", m: "m", m1: "m", s: "s", s2: "s", int: "count", ratio: "ratio", num1: "" };
 
 /**
  * Per-player stats from the comparison analysis: one row per metric, a value column per

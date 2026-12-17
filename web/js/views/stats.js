@@ -7,7 +7,7 @@ import { MARK } from "../analyses/comparison.js";
 import { setsLabel } from "../analyses/lineups.js";
 import {
   h, s, clear, fmtStat, fracText, playerName, playerColour, playerTag, teamName, teamColour, playable, chips, section, empty,
-  tip, NA, legend, play, exportBar,
+  tip, NA, legend, play, exportBar, withUncertainty,
 } from "./common.js";
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
@@ -73,9 +73,9 @@ export default function statsView() {
       }
       const tr = h("tr", h("th.pv-metric", { scope: "row" }, r.label,
         r.better ? h("span.pv-better", { title: r.better === "high" ? "Higher is better" : "Lower is better" }, r.better === "high" ? " (higher is better)" : " (lower is better)") : null));
-      for (const p of pids) tr.append(cell(ctx, r, r.players[p], r.best.includes(p), `${playerName(match, p)}: ${r.label}`));
+      for (const p of pids) tr.append(cell(ctx, r, r.players[p], r.best.includes(p), `${playerName(match, p)}: ${r.label}`, false, r.unc?.players?.[p]));
       tcols.forEach((c, i) => {
-        const td = cell(ctx, r, r.teams[c.id], r.bestTeam.includes(c.id), `${c.label}${c.sub ? ` (${c.sub})` : ""}: ${r.label}`, true);
+        const td = cell(ctx, r, r.teams[c.id], r.bestTeam.includes(c.id), `${c.label}${c.sub ? ` (${c.sub})` : ""}: ${r.label}`, true, r.unc?.teams?.[c.id]);
         if (rotating && i % 2 === 0) td.classList.add("pv-lineup-start");
         tr.append(td);
       });
@@ -83,7 +83,7 @@ export default function statsView() {
     }
     table.append(tb);
     root.append(section("Player comparison",
-      h("p.pv-note", h("span.pv-best-mark", "▲"), ` marks the best rate only where it differs from the other players pooled (Fisher exact test, p < ${MARK.alpha}, at least ${MARK.minN} in each sample); pairs are compared only with their opponents of the same line-up. Counts (driven by how much someone played) and time shares are never marked. Only points count: rallies that were not a point are left out. Underlined numbers play their clips. n/a = not in the data (e.g. no tracks or no shot data).`,
+      h("p.pv-note", h("span.pv-best-mark", "▲"), ` marks the best rate only where it differs from the other players pooled (Fisher exact test, p < ${MARK.alpha}, at least ${MARK.minN} in each sample); pairs are compared only with their opponents of the same line-up. Counts (driven by how much someone played) and time shares are never marked. Only points count: rallies that were not a point are left out. Underlined numbers play their clips. n/a = not in the data (e.g. no tracks or no shot data). Under each rate: its 90% interval (Wilson) on a 0–100% bar; hover for N and how much of the data behind it is low-confidence. Greyed = fewer than 10 events.`,
         rotating ? " Partners changed during the match, so team columns are per partnership: each counts only the rallies that pair played together." : ""),
       h("div.pv-table-wrap", table)));
 
@@ -169,7 +169,7 @@ function cellPct(ctx, st, label) {
   return td;
 }
 
-function cell(ctx, row, st, best, label, team = false) {
+function cell(ctx, row, st, best, label, team = false, unc = null) {
   const td = h(`td.pv-num${team ? ".pv-team-col" : ""}${best ? ".pv-best" : ""}`);
   // null = the metric does not apply to this column (a pair metric for a player, or the
   // reverse); { v: null } = it applies but the data does not have it ("n/a").
@@ -180,7 +180,7 @@ function cell(ctx, row, st, best, label, team = false) {
   const frac = row.fmt === "pct" ? fracText(st) : "";
   if (frac) td.append(h("span.pv-frac", ` ${frac}`));
   playable(v, ctx, st?.clips, label);
-  return td;
+  return withUncertainty(td, st, unc, label);
 }
 
 /** One metric: four horizontal bars on a shared zero baseline. */
