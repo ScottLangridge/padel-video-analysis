@@ -88,7 +88,8 @@ rallies only changes the output rallies.
    answer's (last hitter, end reason) rule (`winner` -> the hitter's team; `net`, `out_*`, forced
    or unforced error -> the other team; `double_fault` -> the receivers), else its `winner_team`;
    dropped when those two disagree. `endings` = the endings pass (its winner, else its own rule;
-   x 0.6 when its end type, hitter and winner disagree; ignored when the ending was not in its clip).
+   x 0.6 when its end type, hitter and winner disagree; ignored when the ending was not in its clip
+   or the point was already over at the clip start).
    `ball` = the ball track's first contact after the last hit (a bounce in the opponents' half ->
    the hitter won; own half, net or a wall first -> the other team). Sources combine as log-odds.
    *Model:* an HMM per set over score states (games, points; deuce/advantage or golden point;
@@ -112,6 +113,10 @@ rallies only changes the output rallies.
    give `winner_team` = argmax and `confidence` = its posterior; `prov.winner_team` keeps every
    candidate (`rule`, `astra`, `endings`, `game_fit`, `score_model`, the Viterbi winner `map`,
    `evidence_p_a`, `posterior_p_a`, the other format's `alt_format_map`) and `p_point`.
+   `confidence` is P(a point won by that team); a rally with P(not a point) >= 0.5 gets no winner.
+   `sets[].p_won` (report, `ext.fuse.score`) is the posterior that each team won the set.
+   A rally after the set's end and the 40-40 point under golden point (the receivers choose the
+   side) carry no server/side information.
    `score_before` is replayed from the Viterbi path (so the scores form one consistent sequence);
    its `prov.score_before.confidence` is the posterior probability of that exact score. Where the
    marginal argmax and the Viterbi winner differ (posterior near 0.5) the rally is flagged
@@ -136,19 +141,21 @@ Constants (source video, proxy, title, recording times, changeovers) come from
 Fuse v1 (one Viterbi path, advantage only, winners as evidence, no serve sides) on the re-merged
 annotations: 7/30 games fit padel scoring with Astra's winners and servers unchanged, 36 winner
 flips; every winner kept the rule's answer with a confidence capped at 0.35 where the fit
-disagreed. Fuse v2 without endings:
+disagreed. Fuse v2 without endings (after the review fixes):
 
-* Format: sets 1 and 2 are **golden point** (log evidence +9.6 and +9.3 nats over advantage:
-  eight 7-point games and no game longer than 7 points), set 3 is **advantage** (+20 nats: games
-  of 8-10 points with perfectly alternating serve sides). Sets 3-6, 7-5, 3-6.
-* Games: 21/30 are fully accounted for by the observed rallies (no missed point, no non-point);
-  in 24/30 every observed server and serve side agrees with the path. The v1 measure (chunk
-  answer's winners and servers unchanged, no missed point or non-point) is 3/30: the stricter path
-  (sides, gaps) leaves less room, and the chunk answer's winners are close to coin flips.
-* Posterior winner confidence over 195 rallies: >= 0.9: 4, 0.8-0.9: 15, 0.7-0.8: 30, 0.6-0.7: 51,
-  0.5-0.6: 95 (median 0.61): without a better winner source most points stay uncertain, which
-  the confidences now say. 4 suspected missing points (all in set 3) and 7 suspected non-points
-  (R001, the first rally, served by P3 before the first game, is one).
+* Format: sets 1 and 2 are **golden point** (log evidence +8.2 and +10.3 nats over advantage:
+  eight 7-point games and no game longer than 7 points), set 3 is **advantage** (+15 nats: games
+  of 8-10 points with perfectly alternating serve sides). Viterbi sets 6-3, 7-5, 3-6; posterior
+  P(set won) A/B: 0.65/0.22, 0.74/0.22, 0.11/0.21 (the rest: the set ends through a missed point
+  or unfinished). No set is settled by the evidence (< 0.8).
+* Games: 23/30 are fully accounted for by the observed rallies (no missed point, no non-point);
+  in 20/30 every observed server and serve side agrees with the path. The v1 measure (chunk
+  answer's winners and servers unchanged, no missed point or non-point) is 2/30: the stricter
+  path (sides, gaps) leaves less room, and the chunk answer's winners are close to coin flips.
+* Winner confidence = P(point won by that team), 190 rallies with a winner: >= 0.9: 4, 0.8-0.9:
+  15, 0.7-0.8: 28, 0.6-0.7: 48, 0.5-0.6: 89 (median 0.60): without a better winner source most
+  points stay uncertain, which the confidences now say. 3 suspected missing points (set 3) and 5
+  suspected non-points (no winner; R001, a P3 serve before the first game, is one).
 * With endings: see `work/<m>/fuse_report.md` (the endings pass fills in batch by batch).
 
 ## Known limits

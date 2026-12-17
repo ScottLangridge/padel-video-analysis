@@ -205,6 +205,7 @@ def load_endings(path: Path):
                     "rule_how": ENDING_HOW.get(how, how) if isinstance(how, str) else None,
                     "confidence": float(conf) if isinstance(conf, (int, float)) else None,
                     "consistent": it.get("consistent"), "ended_in_clip": it.get("ended_in_clip"),
+                    "already_over": it.get("already_over_at_start"),
                     "evidence": it.get("evidence")})
     return out
 
@@ -680,7 +681,7 @@ class Fuser:
                 e_pick = end["winner"]
                 if e_pick is None and end["last_hitter"]:
                     e_pick = self.rule_winner(lineup, end["last_hitter"], end["rule_how"], r["serving_team"])
-                usable = end["ended_in_clip"] is not False
+                usable = end["ended_in_clip"] is not False and end["already_over"] is not True
                 if e_pick and usable:
                     c = end["confidence"] if end["confidence"] is not None else 0.6
                     if end["consistent"] is False:      # its end type, last hitter and winner disagree
@@ -694,7 +695,8 @@ class Fuser:
                                                           "consistent", "evidence")}
             q = 0.03
             n_live = sum(1 for sh in r["_shots"] if sh["outcome"] not in ("fault", "let"))
-            if r["end_reason"] == "let" or (end and (end["how"] or "").lower() in ("let", "not_a_point", "no_point")):
+            end_ok = end is not None and end["ended_in_clip"] is not False and end["already_over"] is not True
+            if r["end_reason"] == "let" or (end_ok and (end["how"] or "").lower() in ("let", "not_a_point", "no_point")):
                 q, src = 0.9, []
             elif n_live <= 1 and r["end_reason"] not in ("winner", "double_fault"):
                 q = 0.25
@@ -769,15 +771,19 @@ class Fuser:
         post = [SM.mixed_posterior(f, wt) for f, wt in zip(fits, weights)]
         return {"fits": fits, "chosen": chosen, "weights": weights, "log_evidence": total, "post": post}
 
-    def calibrate(self, windows, res, goldens):
+    def calibrate(self, windows, res, goldens, rel):
         """One EM step (Dawid-Skene style): every observation type's accuracy = its expected
         agreement with the model's posterior, shrunk towards its prior (self.rel_prior with
-        self.rel_n pseudo-counts). Winner sources per stated-confidence bin: agreement with the
-        posterior winner. Server: P(observed = the server of the posterior state), P(= that
-        server's partner). Serve side per category: P(observed = the side of the posterior state)."""
+        self.rel_n pseudo-counts). This is the maximum-likelihood M-step: the posterior includes
+        the observation itself. (A leave-one-out variant was tried: where the score structure
+        cannot predict a rally it pulls every accuracy towards 0.5, e.g. Astra's winners 0.66 ->
+        0.52, whatever their true accuracy, and it flattened every posterior.) Winner sources per
+        stated-confidence bin; server: P(observed = the state's server), P(= its partner); serve
+        side per category. `rel` is unused (kept for the call signature)."""
         num, den = Counter(), Counter()
         for si, (w, post) in enumerate(zip(windows, res["post"])):
             sc, fits, wts = SM.Scoring(goldens[si]), res["fits"][si], res["weights"][si]
+            ss = SM.StateSpace.get(goldens[si])
             orders = [o for o in sorted(fits) if fits[o].post is not None]
             wsum = sum(wts[o] for o in orders)
             team_of = {p: t for t, ps in w["lineup"].items() for p in ps}
@@ -789,7 +795,7 @@ class Fuser:
                     den[key] += pp
                 g = r["_serve"]
                 srv, side = g["server_obs"], g["side"]
-                right = mate = side_ok = 0.0
+                acc = Counter()
                 for o in orders:
                     wo = wts[o] / wsum
                     for st, q in fits[o].post[i]["state_p"].items():
@@ -797,17 +803,19 @@ class Fuser:
                             continue
                         e = o[sc.server_index(st)]
                         if srv:
-                            right += wo * q * (e == srv)
-                            mate += wo * q * (e != srv and team_of.get(e) == team_of.get(srv))
-                        if side:
-                            side_ok += wo * q * (SM.Scoring.side(st) == side)
+                            acc["right"] += wo * q * (e == srv)
+                            acc["mate"] += wo * q * (e != srv and team_of.get(e) == team_of.get(srv))
+                        sd = ss.side[ss.idx[st]]
+                        if side and sd is not None:
+                            acc["side_z"] += wo * q
+                            acc["side_ok"] += wo * q * (sd == side)
                 if srv:
-                    num["server:right"] += right
-                    num["server:partner"] += mate
+                    num["server:right"] += acc["right"]
+                    num["server:partner"] += acc["mate"]
                     den["server:right"] += 1
                     den["server:partner"] += 1
-                if side:
-                    num["side:" + g["side_cat"]] += side_ok
+                if side and acc["side_z"] > 0:
+                    num["side:" + g["side_cat"]] += acc["side_ok"] / acc["side_z"]
                     den["side:" + g["side_cat"]] += 1
         new = {}
         for key, pr in self.rel_prior.items():
@@ -856,9 +864,11 @@ class Fuser:
             # calibrate with the service orders that carry weight, then refit every order
             keep = [[o for o, wt in sorted(ws.items()) if wt > 1e-3] for ws in res["weights"]]
             for _ in range(EM_ITERS):
-                rel = self.calibrate(windows, res, goldens)
+                rel = self.calibrate(windows, res, goldens, rel)
                 res = self.fit_match(windows, goldens, rel, keep)
             res = self.fit_match(windows, goldens, rel)
+        # the other format per set, refitted with the final reliabilities (for comparison only)
+        alt = self.fit_match(windows, [not g for g in goldens], rel)
         self.rel = rel
         n_golden = sum(goldens)
         self.goldens = goldens
@@ -867,6 +877,7 @@ class Fuser:
             "log_evidence": round(res["log_evidence"], 3),
             "format_log_evidence": [{"set": w["set"], "advantage": round(set_ev[False][i], 3),
                                      "golden": round(set_ev[True][i], 3)} for i, w in enumerate(windows)],
+            "format_note": "formats chosen with the prior (uncalibrated) reliabilities and a uniform order prior",
             "reliability": {(k if isinstance(k, str) else f"{k[0]}:{k[1]}"): {
                 "prior": r3(self.rel_prior[k]), "fitted": r3(v), "n": len(stated[k])}
                 for k, v in sorted(rel.items(), key=lambda kv: str(kv[0]))}}
@@ -876,8 +887,7 @@ class Fuser:
             sc = SM.Scoring(golden)
             order = res["chosen"][si]
             best = res["fits"][si][order]
-            alt_fits = first[not golden]["fits"][si]
-            alt_best = max((x for x in alt_fits.values() if x.path is not None), key=lambda x: (x.log_z, x.order))
+            alt_best = alt["fits"][si][alt["chosen"][si]]
             wts = res["weights"][si]
             post = res["post"][si]
             obs = self.observations(w["rallies"], rel)
@@ -887,8 +897,10 @@ class Fuser:
                 s = step["state"]
                 pp = p["A"] + p["B"]
                 pa = p["A"] / pp if pp > 1e-12 else 0.5
-                win = ("A" if pa >= 0.5 else "B") if pp > 1e-12 else None
-                conf = max(pa, 1 - pa)
+                # confidence = P(this rally is a point won by that team); a suspected non-point
+                # gets no winner (its posterior stays in prov)
+                win = ("A" if pa >= 0.5 else "B") if pp >= 0.5 else None
+                conf = pp * max(pa, 1 - pa) if win else 0.0
                 map_w = step["act"] if step["act"] in ("A", "B") else None
                 if map_w and win and map_w != win:
                     flags.append("map_winner_differs_from_posterior")
@@ -953,8 +965,10 @@ class Fuser:
             final = best.final_games
             completed.append(final)
             sg = [g for g in games if g["set"] == w["set"]]
+            p_set = {"A": sum(p["set_won_A"] for p in post), "B": sum(p["set_won_B"] for p in post)}
             sets_summary.append({
                 "set": w["set"], "games": final, "finished": best.end_state == SM.DONE,
+                "p_won": {k: r3(v) for k, v in p_set.items()},
                 "order": list(order), "order_weight": r3(wts[order]), "games_played": len(sg),
                 "games_raw_fit": sum(g["raw_ok"] and not g["missed"] and not g["skips"] for g in sg),
                 "games_complete": sum(not g["missed"] and not g["skips"] for g in sg),
@@ -1069,7 +1083,7 @@ class Fuser:
                     end = endings_by_id[r["ext"]["astra_id"]]
                     if end["last_hitter"] and end["last_hitter"] != astra_p and self.team_in(lineup, end["last_hitter"]):
                         alts.append({"player": end["last_hitter"], "confidence": end["confidence"], "chunk": "endings"})
-                cands = [astra_p] + [a["player"] for a in alts if a["player"] != astra_p]
+                cands = list(dict.fromkeys([astra_p] + [a["player"] for a in alts]))
                 ball, ball_src = self.ball_at(e["t"])
                 team = astra_team[k]
                 team_note = None
@@ -1365,10 +1379,11 @@ class Fuser:
                      f"({x['advantage']} / {x['golden']})" for x in si["format_log_evidence"]) +
                  f"; `format.golden_point` = {si['golden_point']} (majority of sets)",
                  "",
-                 "| set | games (A-B) | finished | games | raw fit | complete | servers+sides agree | winner changes | missed points | not points | service order (weight) |",
-                 "|---|---|---|---|---|---|---|---|---|---|---|"]
+                 "| set | games (A-B) | P(won A / B) | finished | games | raw fit | complete | servers+sides agree | winner changes | missed points | not points | service order (weight) |",
+                 "|---|---|---|---|---|---|---|---|---|---|---|---|"]
         for s in sets:
-            lines.append(f"| {s['set']} | {s['games'][0]}-{s['games'][1]} | {s['finished']} | {s['games_played']} | "
+            lines.append(f"| {s['set']} | {s['games'][0]}-{s['games'][1]} | {s['p_won']['A']} / {s['p_won']['B']} | "
+                         f"{s['finished']} | {s['games_played']} | "
                          f"{s['games_raw_fit']} | {s['games_complete']} | {s['games_obs_consistent']} | "
                          f"{s['winner_changes']} | {s['missed_points']} | {s['not_points']} | "
                          f"{' '.join(s['order'])} ({s['order_weight']}) |")
@@ -1380,7 +1395,10 @@ class Fuser:
                   f"and servers unchanged and no missed point or non-point (raw fit, the fuse v1 measure); **{tot('games_complete')}/{n_g}** are fully "
                   f"accounted for by the observed rallies (no missed point, no non-point); servers and serve sides "
                   f"agree with the path in {tot('games_obs_consistent')}/{n_g}. The final winners fit by construction.",
-                  f"- winner confidence (posterior) over {len(confs)} rallies: {hist}; median "
+                  "- the set score is the Viterbi path's; P(won) is the posterior that each team won the set "
+                  "(from the rally that ends it; the remainder: ended by a missed point or unfinished). Sets "
+                  "below 0.8 are not settled by the evidence.",
+                  f"- winner confidence = P(point won by that team) over {len(confs)} rallies with a winner: {hist}; median "
                   f"{median(confs):.2f}; winners changed from the chunk answer: "
                   f"{self.report['flags'].get('winner_changed_by_score_model', 0)}",
                   f"- score_before confidence: median {median(sbc):.2f}, >= 0.5 in {sum(c >= 0.5 for c in sbc)}/{len(sbc)}",

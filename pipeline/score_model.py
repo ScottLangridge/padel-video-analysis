@@ -49,7 +49,7 @@ class Scoring:
     """Padel scoring for one set. State (gA, gB, pA, pB) or DONE. golden: at 40-40 the next point
     wins the game. Tie-break at 6-6 (first to 7, by 2). Deuce/advantage is stored as 3-3 / 4-3 and a
     long tie-break is shifted down by 4-4: both keep the parity of points played (serve side) and
-    the server phase."""
+    the server phase (a tie-break past 10-10 is therefore labelled 4 points lower)."""
 
     def __init__(self, golden: bool):
         self.golden = golden
@@ -222,7 +222,8 @@ class StateSpace:
             if s == DONE:
                 continue
             self.succ[i] = (self.idx[sc.point(s, "A")], self.idx[sc.point(s, "B")])
-            self.side[i] = Scoring.side(s)
+            # golden point at 40-40: the receivers choose the side, so it carries no parity
+            self.side[i] = None if golden and not sc.tiebreak(s) and s[2] == 3 and s[3] == 3 else Scoring.side(s)
             self.srv[i] = sc.server_index(s)
             self.game_start[i] = s[2] + s[3] == 0
         # gap_paths[i] = [(j, k, crossed, weight)]: the states k missed points lead to from i;
@@ -263,9 +264,14 @@ class _Emit:
             return v
         ss, o = self.ss, self.o
         v = 1.0
-        if i != ss.done:
+        if i == ss.done:
+            # a rally after the set ended: its server and side are uninformative (normalised
+            # like every other state: 1/2 per side, 1/4 per server)
+            v = (0.5 if o.side is not None else 1.0) * (0.25 if o.server else 1.0)
+        else:
             if o.side is not None:
-                v = o.side_rel if ss.side[i] == o.side else 1 - o.side_rel
+                sd = ss.side[i]
+                v = 0.5 if sd is None else (o.side_rel if sd == o.side else 1 - o.side_rel)
             if o.server:
                 e = self.srv_of[i]
                 v *= (o.server_rel if e == o.server else
@@ -385,6 +391,7 @@ class SetModel:
             fs, fa, fb = self.f[i]
             fac = tabs[i]
             acc = {"A": 0.0, "B": 0.0, "skip": 0.0}
+            set_end = {"A": 0.0, "B": 0.0}
             beta_pre, sp = {}, {}
             for s, v in pres[i].items():
                 e = fac(s)
@@ -399,6 +406,11 @@ class SetModel:
                 acc["skip"] += v * e * ts
                 acc["A"] += v * e * ta
                 acc["B"] += v * e * tb
+                if s != done:
+                    if a == done:
+                        set_end["A"] += v * e * ta
+                    if b == done:
+                        set_end["B"] += v * e * tb
             z = acc["A"] + acc["B"] + acc["skip"]
             zs = sum(sp.values())
             state_p = {ss.states[s]: x / zs for s, x in sp.items() if zs > 0 and x / zs > 1e-6}
@@ -406,8 +418,9 @@ class SetModel:
             zk = sum(per_k)
             missed = sum(k * x for k, x in enumerate(per_k)) / zk if zk > 0 else 0.0
             post[i] = {"A": acc["A"] / z, "B": acc["B"] / z, "skip": acc["skip"] / z,
-                       "missed": missed, "state_p": state_p} if z > 0 else \
-                {"A": 0.0, "B": 0.0, "skip": 1.0, "missed": 0.0, "state_p": {}}
+                       "missed": missed, "state_p": state_p,
+                       "set_won": {k: x / z for k, x in set_end.items()}} if z > 0 else \
+                {"A": 0.0, "B": 0.0, "skip": 1.0, "missed": 0.0, "state_p": {}, "set_won": {"A": 0.0, "B": 0.0}}
         return post
 
     def viterbi(self, order, tabs=None):
@@ -533,11 +546,13 @@ def mixed_posterior(fits: dict, weights: dict):
     n = len(fits[orders[0]].post)
     out = []
     for i in range(n):
-        d = {"A": 0.0, "B": 0.0, "skip": 0.0, "missed": 0.0}
+        d = {"A": 0.0, "B": 0.0, "skip": 0.0, "missed": 0.0, "set_won_A": 0.0, "set_won_B": 0.0}
         for o in orders:
             p = fits[o].post[i]
-            for k in d:
+            for k in ("A", "B", "skip", "missed"):
                 d[k] += weights[o] / wsum * p[k]
+            d["set_won_A"] += weights[o] / wsum * p["set_won"]["A"]
+            d["set_won_B"] += weights[o] / wsum * p["set_won"]["B"]
         out.append(d)
     return out
 
