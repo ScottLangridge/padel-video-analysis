@@ -49,3 +49,12 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [ ] Review: players pipeline
 - [ ] Review: ball pipeline
 - [ ] Review: fusion
+
+## Next (orchestrator queue, 04:00)
+- [ ] Re-run fuse after the annotations re-merge (fixer)
+- [ ] Fusion v2 score model: game boundaries from server changes; serve-side (deuce/ad) parity from player x at serve → detect missing/extra points; feed Viterbi
+- [ ] Astra rally-endings pass (winner + end reason): concatenated labelled end clips, fps≈4, res 360, ~20 endings/call; validate on 10 first
+- [ ] Re-fuse with full ball v2 data
+- [ ] Review: ball v2 + fusion
+- [ ] Astra QA of the app via record_localhost (sparingly, once real ball data is in)
+- [~] Web QA + polish on real data; winner-correction UI; per-line-up team stats
