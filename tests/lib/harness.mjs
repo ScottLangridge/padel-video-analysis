@@ -6,7 +6,7 @@
 // suite that runs but skips one part prints a line starting with "SKIP:" (skipPart); test.sh then
 // reports a partial skip.
 //
-// tests/analyses/harness.mjs has the same check/done/loadMatch API for the analysis suites.
+// tests/analyses/harness.mjs adds the analysis suites' number helpers and degraded fixture.
 import { readFileSync, existsSync } from "node:fs";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -20,6 +20,8 @@ export const TEMP_PREFIX = "zz-test-";
 let failures = 0, passes = 0;
 /** Count a check; print FAIL and the message when it does not hold. */
 export function check(cond, msg) { if (cond) passes++; else { failures++; console.error(`  FAIL ${msg}`); } }
+/** Count a pass without a condition (a step that did not throw). */
+export function pass() { passes++; }
 /** Print "[label: ]N passed, M failed[suffix]" (after a blank line if blankLine) and exit 1 on a failure. */
 export function done({ blankLine = true, label = "", suffix = "" } = {}) {
   console.log(`${blankLine ? "\n" : ""}${label ? `${label}: ` : ""}${passes} passed, ${failures} failed${suffix}`);

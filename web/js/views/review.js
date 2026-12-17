@@ -10,7 +10,7 @@
 import { ensureStylesheet } from "../ui/dom.js";
 import { hAttr, clear } from "./kit/dom.js";
 import { fmtTime } from "./kit/format.js";
-import { playerName, playerColour, teamColour } from "./kit/labels.js";
+import { playerLabel, playerColour, teamColour } from "./kit/labels.js";
 import {
   QUEUES, buildQueue, clipFor, answerFields, changedFields, progress, nextOpen, inconsistency,
   pipelineFlags, teamOf, loadSession, saveSession, restoreQueue, sessionId,
@@ -146,7 +146,7 @@ export default function reviewView() {
     if (r.not_a_point === true) return "not a point";
     if (!r.winner_team) return r.end_reason === "let" ? "let" : "result unknown";
     const how = r.end_reason === "winner" ? "winner" : r.error_type ? `${r.error_type} error` : endReasonLabel(r.end_reason).toLowerCase();
-    return `${rallyTeamLabel(match(), r, r.winner_team)} won (${how}${r.last_hitter ? `, ${playerName(match(), r.last_hitter)}` : ""})`;
+    return `${rallyTeamLabel(match(), r, r.winner_team)} won (${how}${r.last_hitter ? `, ${playerLabel(match(), r.last_hitter)}` : ""})`;
   }
 
   function setStatus(text, kind = "info") {
@@ -238,7 +238,7 @@ export default function reviewView() {
         hAttr("span.pv-chips-label", "Player"),
         m.players.map((p) => hAttr(`button.pv-chip${p.id === session.player ? ".on" : ""}`, {
           type: "button", "aria-pressed": p.id === session.player, on: { click: () => openQueue(session.kind, p.id) } },
-          hAttr("i.pv-dot", { style: { background: playerColour(m, p.id) } }), playerName(m, p.id)))));
+          hAttr("i.pv-dot", { style: { background: playerColour(m, p.id) } }), playerLabel(m, p.id)))));
     }
     ui.head.append(hAttr("div.rv-opts",
       hAttr("label.rv-toggle", hAttr("input", { type: "checkbox", checked: session.whole || null, on: { change: toggleWhole } }), "Whole rally ", hAttr("kbd", "R")),
@@ -346,9 +346,9 @@ export default function reviewView() {
         row("Winner", winner, r.winner_team && !verified ? hAttr("span.rv-conf", { title: "Winner confidence" }, confText(c)) : null),
         row("Ended", r.end_reason && r.end_reason !== "unknown" ? endReasonLabel(r.end_reason) : hAttr("span.pv-muted", "unknown"),
           r.error_type ? hAttr("span.rv-etype", ` · ${r.error_type}`) : null),
-        row("Last hitter", r.last_hitter ? hAttr("span.pv-ptag", hAttr("i.pv-dot", { style: { background: playerColour(m, r.last_hitter) } }), playerName(m, r.last_hitter))
+        row("Last hitter", r.last_hitter ? hAttr("span.pv-ptag", hAttr("i.pv-dot", { style: { background: playerColour(m, r.last_hitter) } }), playerLabel(m, r.last_hitter))
           : hAttr("span.pv-muted", "unknown")),
-        row("Served by", r.server ? playerName(m, r.server) : hAttr("span.pv-muted", "?")),
+        row("Served by", r.server ? playerLabel(m, r.server) : hAttr("span.pv-muted", "?")),
         row("Shots", String(r.rally_length ?? r.n_shots ?? "?"))),
       odd ? hAttr("div.rv-warn", `⚠ The data says ${odd}.`) : null,
       nonPoint ? hAttr("div.rv-warn", "The pipeline does not count this rally as a point.") : null,
@@ -366,11 +366,11 @@ export default function reviewView() {
 
   function renderKeys(r) {
     const m = match();
-    const lh = r.last_hitter ? playerName(m, r.last_hitter) : "last hitter?";
+    const lh = r.last_hitter ? playerLabel(m, r.last_hitter) : "last hitter?";
     const lhTeam = teamOf(m, r, r.last_hitter);
     if (hMode) {
       ui.keys.append(hAttr("div.rv-keys-title", "Who hit the last ball?"),
-        hAttr("div.rv-keyrow", m.players.slice(0, 4).map((p, i) => key(String(i + 1), playerName(m, p.id),
+        hAttr("div.rv-keyrow", m.players.slice(0, 4).map((p, i) => key(String(i + 1), playerLabel(m, p.id),
           () => { hMode = false; answer("hitter", p.id); }, { cls: p.id === r.last_hitter ? ".on" : "" }))),
         hAttr("div.rv-hint", "Esc cancels"));
       return;

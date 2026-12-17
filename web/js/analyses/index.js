@@ -1,8 +1,8 @@
 // Registry of analysis plugins. Each plugin is a pure module:
 //   export default { id, title, description, needs?: [ids], compute(match, opts?, ctx?) -> result }
-// run() passes ctx = { deps, depsOf }: the memoised results of the plugin's `needs` on the match
-// (deps) and on any line-up slice (depsOf(slice)). A plugin called directly (tests) gets no ctx
-// and computes what it needs itself.
+// run() passes a plugin with `needs` ctx = { deps, depsOf }: the memoised results of its needs on
+// the match (deps) and on any line-up slice (depsOf(slice)). A plugin without needs, or one called
+// directly (tests), gets no ctx and computes what it needs itself.
 // Add a plugin: create web/js/analyses/<id>.js and list it here (docs/ANALYSES.md).
 import hits from "./hits.js";
 import outcomes from "./outcomes.js";
@@ -27,7 +27,7 @@ import coordination from "./coordination.js";
 import highlights from "./highlights.js";
 import reaction from "./reaction.js";
 import { lineups, sliceMatch } from "./lineups.js";
-import { matchCache, forgetMatch } from "./util.js";
+import { matchCache, forgetMatch } from "./common/cache.js";
 
 export const analyses = [hits, outcomes, serves, returns, rallies, momentum, zones, movement, partners, heatmap, contact, placement, comparison, partnerships,
   formations, netGaining, chains, pressure, errorMap, coordination, highlights, reaction];
@@ -49,9 +49,8 @@ export function run(match, id, opts) {
     computeHook?.(match, id, opts);
     try {
       // The memoised results of the plugin's `needs` (failed ones left out), on a match or slice.
-      const depsOf = (mm) => Object.fromEntries((a.needs ?? []).map((d) => [d, run(mm, d, opts)]).filter(([, v]) => !v?.error));
-      const deps = a.needs?.length ? depsOf(match) : undefined;
-      m.set(key, a.compute(match, opts, { deps, depsOf }));
+      const depsOf = (mm) => Object.fromEntries(a.needs.map((d) => [d, run(mm, d, opts)]).filter(([, v]) => !v?.error));
+      m.set(key, a.compute(match, opts, a.needs?.length ? { deps: depsOf(match), depsOf } : undefined));
     } catch (e) {
       console.error(`analysis ${id} failed`, e);
       m.set(key, { error: String(e?.message ?? e) });
@@ -77,19 +76,14 @@ let computeHook = null;
 export function onCompute(fn) { computeHook = fn; }
 
 /**
- * Forget memoised results and every per-match cache (util.js matchCache) for a match and its
+ * Forget memoised results and every per-match cache (common/cache.js matchCache) for a match and its
  * line-up slices after its data changed in place, e.g. a rally result corrected in the UI.
  */
 export function invalidate(match) {
   if (!match || typeof match !== "object") return;
   const all = [match, ...lineups(match).map((lu) => sliceMatch(match, lu))];
   for (const m of all) forgetMatch(m);
-  for (const fn of listeners) { try { fn(match); } catch (e) { console.error(e); } }
 }
-
-const listeners = new Set();
-/** Call fn(match) after invalidate(match) (e.g. the insights report cache). Returns an unsubscribe function. */
-export function onInvalidate(fn) { listeners.add(fn); return () => listeners.delete(fn); }
 
 /** Run every analysis: { id: result | {error} }. */
 export function runAll(match, opts) {

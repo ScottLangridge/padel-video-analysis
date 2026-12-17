@@ -1,14 +1,18 @@
 // Match summary for the Insights view: the score set by set (with the pairs of each set),
 // points won per pair, duration, rally counts, the longest rally and how sure the data is.
 // Pure, no DOM.
-import { rallies, allRallies, rallyClip, isNum, TEAMS, decided as isDecided, hasShots, shots, isPoint, typeConfidence } from "../analyses/util.js";
+import { rallies, allRallies, rallyClip, isNum, TEAMS, decided as isDecided, hasShots, shots, isPoint } from "../analyses/util.js";
+import { typeConfidence } from "../analyses/common/shots.js";
 import { CONFIDENCE } from "../config.js";
 import { rallyLineup, setOf } from "../analyses/lineups.js";
 import { rallyLength } from "../analyses/rallies.js";
 import { isTentative, fieldConfidence } from "../confidence.js";
 import { goldenForSet, winsGameOn, setFinished, validSetScore } from "../score.js";
 
-/** Does winning this point win the game? (score_before points, the winner, the format) */
+/**
+ * Does winning this point win the game? (score_before points, the winner, the format) The
+ * match-format form of score.js winsGameOn, which takes the golden-point flag.
+ */
 export const winsGame = (points, w, format = {}) => winsGameOn(points, w, format?.golden_point);
 
 /**

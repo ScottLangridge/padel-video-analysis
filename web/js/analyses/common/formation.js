@@ -3,7 +3,8 @@
 // and the joined partner samples of every play window ("pair rows"). Pure, no DOM.
 import { upperBound } from "../../model.js";
 import { zoneOf } from "../../config.js";
-import { isNum, playerIds, playerPlaySamples, rallyById, allRallies, matchCache } from "../util.js";
+import { isNum, playerIds, playerPlaySamples, rallyById, allRallies } from "../util.js";
+import { matchCache } from "./cache.js";
 import { rallyLineup, pairId } from "../lineups.js";
 
 export const FORMATIONS = [

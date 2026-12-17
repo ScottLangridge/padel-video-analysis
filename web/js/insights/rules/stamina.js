@@ -6,7 +6,7 @@
 //     worded descriptively and with the partner change when partners rotated.
 import { setOf, rotates, rallyLineup } from "../../analyses/lineups.js";
 import { rallies, shots } from "../../analyses/util.js";
-import { name, pct, num1, frac, clipsConfidence, CLIP_BLEND, blendConfidence, bothBig, versus } from "../util.js";
+import { nameOrId, pct, num1, frac, clipsConfidence, CLIP_BLEND, blendConfidence, bothBig, versus } from "../util.js";
 import { rate, permutationTest, seedOf } from "../../analyses/common/stats.js";
 
 /** First and last set numbers among the points, or null. */
@@ -64,13 +64,13 @@ const staminaMovement = {
       const change = (a, b) => `${num1(avg(a))} → ${num1(avg(b))} m/s`;
       const p0 = partnersIn(match, pid, fl[0]), p1 = partnersIn(match, pid, fl[1]);
       const changed = rotates(match) && p0.join() !== p1.join();
-      const rot = changed ? ` Their partner changed (${p0.map((q) => name(match, q)).join(", ") || "?"} → ${p1.map((q) => name(match, q)).join(", ") || "?"}), and with it their side and role, which explains part of it.` : "";
+      const rot = changed ? ` Their partner changed (${p0.map((q) => nameOrId(match, q)).join(", ") || "?"} → ${p1.map((q) => nameOrId(match, q)).join(", ") || "?"}), and with it their side and role, which explains part of it.` : "";
       const sp = M.players[pid].bySet ?? {};
       const top = sp[fl[0]]?.topSpeed?.v && sp[fl[1]]?.topSpeed?.v ? ` Top speed (median of the 5 fastest rally peaks) ${num1(sp[fl[0]].topSpeed.v)} → ${num1(sp[fl[1]].topSpeed.v)} m/s.` : "";
       out.push({
         polarity: changed ? "info" : down ? "weakness" : "strength", players: [pid],
-        headline: `${name(match, pid)} covered ${pct(r1)} of the other players' running pace in set ${fl[1]}, ${down ? "down" : "up"} from ${pct(r0)} in set ${fl[0]}.`,
-        detail: `Metres per second of rally play, compared with the other players in the same rallies (${n}+ rallies per set): ${name(match, pid)} ${change(own[fl[0]], own[fl[1]])}, the others ${change(oth[fl[0]], oth[fl[1]])}.${top}${rot}`,
+        headline: `${nameOrId(match, pid)} covered ${pct(r1)} of the other players' running pace in set ${fl[1]}, ${down ? "down" : "up"} from ${pct(r0)} in set ${fl[0]}.`,
+        detail: `Metres per second of rally play, compared with the other players in the same rallies (${n}+ rallies per set): ${nameOrId(match, pid)} ${change(own[fl[0]], own[fl[1]])}, the others ${change(oth[fl[0]], oth[fl[1]])}.${top}${rot}`,
         magnitude: Math.min(1, Math.abs(r1 - r0) * 1.5), confidence: changed ? 0.6 : 0.8, n,
         evidence: { p: test.p, test: "permutation over rallies" },
         clips: ((down ? sp[fl[0]] : sp[fl[1]])?.sprints?.clips ?? []),
@@ -100,8 +100,8 @@ const staminaErrors = {
       const changed = rotates(match) && p0.join() !== p1.join();
       out.push({
         polarity: changed ? "info" : worse ? "weakness" : "strength", players: [pid],
-        headline: `${name(match, pid)}'s point-ending errors: ${frac(a.k, a.n)} of rally shots in set ${s0}, ${frac(b.k, b.n)} in set ${s1}.`,
-        detail: `${changed ? `The partner changed between those sets (${p0.map((q) => name(match, q)).join(", ")} → ${p1.map((q) => name(match, q)).join(", ")}), and with it the side and the opponents, so this is not only fatigue or focus. ` : ""}Clips: the errors in set ${worse ? s1 : s0}.`,
+        headline: `${nameOrId(match, pid)}'s point-ending errors: ${frac(a.k, a.n)} of rally shots in set ${s0}, ${frac(b.k, b.n)} in set ${s1}.`,
+        detail: `${changed ? `The partner changed between those sets (${p0.map((q) => nameOrId(match, q)).join(", ")} → ${p1.map((q) => nameOrId(match, q)).join(", ")}), and with it the side and the opponents, so this is not only fatigue or focus. ` : ""}Clips: the errors in set ${worse ? s1 : s0}.`,
         magnitude: Math.min(1, Math.abs(rate(b) - rate(a)) * 3), confidence: blendConfidence(CLIP_BLEND.errors, clipsConfidence(match, clips)),
         ...versus(a, b), clips,
       });

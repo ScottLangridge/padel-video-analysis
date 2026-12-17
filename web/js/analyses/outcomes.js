@@ -5,8 +5,10 @@
 import { settings } from "./settings.js";
 import {
   perPlayer, shots, rallies, shotClip, rallyClip, countStat, pctStat, mergeCount,
-  OUT_OUTCOMES, ERROR_END_REASONS, prevShot, isNum, ratio, pointEnder, errorTypeOf, hasShots,
+  isNum, ratio, pointEnder, errorTypeOf, hasShots,
 } from "./util.js";
+import { prevShot } from "./common/shots.js";
+import { OUT_OUTCOMES, ERROR_END_REASONS } from "./common/vocab.js";
 import { perTeam } from "./common/teams.js";
 
 const COUNT_KEYS = ["errorsChecked", "shots", "outLeft", "outRight", "outBack", "net", "outTotal", "winners", "errors", "unforced", "forced", "unclearErrors", "doubleFaults"];

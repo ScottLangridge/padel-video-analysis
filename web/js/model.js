@@ -324,6 +324,13 @@ export const phaseOf = (r) => r?.phase ?? "match";
 export { isScored };
 
 /**
+ * Rally length in shots as the Viewer, the Rallies view and the highlights count it: rally_length
+ * (hydrate: no faulted or let serves), else n_shots, else 0. analyses/rallies.js rallyLength
+ * differs: it recounts from the shots when rally_length is missing and gives null without data.
+ */
+export const rallyShotCount = (rally) => rally.rally_length ?? rally.n_shots ?? 0;
+
+/**
  * Does this rally count as a point (in the score and in every stat)? Never outside the match
  * phase (`rally.phase` practice / warm-up, whatever its winner). A person's verdict
  * `rally.not_a_point === true` (review queue) says no. Else a manual winner_team decides

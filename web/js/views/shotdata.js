@@ -3,7 +3,7 @@
 
 import { zoneOf, ZONES, COURT } from "../config.js";
 import { sideIn, toNear, shotClip, rallies } from "../analyses/util.js";
-import { onInvalidate } from "../analyses/index.js";
+import { matchCache } from "../analyses/common/cache.js";
 import { outcomeGroup, OUTCOMES } from "./kit/outcomes.js";
 import { shotFlight, netCrossing, isConfident, ballSamples } from "../ballpath.js";
 
@@ -21,8 +21,7 @@ const LANE_EDGE = COURT.halfWidth / 3;
 
 const fin = Number.isFinite;
 const okPt = (p) => Array.isArray(p) && fin(p[0]) && fin(p[1]);
-const cache = new WeakMap();
-onInvalidate((m) => cache.delete(m));   // a corrected result can make a rally (not) a point
+const cache = matchCache();   // match -> Map("records" -> records); forgotten on invalidate: a corrected result can make a rally (not) a point
 
 /** Rally phase of a shot: the serves, the first shot after the deciding serve, then the rest. */
 export function phaseOf(shot, rally) {
@@ -45,7 +44,8 @@ export function phaseOf(shot, rally) {
  *   opponents' half, else null), lane (of that landing, hitter's view), clip: {t0, t1, rally_id} }
  */
 export function shotRecords(match) {
-  if (cache.has(match)) return cache.get(match);
+  const memo = cache.peek(match);
+  if (memo?.has("records")) return memo.get("records");
   const out = [];
   for (const r of rallies(match)) {   // points only, like every stat (util.js isPoint)
     const list = (r.shots ?? []).filter(Boolean);
@@ -87,7 +87,7 @@ export function shotRecords(match) {
       });
     }
   }
-  cache.set(match, out);
+  cache.of(match).set("records", out);
   return out;
 }
 

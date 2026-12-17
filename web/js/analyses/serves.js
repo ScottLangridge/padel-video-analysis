@@ -8,8 +8,9 @@
 import { settings } from "./settings.js";
 import {
   perPlayer, rallies, rallyClip, shotClip, countStat, pctStat,
-  isServeFault, isServeLet, sideIn, toNear, isNum, mean, decided, hasShots,
+  isServeLet, sideIn, toNear, isNum, mean, decided, hasShots,
 } from "./util.js";
+import { isServeFault } from "../model.js";
 import { perTeam, servingTeam } from "./common/teams.js";
 import { receivedPoints } from "./common/serve.js";
 import { courtHalf } from "../config.js";

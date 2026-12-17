@@ -3,7 +3,8 @@
 //   H4  "points won on serve / on return" have one definition in every table
 //   M2  without shot data, shot stats are n/a (null), never 0
 // Plain node: node tests/analyses/points.mjs
-import { check, done, isNum, loadMatch, hasMatch } from "./harness.mjs";
+import { check, done, loadMatch, hasMatch } from "../lib/harness.mjs";
+import { isNum } from "./harness.mjs";
 import { buildModel, isPoint } from "../../web/js/model.js";
 import { analyses, run, runAll, invalidate } from "../../web/js/analyses/index.js";
 import { endingShot, rallies, shots } from "../../web/js/analyses/util.js";

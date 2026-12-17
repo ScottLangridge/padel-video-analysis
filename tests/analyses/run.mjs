@@ -3,7 +3,8 @@
 // Loads data/synthetic through web/js/model.js (buildModel), runs every analysis,
 // checks values are sane, then repeats on degraded copies (no tracks, nulls,
 // unknown players, empty match) and asserts nothing throws.
-import { check, done, isNum, near, loadMatch, degrade } from "./harness.mjs";
+import { check, done, loadMatch } from "../lib/harness.mjs";
+import { isNum, near, degrade } from "./harness.mjs";
 import { marked, MARK } from "../../web/js/analyses/comparison.js";
 import { buildModel } from "../../web/js/model.js";
 import { analyses, byId, run } from "../../web/js/analyses/index.js";

@@ -28,12 +28,3 @@ export function fmtNum(v, kind = "int") {
 export const fmtStat = (st, kind) => fmtNum(st?.v, kind);
 /** "11/15" for a pct stat built from whole counts; "" otherwise (e.g. seconds). */
 export const fracText = (st) => (Number.isInteger(st?.num) && Number.isInteger(st?.den) && st.den > 0 ? `${st.num}/${st.den}` : "");
-
-/** Sort helper for table columns: nulls last regardless of direction. */
-export function cmp(a, b, dir = 1) {
-  const na = a == null || (typeof a === "number" && !Number.isFinite(a)), nb = b == null || (typeof b === "number" && !Number.isFinite(b));
-  if (na && nb) return 0;
-  if (na) return 1;
-  if (nb) return -1;
-  return (typeof a === "string" ? a.localeCompare(b) : a - b) * dir;
-}

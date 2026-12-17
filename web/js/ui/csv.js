@@ -4,8 +4,7 @@
 // compute with them; names are the current (renamed) player names.
 import { winnerConfidence, fieldConfidence, isManual } from "../confidence.js";
 import { rallyLineup, setOf } from "../analyses/lineups.js";
-
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+import { isNum } from "../analyses/common/num.js";
 
 /** One CSV field: quoted when it holds a comma, quote, newline or leading/trailing space; formula-safe. */
 export function csvField(v) {

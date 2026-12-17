@@ -3,11 +3,12 @@
 // controls being used, so dragging the slider is never interrupted.
 import { h } from "./dom.js";
 import { END_REASON_LABELS } from "../config.js";
-import { DEFAULT_FILTERS, rallyPasses, filtersActive, rallyLength } from "./rallyfilter.js";
+import { DEFAULT_FILTERS, rallyPasses, filtersActive } from "./rallyfilter.js";
+import { rallyShotCount } from "../model.js";
 
 export function renderFilters(el, match, state) {
   const reasons = [...new Set(match.rallies.map((r) => r.end_reason).filter(Boolean))];
-  const maxShots = Math.max(1, ...match.rallies.map(rallyLength));
+  const maxShots = Math.max(1, ...match.rallies.map(rallyShotCount));
   const set = (k, v) => state.patch("filters", { [k]: v });
   let refs;
 

@@ -4,7 +4,8 @@
 // Synthetic match, degraded copies (no tracks, nulls, empty), and the real match when its
 // data is present: nothing may throw, numbers must be sane, and no finding may be stated
 // from a sample below its rule's minimum.
-import { check, done, isNum, loadMatch, hasMatch, degrade } from "./harness.mjs";
+import { check, done, loadMatch, hasMatch } from "../lib/harness.mjs";
+import { isNum, degrade } from "./harness.mjs";
 import { buildModel, isPoint } from "../../web/js/model.js";
 import { shotBeforeEnd } from "../../web/js/analyses/formations.js";
 import { endingShot } from "../../web/js/analyses/util.js";

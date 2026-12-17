@@ -4,7 +4,7 @@
 import { run } from "../analyses/index.js";
 import { hAttr, s, clear } from "./kit/dom.js";
 import { fmtNum, fmtStat } from "./kit/format.js";
-import { playerName, playerColour, playerTag } from "./kit/labels.js";
+import { playerLabel, playerColour, playerTag } from "./kit/labels.js";
 import { tip } from "./kit/tooltip.js";
 import { chips, section, empty } from "./kit/controls.js";
 import { court, P, heatOpacity, heatLegend } from "./kit/court.js";
@@ -30,7 +30,7 @@ export default function heatmapsView() {
     state.players ??= new Set(pids);
 
     root.append(hAttr("div.pv-toolbar",
-      chips("Players", pids.map((p) => ({ id: p, label: playerName(match, p), colour: playerColour(match, p) })), state.players,
+      chips("Players", pids.map((p) => ({ id: p, label: playerLabel(match, p), colour: playerColour(match, p) })), state.players,
         (v) => { state.players = v; render(ctx); }, { multi: true }),
       chips("Layout", MODES, state.mode, (v) => { state.mode = v; render(ctx); }),
     ));
@@ -55,7 +55,7 @@ export default function heatmapsView() {
 
     const grid = hAttr("div.pv-multiples.pv-multiples-court");
     for (const m of maps) {
-      const { svg, layers } = court({ half: state.mode === "norm" ? "near" : "full", labels: true, title: `${playerName(match, m.p)} position heatmap, ${m.label}` });
+      const { svg, layers } = court({ half: state.mode === "norm" ? "near" : "full", labels: true, title: `${playerLabel(match, m.p)} position heatmap, ${m.label}` });
       if (m.grid) {
         for (let i = 0; i < R.ny; i++) for (let j = 0; j < R.nx; j++) {
           const v = m.grid[i * R.nx + j];
@@ -63,14 +63,14 @@ export default function heatmapsView() {
           const x = R.x0 + j * R.cell, y = R.y0 + (i + 1) * R.cell;
           const [sx, sy] = P(x, y);
           const r = s("rect", { x: sx, y: sy, width: R.cell, height: R.cell, class: "pv-heat", "fill-opacity": heatOpacity(v / max) });
-          tip(r, [`${playerName(match, m.p)}`, `${v.toFixed(1)} s in this ${R.cell} m cell`, `x ${x.toFixed(1)} m, ${Math.abs(y - R.cell / 2).toFixed(1)} m from net`]);
+          tip(r, [`${playerLabel(match, m.p)}`, `${v.toFixed(1)} s in this ${R.cell} m cell`, `x ${x.toFixed(1)} m, ${Math.abs(y - R.cell / 2).toFixed(1)} m from net`]);
           layers.under.append(r);
         }
         const avg = M?.players?.[m.p]?.avgNear;
         if (state.mode === "norm" && avg) {
           const [ax, ay] = P(...avg);
           const g = s("g", { class: "pv-avgpos" }, s("circle", { cx: ax, cy: ay, r: 0.32, fill: playerColour(match, m.p) }));
-          tip(g, [`${playerName(match, m.p)}: average position`, `${fmtStat(M.players[m.p].depth, "m1")} from the net`]);
+          tip(g, [`${playerLabel(match, m.p)}: average position`, `${fmtStat(M.players[m.p].depth, "m1")} from the net`]);
           layers.over.append(g);
         }
       }

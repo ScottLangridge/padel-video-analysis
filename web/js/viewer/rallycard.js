@@ -5,7 +5,7 @@
 import { h, fmtDuration } from "../ui/dom.js";
 import { END_REASON_LABELS, OUTCOME_LABELS, TEAM_COLOURS } from "../config.js";
 import { resultColour, resultText } from "./timeline.js";
-import { rallyLength } from "../ui/rallyfilter.js";
+import { rallyShotCount } from "../model.js";
 import { isTentative, isCorrected, winnerConfidence, winnerCandidates, candidatesDisagree, confText } from "../confidence.js";
 import { END_REASONS } from "../corrections.js";
 import { setResult, revertToPipeline } from "../ui/results.js";
@@ -49,7 +49,7 @@ export class RallyCard {
         h("b", `Rally ${r.index}`),
         h("span.rc-result", { title: resultText(m, r, " won") }, resultText(m, r, " won"))),
       h("div.rc-meta",
-        h("span", fmtDuration(r.duration)), h("span", `${rallyLength(r)} shots`),
+        h("span", fmtDuration(r.duration)), h("span", `${rallyShotCount(r)} shots`),
         h("span", `${name(r.server)} served`),
         h("span", r.end_reason === "let" ? reason : `${reason}${r.last_hitter ? `, ${name(r.last_hitter)}` : ""}`),
         hasBallTrack(m, r) ? null : h("span.rc-noball", { title: "The ball tracker has not covered this rally yet" }, "no ball track")),

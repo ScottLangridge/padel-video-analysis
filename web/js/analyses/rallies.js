@@ -1,7 +1,8 @@
 // Rally stats: one row per rally, length distributions (shots and seconds),
 // win % by rally length, and the longest rallies.
 import { settings } from "./settings.js";
-import { allRallies, rallyClip, countStat, pctStat, isNum, mean, median, sum, TEAMS, isServeFault, isServeLet, isPoint, hasShots, decided } from "./util.js";
+import { allRallies, rallyClip, countStat, pctStat, isNum, mean, median, sum, TEAMS, isServeLet, isPoint, hasShots, decided } from "./util.js";
+import { isServeFault } from "../model.js";
 import { lineups, rallyLineup, lineupKey } from "./lineups.js";
 
 /** Shots played in the point: faulted and let serves do not count (a double fault is 0). */

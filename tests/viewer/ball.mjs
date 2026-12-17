@@ -1,6 +1,6 @@
 import assert from "node:assert/strict";
 import { MediaClock } from "../../web/js/viewer/clock.js";
-import { ballTrail } from "../../web/js/viewer/overlay.js";
+import { ballTrail } from "../../web/js/balltrail.js";
 
 const video = {
   addEventListener() {},

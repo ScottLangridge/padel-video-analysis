@@ -6,7 +6,8 @@
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { buildModel } from "../../web/js/model.js";
-import { root, check, pass, done, isNum } from "./harness.mjs";
+import { root, check, pass, done } from "../lib/harness.mjs";
+import { isNum } from "./harness.mjs";
 import { byId, run } from "../../web/js/analyses/index.js";
 import { onset, towards, goodSpot, REACTION } from "../../web/js/analyses/reaction.js";
 import { wilson90, lowShare, lowShot, cellUncertainty, SMALL_N } from "../../web/js/analyses/uncertainty.js";

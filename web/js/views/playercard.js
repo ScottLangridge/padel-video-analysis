@@ -7,8 +7,8 @@ import { report as insightReport } from "../insights/engine.js";
 import { describePlayer } from "../insights/descriptive.js";
 import { ZONES } from "../config.js";
 import { hAttr, s, clear } from "./kit/dom.js";
-import { fmtStat, fmtNum, fracText, fmtTime } from "./kit/format.js";
-import { playerName, playerColour, playerIds } from "./kit/labels.js";
+import { isNum, fmtStat, fmtNum, fracText, fmtTime } from "./kit/format.js";
+import { playerLabel, playerColour, playerIds } from "./kit/labels.js";
 import { tip } from "./kit/tooltip.js";
 import { play, playable } from "./kit/play.js";
 import { chips, empty, legend } from "./kit/controls.js";
@@ -18,7 +18,6 @@ import { uncBar, uncLines } from "./kit/uncertainty.js";
 
 // Analysis keys this view reads (analyses/jobs.js); the shell waits for them before mount.
 const NEEDS = ["heatmap", "movement", "serves", "error-map", "comparison", "partnerships", "insights"];
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 // Key stats: comparison row ids, in display order.
 const KEY_STATS = ["inPct", "winnerRate", "errorRate", "unforcedRate", "winners", "errors", "firstIn", "servePts", "returnIn", "returnErr", "returnDeep",
@@ -47,9 +46,9 @@ export default function playerCardView() {
 
   function avatar(match, pid) {
     const c = playerColour(match, pid);
-    return s("svg", { viewBox: "0 0 64 64", class: "pv-pc-avatar", role: "img", "aria-label": `${playerName(match, pid)} avatar` },
+    return s("svg", { viewBox: "0 0 64 64", class: "pv-pc-avatar", role: "img", "aria-label": `${playerLabel(match, pid)} avatar` },
       s("circle", { cx: 32, cy: 32, r: 31, fill: c }),
-      s("text", { x: 32, y: 33, "text-anchor": "middle", "dominant-baseline": "central", class: "pv-pc-initials" }, initials(playerName(match, pid))));
+      s("text", { x: 32, y: 33, "text-anchor": "middle", "dominant-baseline": "central", class: "pv-pc-initials" }, initials(playerLabel(match, pid))));
   }
 
   /** One key stat: value, match average, and a bar of the difference (good / bad by direction). */
@@ -71,14 +70,14 @@ export default function playerCardView() {
     const frac = row.fmt === "pct" ? fracText(st) : "";
     const unc = row.unc?.players?.[pid] ?? null;
     const valsEl = hAttr(`span.pv-pc-vals${unc?.small ? ".pv-small-n" : ""}`, val, frac ? hAttr("span.pv-frac", ` ${frac}`) : null, uncBar(st, unc));
-    if (unc) tip(valsEl, [`${playerName(match, pid)}: ${row.label} ${fmtStat(st, row.fmt)}`, ...uncLines(unc)]);
+    if (unc) tip(valsEl, [`${playerLabel(match, pid)}: ${row.label} ${fmtStat(st, row.fmt)}`, ...uncLines(unc)]);
     const el = hAttr(`div.pv-pc-stat.${good}`,
       hAttr("span.pv-pc-label", row.label),
       valsEl,
       bar,
       hAttr("span.pv-pc-avg.pv-muted", `avg ${fmtNum(avg, row.fmt === "pct" ? "pct" : row.fmt)}`));
-    playable(val, ctx, st?.clips, `${playerName(match, pid)}: ${row.label}`);
-    tip(bar, [row.label, `${playerName(match, pid)}: ${fmtStat(st, row.fmt)}`, `Match average (4 players): ${fmtNum(avg, row.fmt)}`,
+    playable(val, ctx, st?.clips, `${playerLabel(match, pid)}: ${row.label}`);
+    tip(bar, [row.label, `${playerLabel(match, pid)}: ${fmtStat(st, row.fmt)}`, `Match average (4 players): ${fmtNum(avg, row.fmt)}`,
       row.better ? (row.better === "high" ? "Higher is better" : "Lower is better") : "Neither direction is better"]);
     return el;
   }
@@ -102,7 +101,7 @@ export default function playerCardView() {
       hAttr("ul", items.map((d) => {
         const n = d.clips.length;
         const b = hAttr("button.pv-ins-play", { type: "button", disabled: !n || null, title: n ? `Play ${n} clip${n === 1 ? "" : "s"}` : "No clips" }, "▶");
-        b.addEventListener("click", () => play(ctx, d.clips, `${playerName(match, pid)}: ${d.label}`));
+        b.addEventListener("click", () => play(ctx, d.clips, `${playerLabel(match, pid)}: ${d.label}`));
         const side = d.diff > 0 ? "above" : d.diff < 0 ? "below" : "at";
         return hAttr("li", b, hAttr("span", `${d.label}: ${fmtNum(d.v, "pct")} (${d.num}/${d.den}), ${side} the match average of ${fmtNum(d.avg, "pct")}`,
           hAttr("span.pv-muted", ` · ${d.better === "high" ? "higher" : "lower"} is better`)));
@@ -115,7 +114,7 @@ export default function playerCardView() {
     const R = run(match, "heatmap"), M = run(match, "movement");
     const grid = R?.players?.[pid]?.norm;
     if (R.error || !grid) return empty("No position tracks for this player.");
-    const { svg, layers } = court({ half: "near", labels: false, title: `${playerName(match, pid)} position heatmap` });
+    const { svg, layers } = court({ half: "near", labels: false, title: `${playerLabel(match, pid)} position heatmap` });
     const max = Math.max(...grid, 1e-9);
     for (let i = 0; i < R.ny; i++) for (let j = 0; j < R.nx; j++) {
       const v = grid[i * R.nx + j];
@@ -133,7 +132,7 @@ export default function playerCardView() {
     const S = run(match, "serves");
     const mine = (S.serves ?? []).filter((x) => x.server === pid && x.norm?.contact);
     if (S.error || !mine.length) return empty("No serves with a position.");
-    const { svg, layers } = court({ half: "full", labels: false, title: `${playerName(match, pid)} serves` });
+    const { svg, layers } = court({ half: "full", labels: false, title: `${playerLabel(match, pid)} serves` });
     for (const x of mine) {
       const [cx, cy] = P(...x.norm.contact);
       const g = s("g", { class: "pv-shot" });
@@ -145,7 +144,7 @@ export default function playerCardView() {
       g.append(s("circle", { cx, cy, r: 0.14, class: `pv-pc-contact${x.fault ? " fault" : ""}`, fill: x.fault ? "none" : playerColour(match, pid), stroke: playerColour(match, pid), "stroke-width": 0.05 }));
       g.append(s("circle", { cx, cy, r: 0.45, class: "pv-hit" }));
       tip(g, [`Serve ${x.attempt}${x.let ? " (let)" : ""}, rally ${x.rally_index ?? "?"}`, `${x.box ?? "?"} box · ${x.fault ? `fault (${x.fault_reason})` : x.let ? "let" : "in"}`, x.norm.bounce ? "Bounce known" : "No bounce in the data", "Click to play"]);
-      if (x.clip) g.addEventListener("click", () => play(ctx, [x.clip], `${playerName(match, pid)} serve`));
+      if (x.clip) g.addEventListener("click", () => play(ctx, [x.clip], `${playerLabel(match, pid)} serve`));
       layers.data.append(g);
     }
     const p = S.players?.[pid];
@@ -160,14 +159,14 @@ export default function playerCardView() {
     const pe = E?.players?.[pid];
     if (E.error || !pe) return empty("Error map unavailable.");
     const pts = pe.points ?? [];
-    const { svg, layers } = court({ half: "near", labels: false, title: `${playerName(match, pid)} error map` });
+    const { svg, layers } = court({ half: "near", labels: false, title: `${playerLabel(match, pid)} error map` });
     for (const e of pts) {
       const m = ERR_MARKS[e.kind] ?? ERR_MARKS.error;
       const [x, y] = P(...e.norm);
       const g = s("g", { class: "pv-shot" }, marker(m.shape, x, y, 0.22, { class: `pv-mark ${m.cls}` }), s("circle", { cx: x, cy: y, r: 0.45, class: "pv-hit" }));
       const r = match.index?.rallies?.get?.(e.rally_id);
       tip(g, [`${m.label}: ${e.type}`, `Rally ${r?.index ?? "?"} at ${fmtTime(e.t)}`, `Zone: ${e.zone ?? "?"}, ${e.lane ?? "?"} side`, "Click to play"]);
-      if (e.clip) g.addEventListener("click", () => play(ctx, [e.clip], `${playerName(match, pid)} error`));
+      if (e.clip) g.addEventListener("click", () => play(ctx, [e.clip], `${playerLabel(match, pid)} error`));
       layers.data.append(g);
     }
     const kinds = [...new Set(pts.map((e) => ERR_MARKS[e.kind] ?? ERR_MARKS.error))];
@@ -176,7 +175,7 @@ export default function playerCardView() {
       return b ? `${ZONES.find((q) => q.id === z)?.label ?? z} ${b.errors.v}${isNum(b.rate.v) ? ` (${fmtStat(b.rate, "pct")} of shots from there)` : ""}` : null;
     }).filter(Boolean).join(" · ");
     const all = hAttr("span", `${pe.errors.v} point-ending errors`);
-    playable(all, ctx, pe.errors.clips, `${playerName(match, pid)}: errors`);
+    playable(all, ctx, pe.errors.clips, `${playerLabel(match, pid)}: errors`);
     return hAttr("div.pv-pc-thumb", svg,
       kinds.length ? legend(kinds.map((m) => ({ svg: markerSwatch(m.shape, m.cls), label: m.label }))) : null,
       hAttr("p.pv-note", all, `, ${pe.located.v} with a contact position, mirrored to the near end (net at the top). By zone: ${zoneLine || "n/a"}.`));
@@ -193,7 +192,7 @@ export default function playerCardView() {
     const printBtn = hAttr("button.pv-btn", { type: "button", title: "Print this card (or save it as PDF)" }, "Print");
     printBtn.addEventListener("click", () => window.print());
     root.append(hAttr("div.pv-toolbar.pv-noprint",
-      chips("Player", ids.map((p) => ({ id: p, label: playerName(match, p), colour: playerColour(match, p) })), pid, (v) => { state.pid = v; render(ctx); }),
+      chips("Player", ids.map((p) => ({ id: p, label: playerLabel(match, p), colour: playerColour(match, p) })), pid, (v) => { state.pid = v; render(ctx); }),
       printBtn));
 
     const cmp = run(match, "comparison");
@@ -204,14 +203,14 @@ export default function playerCardView() {
     const pairs = (pships.pairs ?? []).filter((p) => p.players.includes(pid));
     const pairLine = pairs.map((p) => {
       const partner = p.players.find((q) => q !== pid);
-      return `with ${playerName(match, partner)}: ${fmtStat(p.winPct, "pct")} of points won (${fracText(p.winPct) || "n/a"})${p.sets?.length ? `, set${p.sets.length > 1 ? "s" : ""} ${p.sets.join(", ")}` : ""}`;
+      return `with ${playerLabel(match, partner)}: ${fmtStat(p.winPct, "pct")} of points won (${fracText(p.winPct) || "n/a"})${p.sets?.length ? `, set${p.sets.length > 1 ? "s" : ""} ${p.sets.join(", ")}` : ""}`;
     });
 
     const card = hAttr("article.pv-pc-card",
       hAttr("header.pv-pc-head",
         avatar(match, pid),
         hAttr("div.pv-pc-id",
-          hAttr("h2", playerName(match, pid)),
+          hAttr("h2", playerLabel(match, pid)),
           hAttr("div.pv-pc-sub", [match.title, pid].filter(Boolean).join(" · ")),
           pairLine.length ? hAttr("div.pv-pc-pairs", pairLine.map((t) => hAttr("div", t))) : null)),
       hAttr("div.pv-pc-cols",

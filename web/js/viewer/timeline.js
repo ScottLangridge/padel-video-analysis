@@ -10,7 +10,8 @@
 
 import { TEAM_COLOURS, END_REASON_LABELS } from "../config.js";
 import { h, fmtTime, fmtDuration, clamp } from "../ui/dom.js";
-import { rallyPasses, rallyLength } from "../ui/rallyfilter.js";
+import { rallyPasses } from "../ui/rallyfilter.js";
+import { rallyShotCount } from "../model.js";
 import { tooltip } from "../ui/tooltip.js";
 import { isTentative, isCorrected, isVerified, winnerConfidence, winnerCandidates, candidatesDisagree, confText, scoreSure } from "../confidence.js";
 import { rallyTeamLabel } from "../analyses/lineups.js";
@@ -239,7 +240,7 @@ export class Timeline {
         h("li", { style: { "--c": TEAM_COLOURS[c.team] } }, h("span", c.label), h("b", rallyTeamLabel(m, r, c.team))))) : null,
       h("dl",
         h("dt", "Duration"), h("dd", fmtDuration(r.duration)),
-        h("dt", "Shots"), h("dd", rallyLength(r)),
+        h("dt", "Shots"), h("dd", rallyShotCount(r)),
         h("dt", "Served by"), h("dd", name(r.server)),
         h("dt", "Ended"), h("dd", last && r.end_reason !== "let" ? `${reason}, ${last}` : reason),
         score && [h("dt", "Score before"), h("dd", score, scoreSure(r) ? null : h("span.tip-q", { title: "Reconstructed from uncertain results" }, " ?"))],

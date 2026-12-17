@@ -1,36 +1,9 @@
-// Shared scaffolding of the analysis test suites (tests/analyses/*.mjs): the repo root, a check
-// counter with its summary line and exit code, number helpers, match loading and the degraded
-// fixture recipe. Plain node, no dependencies.
-import { readFileSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
-
-export const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-
-let failures = 0, passes = 0;
-/** Count a check; print FAIL and the message when it does not hold. */
-export function check(cond, msg) { if (cond) passes++; else { failures++; console.error(`  FAIL ${msg}`); } }
-/** Count a pass without a condition (a step that did not throw). */
-export function pass() { passes++; }
-/** Print "N passed, M failed" (after a blank line unless blankLine: false) and exit 1 on a failure. */
-export function done({ blankLine = true } = {}) {
-  console.log(`${blankLine ? "\n" : ""}${passes} passed, ${failures} failed`);
-  process.exit(failures ? 1 : 0);
-}
+// Helpers of the analysis test suites (tests/analyses/*.mjs) on top of tests/lib/harness.mjs
+// (root, check / pass / done, match loading): number helpers and the degraded fixture recipe.
+// Plain node, no dependencies.
 
 export const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 export const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
-
-/** Does data/<id>/match.json exist? */
-export const hasMatch = (id) => existsSync(path.join(root, "data", id, "match.json"));
-
-/** data/<id>: { raw: match.json, tracks: tracks.json groups or null }. */
-export function loadMatch(id) {
-  const dir = path.join(root, "data", id);
-  const raw = JSON.parse(readFileSync(path.join(dir, "match.json"), "utf8"));
-  const tracks = existsSync(path.join(dir, "tracks.json")) ? JSON.parse(readFileSync(path.join(dir, "tracks.json"), "utf8")).groups : null;
-  return { raw, tracks };
-}
 
 /**
  * A degraded copy of a raw match: no tracks or sidecars, null courts / times, unknown and

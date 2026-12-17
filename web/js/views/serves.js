@@ -4,8 +4,8 @@
 import { run } from "../analyses/index.js";
 import { COURT } from "../config.js";
 import { hAttr, s, clear } from "./kit/dom.js";
-import { fmtStat, fmtNum, fracText, fmtTime } from "./kit/format.js";
-import { playerName, playerColour, playerTag, teamColour } from "./kit/labels.js";
+import { isNum, fmtStat, fmtNum, fracText, fmtTime } from "./kit/format.js";
+import { playerLabel, playerColour, playerTag, teamColour } from "./kit/labels.js";
 import { tip } from "./kit/tooltip.js";
 import { play, playable } from "./kit/play.js";
 import { chips, section, empty, legend } from "./kit/controls.js";
@@ -16,8 +16,6 @@ import { sliceKey } from "../analyses/jobs.js";
 import { grabFrame, cropRect } from "./framegrab.js";
 
 const GALLERY_PAGE = 48;
-
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 export default function servesView() {
   let root = null;
@@ -33,7 +31,7 @@ export default function servesView() {
     state.servers ??= new Set(pids);
 
     root.append(hAttr("div.pv-toolbar",
-      chips("Server", pids.map((p) => ({ id: p, label: playerName(match, p), colour: playerColour(match, p) })), state.servers,
+      chips("Server", pids.map((p) => ({ id: p, label: playerLabel(match, p), colour: playerColour(match, p) })), state.servers,
         (v) => { state.servers = v; render(ctx); }, { multi: true }),
       chips("Box", [{ id: "both", label: "Both" }, ...R.boxes.map((b) => ({ id: b.id, label: b.label }))], state.box,
         (v) => { state.box = v; render(ctx); }),
@@ -64,11 +62,11 @@ export default function servesView() {
       }
       g.append(marker(v.fault ? "cross" : "circle", bx, by, 0.15, { fill: col, stroke: col, class: "pv-mark" }));
       g.append(s("circle", { cx: bx, cy: by, r: 0.45, class: "pv-hit" }));
-      tip(g, [`${playerName(match, v.server)}: serve ${v.attempt}${v.fault ? " (fault)" : ""}`,
+      tip(g, [`${playerLabel(match, v.server)}: serve ${v.attempt}${v.fault ? " (fault)" : ""}`,
               `Rally ${v.rally_index ?? "?"} at ${fmtTime(v.t)}`,
               `${v.box === "deuce" ? "Right box" : v.box === "ad" ? "Left box" : "Box ?"} · ${v.direction ?? "?"} · ${v.depth ?? "?"}`,
               "Click to play"]);
-      g.addEventListener("click", () => play(ctx, [v.clip], `${playerName(match, v.server)} serve`));
+      g.addEventListener("click", () => play(ctx, [v.clip], `${playerLabel(match, v.server)} serve`));
       layers.data.append(g);
     }
     if (state.ellipses) {
@@ -94,7 +92,7 @@ export default function servesView() {
     const mainCard = hAttr("div.pv-court-card",
       svg,
       legend([
-        ...pids.filter((p) => state.servers.has(p)).map((p) => ({ colour: playerColour(match, p), label: playerName(match, p) })),
+        ...pids.filter((p) => state.servers.has(p)).map((p) => ({ colour: playerColour(match, p), label: playerLabel(match, p) })),
         { svg: markerSwatch("circle", "pv-o-neutral"), label: "In" }, { svg: markerSwatch("cross", "pv-o-neutral"), label: "Fault" },
       ]),
       hAttr("p.pv-note", `${drawable.length} serves drawn${noBounce ? `, ${noBounce} without a known bounce position` : ""}. Click a serve to play it. Ellipses: 1 standard deviation of each server's landed serves per box.`));
@@ -104,7 +102,7 @@ export default function servesView() {
     for (const p of pids) {
       if (!state.servers.has(p)) continue;
       const pts = R.serves.filter((v) => v.server === p && v.norm.bounce && !v.let && (state.box === "both" || v.box === state.box)).map((v) => v.norm.bounce);
-      const { svg: c, layers: L } = court({ half: "far", labels: false, title: `Serve bounces of ${playerName(match, p)}` });
+      const { svg: c, layers: L } = court({ half: "far", labels: false, title: `Serve bounces of ${playerLabel(match, p)}` });
       if (pts.length) {
         const grid = density(pts, 0.25, 0.6);
         for (const cellv of grid.cells) {
@@ -130,7 +128,7 @@ export default function servesView() {
       for (const b of R.boxes) {
         if (state.box !== "both" && state.box !== b.id) continue;
         const c = R.players[p].boxes[b.id];
-        const pc = (st, what) => playable(hAttr("td.pv-num", fmtStat(st, "pct"), hAttr("span.pv-frac", fracText(st) ? ` ${fracText(st)}` : "")), ctx, st?.clips, `${playerName(match, p)} ${b.label}: ${what}`);
+        const pc = (st, what) => playable(hAttr("td.pv-num", fmtStat(st, "pct"), hAttr("span.pv-frac", fracText(st) ? ` ${fracText(st)}` : "")), ctx, st?.clips, `${playerLabel(match, p)} ${b.label}: ${what}`);
         cb.append(hAttr("tr", hAttr("th", { scope: "row" }, playerTag(match, p)), hAttr("td", b.label), hAttr("td.pv-num", fmtStat(c.n, "int")),
           pc(c.in, "in"), pc(c.directions.T, "T"), pc(c.directions.body, "body"), pc(c.directions.wide, "wide"), pc(c.deep, "deep"),
           hAttr("td.pv-num", { title: "RMS distance of landed serves from their mean" }, fmtStat(c.spread, "m1"))));
@@ -150,7 +148,7 @@ export default function servesView() {
     const sb = hAttr("tbody");
     const rowFor = (label, rec, name) => hAttr("tr", hAttr("th", { scope: "row" }, label),
       cols.map(([k, l, f]) => playable(hAttr("td.pv-num", fmtStat(rec?.[k], f), f === "pct" && fracText(rec?.[k]) ? hAttr("span.pv-frac", ` ${fracText(rec[k])}`) : null), ctx, rec?.[k]?.clips, `${name}: ${l}`)));
-    for (const p of pids) sb.append(rowFor(playerTag(match, p), R.players[p], playerName(match, p)));
+    for (const p of pids) sb.append(rowFor(playerTag(match, p), R.players[p], playerLabel(match, p)));
     // Team rows: per team, or per partnership and line-up when partners rotate (lineups.js).
     for (const c of teamColumns(match)) {
       const res = c.slice === match ? R : run(c.slice, "serves");
@@ -184,7 +182,7 @@ export default function servesView() {
     const grid = hAttr("div.pv-thumbs");
     for (const v of list.slice(0, state.gallery)) {
       const shot = match.index?.shots?.get?.(v.shot_id);
-      const alt = `${playerName(match, v.server)} serve ${v.attempt}, rally ${v.rally_index ?? "?"}`;
+      const alt = `${playerLabel(match, v.server)} serve ${v.attempt}, rally ${v.rally_index ?? "?"}`;
       const frame = hAttr("div.pv-thumb-frame", miniCourt(match, v));
       if (observer && isNum(v.t)) {
         frame.dataset.grab = JSON.stringify({ t: v.t, px: shot?.contact_px ?? null, alt });
@@ -222,7 +220,7 @@ export default function servesView() {
 
 /** Banner label of "Play all": who, which serves, which box. */
 function serveLabel(match, state, shown) {
-  const who = [...new Set(shown.map((v) => v.server))].map((p) => playerName(match, p)).join(", ");
+  const who = [...new Set(shown.map((v) => v.server))].map((p) => playerLabel(match, p)).join(", ");
   const which = state.attempt === "1" ? "1st serves" : state.attempt === "2" ? "2nd serves" : "serves";
   return `${who}: ${which}${state.box !== "both" ? ` (${state.box} box)` : ""}`;
 }

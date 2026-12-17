@@ -1,6 +1,6 @@
 // Pressure points (game points, break points, deuce) against the other points. Only points
 // whose reconstructed score is confident enough count; the rest are skipped and reported.
-import { name, frac, pct, clipsConfidence, bothBig, versus } from "../util.js";
+import { nameOrId, frac, pct, clipsConfidence, bothBig, versus } from "../util.js";
 import { kn, rate } from "../../analyses/common/stats.js";
 
 const pressurePoints = {
@@ -20,7 +20,7 @@ const pressurePoints = {
       const good = rate(a) > rate(b);
       out.push({
         polarity: good ? "strength" : "weakness", players: [pid],
-        headline: `${name(match, pid)}'s pair won ${frac(a.k, a.n)} pressure points (game points, break points, deuce), vs ${pct(b.k / b.n)} of the other points.`,
+        headline: `${nameOrId(match, pid)}'s pair won ${frac(a.k, a.n)} pressure points (game points, break points, deuce), vs ${pct(b.k / b.n)} of the other points.`,
         detail: good ? "They raise their level when it counts." : "Points slip away when it counts: keep the routine and play the percentage shot.",
         magnitude: Math.abs(a.k / a.n - b.k / b.n), confidence: 0.8 * clipsConfidence(match, p.pressure.allClips), ...versus(a, b), clips: p.pressure.allClips,
       });

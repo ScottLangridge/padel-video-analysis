@@ -7,16 +7,14 @@ import { playlistLabel } from "../analyses/highlights.js";
 import { buildUrl } from "../ui/urlstate.js";
 import { copyLink } from "../ui/share.js";
 import { hAttr, clear, onActivateKey } from "./kit/dom.js";
-import { fmtNum, fmtTime } from "./kit/format.js";
-import { playerTag, playerName } from "./kit/labels.js";
+import { isNum, fmtNum, fmtTime } from "./kit/format.js";
+import { playerTag, playerLabel } from "./kit/labels.js";
 import { play } from "./kit/play.js";
 import { section, empty } from "./kit/controls.js";
 import { listen, rerenderOn } from "./kit/lifecycle.js";
 
 // Analysis keys this view reads (analyses/jobs.js); the shell waits for them before mount.
 const NEEDS = ["highlights"];
-
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 export default function highlightsView() {
   let root = null, offs = [];
@@ -63,7 +61,7 @@ export default function highlightsView() {
       hAttr("div.pv-hl-head",
         hAttr("div.pv-hl-title", pl.player ? playerTag(match, pl.player) : null, hAttr("span", pl.player ? "winners" : pl.title)),
         hAttr("div.pv-hl-meta", `${n} rall${n === 1 ? "y" : "ies"} · ${isNum(pl.duration) && pl.duration > 0 ? fmtTime(pl.duration) : "0:00"}`)),
-      hAttr("p.pv-note", pl.player ? `Every rally ${playerName(match, pl.player)} ended with a winner, in match order.` : pl.description),
+      hAttr("p.pv-note", pl.player ? `Every rally ${playerLabel(match, pl.player)} ended with a winner, in match order.` : pl.description),
       hAttr("div.pv-hl-actions", playBtn, linkBtn, n ? toggle : null),
       n ? list : hAttr("div.pv-hl-none", pl.id === "comebacks" ? "No game was won from 2 or more points down (or the score is missing)." : "None in this match."));
   }

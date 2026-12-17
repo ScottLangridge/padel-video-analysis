@@ -18,9 +18,6 @@ import { ballWindow } from "../ballpath.js";
 import { shortName } from "../ui/names.js";
 import { ballTrail, trailSeen, trailMarker } from "../balltrail.js";
 
-// Kept here for the bench scripts and tests that import it from the overlay.
-export { ballTrail };
-
 const BALL = BALL_COLOURS.ball;
 let FONT = "sans-serif";      // set from the CSS --font-ui variable by Overlay
 const { in: IN, out: OUT, unknown: UNKNOWN } = BALL_COLOURS;

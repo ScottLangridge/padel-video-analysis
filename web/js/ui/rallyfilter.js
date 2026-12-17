@@ -2,6 +2,7 @@
 // any filter is set. Used by the filter bar (ui/filters.js), the store's default, the Player's
 // condensed playlist and the ribbon.
 import { isTentative, isCorrected } from "../confidence.js";
+import { rallyShotCount } from "../model.js";
 
 export const DEFAULT_FILTERS = Object.freeze({ winner: "all", server: "all", endReason: "all", minShots: 0, confidence: "all" });
 
@@ -14,15 +15,11 @@ export function rallyPasses(rally, f) {
   }
   if (f.server && f.server !== "all" && rally.server !== f.server) return false;
   if (f.endReason && f.endReason !== "all" && rally.end_reason !== f.endReason) return false;
-  if (f.minShots && rallyLength(rally) < f.minShots) return false;
+  if (f.minShots && rallyShotCount(rally) < f.minShots) return false;
   if (f.confidence === "unsure" && !isTentative(rally)) return false;
   if (f.confidence === "checked" && !isCorrected(rally)) return false;
   return true;
 }
-
-/** Rally length in shots as the Rallies view counts it: no faulted or let serves
- *  (model.js hydrates rally_length; n_shots counts every shot). */
-export const rallyLength = (rally) => rally.rally_length ?? rally.n_shots ?? 0;
 
 export function filtersActive(f) {
   return Boolean(f) && (f.winner !== "all" || f.server !== "all" || f.endReason !== "all" || f.minShots > 0 ||

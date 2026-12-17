@@ -2,7 +2,7 @@
 import { ignoreKey, keyName, runShortcut } from "../ui/keys.js";
 import { toggleHelp, helpOpen } from "../ui/help.js";
 import { toggleFullscreen } from "./controls.js";
-import { stepSpeed, toggleSlowMo } from "./speed.js";
+import { stepSpeed, toggleSlowMo } from "../ui/speed.js";
 import { LAYERS } from "./overlay.js";
 import { setResult } from "../ui/results.js";
 

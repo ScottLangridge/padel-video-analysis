@@ -14,7 +14,7 @@
 import { readFileSync, existsSync } from "node:fs";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
-import { root, check, done } from "./harness.mjs";
+import { root, check, done } from "../lib/harness.mjs";
 
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
@@ -84,9 +84,9 @@ async function suite(id, { local = null } = {}) {
   const r = W.rallies.find((x) => x.winner_team === "A" || x.winner_team === "B");
   if (r) {
     const flip = r.winner_team === "A" ? "B" : "A";
-    const change = applyResult(r, { winner_team: flip, error_type: "forced" });
+    applyResult(r, { winner_team: flip, error_type: "forced" });
     rescore(W, W.pipelineScore);
-    await rallyChanged(W, r, change);
+    await rallyChanged(W, r);
     check(!analyses.isReady(["insights"]), `${label}: results dropped after a correction`);
     const rs = S.index.rallies.get(r.id);
     applyResult(rs, { winner_team: flip, error_type: "forced" });
@@ -100,8 +100,8 @@ async function suite(id, { local = null } = {}) {
     // Verified only, on rallies with no manual result (verified raises their confidence).
     const plain = W.rallies.filter((x) => x !== r && !x.prov?.winner_team?.source?.includes?.("manual")).slice(0, 5);
     for (const x of plain) {
-      const v = applyResult(x, { verified: true });
-      await rallyChanged(W, x, v);
+      applyResult(x, { verified: true });
+      await rallyChanged(W, x);
       applyResult(S.index.rallies.get(x.id), { verified: true });
     }
     invalidate(S);

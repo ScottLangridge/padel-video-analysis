@@ -2,6 +2,7 @@
 // tested in tests/viewer/ball-random.mjs).
 import fs from "node:fs";
 import { buildModel } from "../web/js/model.js";
+import { ballMarker } from "../web/js/balltrail.js";
 
 // The viewer's match model of data/<match> (dir) with a ball sidecar: tracks.json (default) or a
 // ball.json (its single track group).
@@ -54,15 +55,9 @@ export function rateText(k, n) {
   return `${k}/${n} ${(100 * k / n).toFixed(1)}% [${(100 * lo).toFixed(1)}, ${(100 * hi).toFixed(1)}]`;
 }
 
-// The point at which an overlay layer draws its ball marker at time t ([u, v] source px), or
-// undefined when it draws none. Captures the layer's arc() call on a no-op canvas context.
-export function markerAt(layer, match, t) {
-  let point;
-  const noop = () => {};
-  const context = {
-    beginPath: noop, setLineDash: noop, moveTo: noop, lineTo: noop, stroke: noop, fill: noop,
-    arc(u, v) { point = [u, v]; }
-  };
-  layer.draw(context, { t, match, scale: 1 });
-  return point;
+// The point at which the Viewer's overlay draws its ball marker at time t ([u, v] source px), or
+// undefined when it draws none (balltrail.js ballMarker, the rule the trail layer draws by).
+export function markerAt(match, t) {
+  const cur = ballMarker(match, t);
+  return cur ? [cur.u, cur.v] : undefined;
 }

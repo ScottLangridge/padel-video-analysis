@@ -155,9 +155,9 @@ async function main() {
 async function restoreMoment(match, analyses, player, st) {
   if (st.playlist) {
     try {
-      const [{ run }, { playlistLabel }] = await Promise.all([import("./analyses/index.js"), import("./analyses/highlights.js"), analyses.ready(["highlights"])]);
-      const pl = run(match, "highlights")?.byId?.[st.playlist];
-      if (pl?.rallyIds?.length) player.playlist(pl.rallyIds, { label: playlistLabel(match, pl), id: pl.id, autoplay: false });
+      const [{ run }, { resolvePlaylist }] = await Promise.all([import("./analyses/index.js"), import("./analyses/highlights.js"), analyses.ready(["highlights"])]);
+      const pl = resolvePlaylist(match, st.playlist, run(match, "highlights"));
+      if (pl) player.playlist(pl.rallyIds, { label: pl.label, id: pl.id, autoplay: false });
       else toast(`Playlist "${st.playlist}" is empty or not in this match`, { kind: "warn" });
     } catch (err) { console.error(err); }
   }
