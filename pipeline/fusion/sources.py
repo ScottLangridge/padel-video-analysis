@@ -17,6 +17,7 @@ from .score_fit import fit_score
 class AstraRallies:
     """data/<m>/astra/annotations.json + overview.json (astra_merge)."""
     uses_rallies_local = False
+    ball_rally_ids = True       # ball.json's ext.rally_id names these rallies (ball tracks Astra's)
 
     def __init__(self, inp):
         self.ann = inp.ann
@@ -43,6 +44,7 @@ class LocalRallies:
     Rallies = work/<m>/rallies_local.json windows (no hits, servers or winners); line-ups,
     ends and changeovers from players.json via lineup_rules.lineups; players from players.json."""
     uses_rallies_local = True
+    ball_rally_ids = False      # ball.json's rally ids are Astra's, not these windows': ball events by time
 
     def __init__(self, inp, read):
         loc = read(inp.paths["rallies_local"])

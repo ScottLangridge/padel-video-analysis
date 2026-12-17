@@ -209,13 +209,15 @@ Deterministic: the same inputs give byte-identical outputs (`provenance.generate
 input's mtime, not the clock). It tolerates partial inputs: missing player tracks mean no contact
 positions and sides from the overview; ball data only where `ball.json` has windows; endings only
 for the rallies `endings.json` has answered (`--no-endings` ignores the file, for A/B runs). It
-never reads Astra rally ids except to join `endings.json`, so a re-merge that drops or renumbers
-rallies only changes the output rallies.
+never reads Astra rally ids except to join `endings.json` (by id only, in every step:
+`FuseInputs.ending_for`) and `ball.json` (its `ext.rally_id`), so a re-merge that drops or
+renumbers rallies only changes the output rallies.
 
 **Without Astra** (no `annotations.json`): the rallies are the `rallies_local.json` windows, the
 players, line-ups, ends and changeovers come from players.json and match_config
-(`lineup_rules.lineups`), and every rally is flagged `no_astra` with no shots, server, winner or
-score (`format.golden_point` null; the score model does not run). The report says so. With
+(`lineup_rules.lineups`), ball events go to the rally whose window holds their time (ball.json's
+rally ids are Astra's, not the local windows'), and every rally is flagged `no_astra` with no
+shots, server, winner or score (`format.golden_point` null; the score model does not run). The report says so. With
 Astra this file is ignored (and not an input of `provenance.generated_at`).
 
 `rallies_local.py`: a logistic in-play score per second from the player tracks (net displacement
@@ -229,8 +231,9 @@ set `warmup_end_s` in match_config.json to drop windows before it.
 
 1. **Players.** P1-P4 with the overview's appearance (first sentence; full text and the tracker's
    colours in `ext`). `players[].team` is the starting line-up.
-2. **Line-up and ends per rally.** `rally.teams` is Astra's line-up at the rally start (partners
-   rotate for set 3: P1+P4 vs P2+P3), cross-checked against the tracker's `lineups` (195/195
+2. **Line-up and ends per rally.** `rally.teams` is Astra's line-up at the rally start (a rally
+   before the first line-up's `from_s` gets the first line-up; partners rotate for set 3: P1+P4
+   vs P2+P3), cross-checked against the tracker's `lineups` (195/195
    agree). `rally.sides` comes from the player tracks when every player's median half over the
    rally agrees with the line-up, else from the overview (`prov.sides` says which).
 3. **Shots and hits.** One shot per Astra hit; Astra's serve results become serve shots
@@ -398,7 +401,7 @@ disagreed. Fuse v2 without endings (after the review fixes):
   points stay uncertain, which the confidences now say. 3 suspected missing points (set 3) and 5
   suspected non-points (no winner; R001, a P3 serve before the first game, is one).
 * Ball tracker (padel-ball/2): only events with `conf >= 0.5` are used, matched to rallies by
-  `ext.rally_id`; a bounce with `ext.before_hit` goes to the previous shot. New winner source
+  `ext.rally_id` (else by time, rally window +- 0.5 s); a bounce with `ext.before_hit` goes to the previous shot. New winner source
   `ball`: the outcome of the flight from the rally's last hit (`in` on a terminal flight = the
   hitter won; net, out or serve fault = the other team; quality >= 0.5), calibrated by EM.
   Ball-only (no endings) the median winner confidence rose to 0.84, but set 1 flipped to 3-6.

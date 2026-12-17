@@ -48,7 +48,7 @@ def fuse(match_id: str, use_endings: bool = True, read=read_json) -> FuseResult:
     adjudication.apply(works, inp, stats)               # amends the evidence
     score_info = src.finish(works, scored, inp, stats)
     unscored_rallies(works)
-    b_events, ball_stats = ball_events(works, inp.ball)
+    b_events, ball_stats = ball_events(works, inp.ball, src.ball_rally_ids)
     # the ball sees the real end of a point; Astra's end time is approximate: extend the rally
     # window to cover its ball events (validate allows 0.5 s of slack)
     for w in works:

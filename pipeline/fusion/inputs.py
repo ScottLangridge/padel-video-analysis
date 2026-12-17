@@ -153,7 +153,11 @@ class FuseInputs:
         self.endings_by_id = {e["id"]: e for e in self.endings}
 
     def ending_for(self, aid):
-        """The endings record of an Astra rally id, or None."""
+        """The endings record of an Astra rally id, or None. The one rule every step uses (trimming,
+        phantoms, hitters, evidence): by id only. The endings pass asks about one annotations.json
+        rally and records its id, so the id is the exact link; a match by time could take the
+        ending of a neighbouring rally (endings' t_end is at 4 fps, rallies can be seconds apart),
+        and local rallies (no Astra) are other windows that no endings record describes."""
         return self.endings_by_id.get(aid)
 
     def uncovered_s(self, a, b):

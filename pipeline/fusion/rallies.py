@@ -78,11 +78,11 @@ def overview_sides(ov, t, astra_near):
     return {near: "near", lineup_rules.opponent_or_none(near): "far"}
 
 
-def _lineup_at_strict(lineups, t):
-    """The line-up teams at time t. Unlike lineup_rules.lineup_at it does not clamp: a time before the
-    first line-up's from_s raises IndexError. This is fuse's historical behaviour, preserved
-    deliberately (behaviour-preserving tidy-up); whether to clamp is listed for a later decision."""
-    return [x for x in lineups if t >= x["from_s"]][-1]["teams"]
+def lineup_teams_at(lineups, t):
+    """The line-up teams at time t: the last line-up whose from_s <= t. A time before the first
+    line-up's from_s gets the first line-up (the players on court at the start), as
+    lineup_rules.lineup_at does."""
+    return lineup_rules.lineup_at(lineups, t)["teams"]
 
 
 def build(inp, src, stats) -> list[RallyWork]:
@@ -98,7 +98,7 @@ def build(inp, src, stats) -> list[RallyWork]:
             st = prev_end + 0.01
             et = max(et, st)
         prev_end = et
-        lineup = _lineup_at_strict(src.lineups, st)
+        lineup = lineup_teams_at(src.lineups, st)
         tl = inp.tr.lineup_at(st)
         if tl is not None:
             stats.checks["lineup_checked"] += 1
