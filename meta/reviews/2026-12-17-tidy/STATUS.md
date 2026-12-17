@@ -21,27 +21,27 @@ during the tidy-up. Worktree checks: set GOLDEN_REF / UI_REF to the main checkou
 - F1 fuse/model/scoring: fuse.py → pipeline/fusion/ (14 modules), model.py split behind its facade,
   config.ARTEFACTS, one scoring-rules owner. All gates green after the merge.
 
+- F2 ball: merged (ball.py → ball_camera/cache/detect/seeds/rally/export/params + court.py; research
+  tools → tools/ball/). `--match` now defaults to config.default_match() instead of the hard-coded court7
+  id: identical today (court7 is the only match with a match_config), listed for the user. Optional:
+  re-run the track_rally equivalence harness (rebuild it from F2-status.md).
+
 ## In flight at shutdown (worktree branches; each has a <pkg>-status.md resume note)
-- F2 ball: branch `worktree-agent-a523d05eae3583c7a`. Code finished and gated through 6963d3f;
-  751792a adds the note. ball.py → ball_camera/cache/detect/seeds/rally/export/params + court.py;
-  research tools → tools/ball/. Before merging:
-  (a) review its `--match` default change (court7 id → config.default_match()), a small CLI behaviour
-      change: revert it, or list it for the user;
-  (b) its config.py accessors sit just before `if __name__`, which may conflict with F1's config.py;
-  (c) optionally re-run the track_rally equivalence harness (rebuild it from F2-status.md).
-- F5 web shell: branch `worktree-agent-abc8501cf2282195e`. Barely started: cccd562 is "WIP (not gated)":
-  views/kit/* copied from common.js, not imported yet. Next steps are in F5-status.md. W-7 (one court
-  drawing) is not pixel-safe; do only the calibrate.js part.
-- F6 analyses/insights: branch `worktree-agent-a79e5b58be5994eaa`. 2dc9dbb gated (N-15 dead exports,
-  N-19); 7e0f3b7 adds the note. Remaining order and traps are in F6-status.md. Needs F5: 5 dead model.js
-  exports.
+- F5 web shell: branch `worktree-agent-abc8501cf2282195e`, HEAD 1db711e. Last fully gated commit: 761f098
+  (the base). 55d4962 (views/common.js → views/kit/*) passed test.sh + golden, but the UI check was cut
+  off. 2353185 (hAttr rename) and 92b890d (BALL_COLOURS in config.js; calibrate.js from COURT) are NOT
+  gated. Next: run all three gates on HEAD (bisect the three commits if the UI check fails), then follow
+  the order in F5-status.md. W-7 (one court drawing) is not pixel-safe; do only the calibrate.js part.
+- F6 analyses/insights: branch `worktree-agent-a79e5b58be5994eaa`, HEAD e381543. Last gated commit:
+  6fa3188 (N-15, N-19, N-3). Next: N-4, then the order and traps in F6-status.md. Needs F5: 5 dead
+  model.js exports.
 Gate helper scripts in /tmp scratchpads will not survive a reboot; rebuild them from the gate commands
 above. The baselines in work/golden/ are on disk and do survive.
 Worktrees are under .claude/worktrees/. Commits starting "WIP (not gated):" are NOT verified. Gate
 them, or drop them, before merging.
 
 ## Remaining steps
-1. Finish F2, F5 and F6 (resume from their status notes), then merge them one at a time, with all gates after each.
+1. Finish F5 and F6 (resume from their status notes), then merge them one at a time, with all gates after each.
 2. Integration pass: adopt the shared helpers across packages (media.py in astra_endings, ball and run.probe;
    player_tracks in fusion and ball; jsonio for the other JSON writers; config.artefact paths;
    fuse ENDING_HOW → astra_endings.HITTER_WINS; run.py unanswered_chunks → the Astra AnswerIndex;
