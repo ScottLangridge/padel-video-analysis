@@ -73,13 +73,33 @@ EXEC_OUTPUT_CAP = 60e6     # bytes; codex refuses exec output above 64 MiB
 # Measured base64 PNG size per frame: 230 KB at 427x240, 397 KB at 640x360 -> linear fit.
 FRAME_B64_BYTES = (1.30, 97e3)   # bytes = a * pixels + b
 AUDIO_B64_BYTES_PER_S = 64e3
+DEFAULT_ASPECT = 16 / 9    # frame width / height, only when ffprobe cannot read the clip
 
 
-def payload_bytes(dur: float, fps: float, res: int, audio: bool, aspect: float = 16 / 9) -> float:
+def payload_bytes(dur: float, fps: float, res: int, audio: bool, aspect: float = DEFAULT_ASPECT) -> float:
     """Estimated base64 size of one video_view sweep, to stay under the exec output cap."""
     a, b = FRAME_B64_BYTES
     frame = a * res * res * aspect + b
     return dur * fps * frame + (AUDIO_B64_BYTES_PER_S * dur if audio else 0)
+
+
+def clip_aspect(clip: Path) -> float:
+    """Display aspect (width / height, with the sample aspect ratio) of a clip's video stream,
+    from ffprobe. video_view scales frames to `res` px high, so per-frame pixels (and tokens and
+    PNG bytes) are res^2 x aspect: a 16:10 or 838x240 clip is not 16:9. DEFAULT_ASPECT if
+    ffprobe fails."""
+    try:
+        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
+                              "stream=width,height,sample_aspect_ratio", "-of", "json", str(clip)],
+                             capture_output=True, text=True, check=True, timeout=30).stdout
+        st = json.loads(out)["streams"][0]
+        w, h = int(st["width"]), int(st["height"])
+        sar = st.get("sample_aspect_ratio") or "1:1"
+        n, d = (int(x) for x in sar.split(":")) if re.fullmatch(r"\d+:\d+", sar) else (1, 1)
+        return w / h * (n / d if n and d else 1)
+    except (subprocess.SubprocessError, OSError, KeyError, IndexError, ValueError, ZeroDivisionError):
+        print(f"astra: ffprobe could not read {clip}; assuming 16:9", file=sys.stderr)
+        return DEFAULT_ASPECT
 
 
 QUOTA_RE = re.compile(r"rate.?limit|quota|usage limit|credits?|429|insufficient", re.I)
@@ -228,7 +248,7 @@ def _rollout_requests(jsonl: str) -> list[dict] | None:
     return reqs
 
 
-def verify_delivery(jsonl: str, view: dict, usage: dict | None = None, aspect: float = 16 / 9) -> dict:
+def verify_delivery(jsonl: str, view: dict, usage: dict | None = None, aspect: float = DEFAULT_ASPECT) -> dict:
     """What reached the model, from the codex event log alone (the model's own `frames_complete`
     is not evidence). Two independent checks:
       fetch:  the video_view pages and the `frame_count` each page header reports; the last page
@@ -237,7 +257,8 @@ def verify_delivery(jsonl: str, view: dict, usage: dict | None = None, aspect: f
               fetched 360/360 frames but the model saw 103 of 180 s). The input token count does
               show it: >= TOKEN_FLOOR x the expected image tokens on top of the fixed overhead.
               Measured: 156-170 tokens/frame on every good chunk; 77 on exp 4 and 22 on the
-              rejected c16 answer (both partial).
+              rejected c16 answer (both partial). `aspect` is the clip's (clip_aspect): the
+              expected tokens per frame scale with its pixels.
     ok = both pass and >= MIN_DELIVERED of dur x fps frames were fetched."""
     pages, frames, errors, last_cursor = 0, 0, 0, "missing"
     for line in jsonl.splitlines():
@@ -269,7 +290,7 @@ def verify_delivery(jsonl: str, view: dict, usage: dict | None = None, aspect: f
     return {"pages": pages, "frames": frames, "expected_frames": expected, "page_errors": errors,
             "last_page_final": last_cursor is None, "stopped_marker": stopped,
             "script_running_marker": partial, "input_tokens": usage.get("input_tokens", 0),
-            "min_input_tokens": int(min_tokens), "ok": ok}
+            "min_input_tokens": int(min_tokens), "aspect": round(aspect, 4), "ok": ok}
 
 
 def _attempts(cdir: Path) -> list:
@@ -340,7 +361,8 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
         clip = build_clip(match, start, dur, source=source, height=clip_height, audio=audio)
     view = {"start": view_start, "end": view_end if view_end is not None else dur,
             "fps": fps, "res": res, "modalities": list(modalities)}
-    est = payload_est if payload_est is not None else payload_bytes(view["end"] - view["start"], fps, res, audio)
+    aspect = clip_aspect(clip)
+    est = payload_est if payload_est is not None else payload_bytes(view["end"] - view["start"], fps, res, audio, aspect)
     if est > EXEC_OUTPUT_CAP:
         raise ValueError(f"~{est / 1e6:.0f} MB of frames/audio exceeds the exec output cap "
                          f"({EXEC_OUTPUT_CAP / 1e6:.0f} MB): shorten the window or lower fps/res")
@@ -379,14 +401,14 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
         if hit is not None:
             return hit
         return _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, fps, res,
-                     modalities, effort, purpose, tag, keep_rollout, source, meta)
+                     modalities, effort, purpose, tag, keep_rollout, source, meta, aspect)
     finally:
         fcntl.flock(lock, fcntl.LOCK_UN)
         lock.close()
 
 
 def _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, fps, res,
-          modalities, effort, purpose, tag, keep_rollout, source, meta) -> dict:
+          modalities, effort, purpose, tag, keep_rollout, source, meta, aspect) -> dict:
     with tempfile.TemporaryDirectory(prefix="astra_") as tmp:
         tmpd = Path(tmp)
         shutil.copy(clip, tmpd / clip.name)
@@ -424,7 +446,7 @@ def _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, f
         answer = json.loads(answer_txt)
     except json.JSONDecodeError:
         answer = None
-    delivery = verify_delivery(out, view, usage)
+    delivery = verify_delivery(out, view, usage, aspect)
     status = "malformed" if answer is None else "ok" if delivery["ok"] else "incomplete_delivery"
     requests = _rollout_requests(out) if keep_rollout else None
     result = {"status": status, "delivery": delivery, "requests": requests, "key": key, "tag": tag,
