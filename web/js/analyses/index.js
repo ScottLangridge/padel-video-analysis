@@ -1,5 +1,8 @@
 // Registry of analysis plugins. Each plugin is a pure module:
-//   export default { id, title, description, compute(match, opts?) -> result }
+//   export default { id, title, description, needs?: [ids], compute(match, opts?, ctx?) -> result }
+// run() passes ctx = { deps, depsOf }: the memoised results of the plugin's `needs` on the match
+// (deps) and on any line-up slice (depsOf(slice)). A plugin called directly (tests) gets no ctx
+// and computes what it needs itself.
 // Add a plugin: create web/js/analyses/<id>.js and list it here (docs/ANALYSES.md).
 import hits from "./hits.js";
 import outcomes from "./outcomes.js";
@@ -13,7 +16,7 @@ import partners from "./partners.js";
 import heatmap from "./heatmap.js";
 import contact from "./contact.js";
 import placement from "./placement.js";
-import comparison, { DEPENDS } from "./comparison.js";
+import comparison from "./comparison.js";
 import partnerships from "./partnerships.js";
 import formations from "./formations.js";
 import netGaining from "./netgain.js";
@@ -47,14 +50,10 @@ export function run(match, id, opts) {
   if (!m.has(key)) {
     computeHook?.(match, id, opts);
     try {
-      let o = opts;
-      // A plugin may declare `needs: [ids]`: their memoised results arrive as opts.deps.
-      if (a.needs?.length) o = { ...(opts ?? {}), deps: Object.fromEntries(a.needs.map((d) => [d, run(match, d, opts)]).filter(([, v]) => !v?.error)) };
-      if (id === "comparison") {
-        const resultsFor = (mm) => Object.fromEntries(DEPENDS.map((d) => [d.id, run(mm, d.id, opts)]).filter(([, v]) => !v?.error));
-        o = { ...(opts ?? {}), results: resultsFor(match), resultsFor };
-      }
-      m.set(key, a.compute(match, o));
+      // The memoised results of the plugin's `needs` (failed ones left out), on a match or slice.
+      const depsOf = (mm) => Object.fromEntries((a.needs ?? []).map((d) => [d, run(mm, d, opts)]).filter(([, v]) => !v?.error));
+      const deps = a.needs?.length ? depsOf(match) : undefined;
+      m.set(key, a.compute(match, opts, { deps, depsOf }));
     } catch (e) {
       console.error(`analysis ${id} failed`, e);
       m.set(key, { error: String(e?.message ?? e) });

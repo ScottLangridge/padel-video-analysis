@@ -35,7 +35,11 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
 * **Shared helpers** in `analyses/common/`: `formation.js` (formations, fast `positionAt`,
   `pairRows`: the partners' joined samples per play window, cached per match and shared by
   `formations`, `partners`, `coordination`), `clips.js runClips` (runs of samples as clips),
-  `teams.js`. A plugin can declare `needs: [ids]` to get their memoised results as `opts.deps`.
+  `teams.js`, `serve.js` (`servingBox`, `receivedPoints`), `stats.js` (Wilson intervals, the
+  significance tests and Benjamini–Hochberg; insights import it too). A plugin can declare
+  `needs: [ids]`: `run()` then calls `compute(match, opts, ctx)` with their memoised results as
+  `ctx.deps`, and `ctx.depsOf(slice)` gives them on a line-up slice (the comparison uses both).
+  Called directly (tests), a plugin gets no `ctx` and computes what it needs itself.
 * **Rotating partners** (`rally.teams`, SCHEMA.md §5; the real match has P1+P4 vs P2+P3 in set 3).
   `analyses/lineups.js` finds the line-ups (`lineups(match)`) and cuts the match into one slice
   per line-up (`sliceMatch`: its rallies, shots, events and play segments, players re-teamed to

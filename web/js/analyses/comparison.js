@@ -130,13 +130,16 @@ export default {
   id: "comparison",
   title: "Player comparison",
   description: "All headline metrics side by side for the four players and each team; when partners rotate, one column per partnership and line-up instead of per team letter. A best value is marked only on rates, with a minimum sample and a significant difference (Fisher exact).",
-  compute(match, opts) {
-    // Results of the dependencies for a (sliced) match: memoised by run() when it passes
-    // resultsFor, computed directly otherwise.
+  needs: DEPENDS.map((a) => a.id),
+  compute(match, opts, ctx) {
+    // Results of the dependencies for the match or a line-up slice: memoised by run() (ctx),
+    // computed directly when called without it. On the match, a dependency that failed in
+    // run() is computed again here (its error then fails the comparison); on a slice it is
+    // left out (its rows are n/a).
     const resultsFor = (m) => {
-      if (m === match && opts?.results) return Object.fromEntries(DEPENDS.map((a) => [a.id, opts.results[a.id] ?? a.compute(m, opts)]));
-      if (opts?.resultsFor) return opts.resultsFor(m);
-      return Object.fromEntries(DEPENDS.map((a) => [a.id, a.compute(m, opts)]));
+      if (!ctx?.depsOf) return Object.fromEntries(DEPENDS.map((a) => [a.id, a.compute(m, opts)]));
+      if (m === match) return Object.fromEntries(DEPENDS.map((a) => [a.id, ctx.deps[a.id] ?? a.compute(m, opts)]));
+      return ctx.depsOf(m);
     };
     const r = resultsFor(match);
     const ids = playerIds(match);
@@ -150,14 +153,13 @@ export default {
       if (!lowMemo.has(k)) lowMemo.set(k, safe(() => lowShare(m, pids, basis)));
       return lowMemo.get(k);
     };
-    const colPlayers = (c) => c.players ?? ids.filter((p) => c.slice?.players?.find?.((q) => q.id === p)?.team === c.team);
     const rows = ROWS.map(([id, group, label, fmt, better, pick]) => {
       const players = Object.fromEntries(ids.map((p) => [p, safe(() => pick(r, p, false))]));
       const teams = Object.fromEntries(cols.map((c) => [c.id, safe(() => pick(colResults.get(c.id), c.team, true))]));
       const basis = fmt === "pct" ? BASIS[id] : null;
       const unc = basis ? {
         players: Object.fromEntries(ids.map((p) => [p, cellUncertainty(players[p], low(match, [p], basis))])),
-        teams: Object.fromEntries(cols.map((c) => [c.id, cellUncertainty(teams[c.id], low(c.slice, colPlayers(c), basis))])),
+        teams: Object.fromEntries(cols.map((c) => [c.id, cellUncertainty(teams[c.id], low(c.slice, c.players, basis))])),
       } : null;
       return { id, group, label, fmt, better, players, teams, basis, unc,
         best: marked(players, better, "best"), worst: marked(players, better, "worst"), bestTeam: markedTeams(teams, cols, better, "best") };

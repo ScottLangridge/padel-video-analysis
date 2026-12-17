@@ -17,10 +17,10 @@ export default {
   title: "Partner spacing and formations",
   description: "Distance between teammates during play, and the share of play in each pair formation (both at net, both back, split, in transition; from 1.5 s after the serve, as in the formations analysis). Uses only moments where both partners are tracked.",
   needs: ["formations"],
-  compute(match, opts) {
+  compute(match, opts, ctx) {
     const s = settings(opts);
     const available = hasTracks(match, s.tracks.group);
-    const F = available ? (opts?.deps?.formations ?? formations.compute(match, opts)) : null;
+    const F = available ? (ctx?.deps?.formations ?? formations.compute(match, opts)) : null;
     const rows = available ? pairRows(match, s) : [];
     const na = () => ({ spacing: { v: null }, spacingMedian: { v: null }, lateral: { v: null }, depthGap: { v: null },
                         time: { v: null }, formationShare: Object.fromEntries(FORMATIONS.map((f) => [f.id, { v: null }])) });
