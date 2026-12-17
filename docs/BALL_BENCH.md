@@ -25,7 +25,7 @@ The proxy frame number is round(25 t). Coordinates u,v use source pixels
 manifest to show the selection rate, and are excluded from all scores.
 
 - **Development** uses 30 equally spaced interval midpoints per rally in the
-  ten fused rallies with the same numbers as the verifier holdouts in `pipeline/ball_verify.py`. Reviewed up to four
+  ten fused rallies with the same numbers as the verifier holdouts (match_config `ball.verifier_holdout_rallies`). Reviewed up to four
   proposals per still and checked selections in wider crops. The set includes
   pre-serve bounces and loose balls. Some ambiguous objects were removed
   during development after checking disagreements.
@@ -88,7 +88,7 @@ Measured with the overlay, match and tracks at `b4faaf5`.
 
 ## Random blind set (ball_random.json)
 
-`data/<match>/labels/ball_random.json`, built by `pipeline/ball_labels.py` without any tracker
+`data/<match>/labels/ball_random.json`, built by `tools/ball/labels.py` without any tracker
 output (no ball.json, tracks.json or ball caches as inputs; the sheets never show the marker).
 
 **Sampling.** Rallies already used by `ball_stills.json` or `ball_validation.json` are excluded.
@@ -112,13 +112,13 @@ proposals) and `sheets/<id>_crops.png` (64×64 px crops of k-1 | k | k+1 at ×2)
 `answers/<batch>.json` entries `{id, answer, proposal, approx, confidence, note}`; `answer` is
 `proposal` (number N = index N-1 in `proposals.json`), `none` (our ball not visible; another
 court's ball does not count), `ambiguous`, or `unlisted` with a rough `approx` in proxy px.
-`ball_labels.py refine` renders `refine/<id>.png` for each unlisted answer (80×80 px around
+`tools.ball.labels refine` renders `refine/<id>.png` for each unlisted answer (80×80 px around
 approx, ×5, k-1 | k | k+1, ticks every 2 px at pixel centres); answers go to
 `answers/refine_<batch>.json` as `{id, answer: point|none|ambiguous, xy, note}`.
 
 **Zoom pass over "none".** First-pass labellers missed tiny far-court balls (2–4 proxy px near
 the far baseline and back glass) in the 1280×720 overview, so the samples merged as `none` get a
-second blind look. `ball_labels.py zoom [--ids ...] [--status none] [--split tune|test|all]` reads
+second blind look. `tools.ball.labels zoom [--ids ...] [--status none] [--split tune|test|all]` reads
 the merged statuses in `ball_random.json` and, from the saved frames only, writes
 `zoom/<id>_far.png` (proxy x 300..980, y 0..330: far glass, far baseline at y ≈ 175, net at
 y ≈ 230–265 and the air above; y starts at 0 because lob labels reach y 7; ×1.5, 1060×1062 px, 1.13 MP)
@@ -170,7 +170,7 @@ stay in `labels` next to a `human:...` entry:
 (`ball moved`: a ball more than 6 proxy px from the agent position).
 
 **Adjudication strips (tracker-assisted).** To calibrate agent adjudicators against the human,
-`ball_labels.py strips [--ids ...] [--tracks <sidecar>] [--out <dir>]` writes one PNG per sample
+`tools.ball.labels strips [--ids ...] [--tracks <sidecar>] [--out <dir>]` writes one PNG per sample
 (1204×952 px, 1.15 MP). Each PNG shows a 3×3 grid of proxy frames k−20, −15, …, +20 (0.2 s apart).
 Each crop is a 200×140 proxy px window centred on the frame-k marker (the frame centre without
 one) at ×2. The tracker marker is a thin ring (orange; red at k, whose crop has a red border).
@@ -182,7 +182,7 @@ use them to adjudicate or audit only, never to make blind labels.
 
 **Tracker-assisted adjudication (any split; used on test).** Frames where the blind label and the
 frozen tracker disagree (`balllab/contested_test.json`) get ±0.8 s strips drawn with the marker of
-the frozen `tracks.json` at `4d242ac` (`ball_labels.py strips --tracks
+the frozen `tracks.json` at `4d242ac` (`tools.ball.labels strips --tracks
 work/<m>/balllab/ref/tracks_4d242ac.json`). Two independent adjudicators, A and B, answer each
 strip in `answers/adj_<group><A|B>.json` (for example `adj_1A.json`, `adj_1B.json`), a JSON list
 of `{id, answer: yes|elsewhere|none|unclear, xy: [x, y] proxy px or null, note}`. Merge reads the
@@ -219,13 +219,13 @@ with a marker drawn. Every rate has a Wilson 95% interval. The match and practic
 reported separately, along with the ambiguous and unlabelled counts, which are not scored.
 
 ```sh
-.venv/bin/python pipeline/ball_labels.py sample
-.venv/bin/python pipeline/ball_labels.py sheets --split tune
-.venv/bin/python pipeline/ball_labels.py refine            # after the answers
-.venv/bin/python pipeline/ball_labels.py merge
-.venv/bin/python pipeline/ball_labels.py zoom                # second pass over "none", then merge again
-.venv/bin/python pipeline/ball_labels.py strips --out work/court7_2026-12-16/balllab/strips_audit  # human-audit ids
-.venv/bin/python pipeline/ball_labels.py merge               # + adj_*.json -> balllab/human_queue.json
+.venv/bin/python -m tools.ball.labels sample
+.venv/bin/python -m tools.ball.labels sheets --split tune
+.venv/bin/python -m tools.ball.labels refine            # after the answers
+.venv/bin/python -m tools.ball.labels merge
+.venv/bin/python -m tools.ball.labels zoom                # second pass over "none", then merge again
+.venv/bin/python -m tools.ball.labels strips --out work/court7_2026-12-16/balllab/strips_audit  # human-audit ids
+.venv/bin/python -m tools.ball.labels merge               # + adj_*.json -> balllab/human_queue.json
 node scripts/ball-bench.mjs data/court7_2026-12-16 --random [--errors]
 node scripts/ball-bench.mjs data/court7_2026-12-16 --random --split test   # final check only
 ```
@@ -260,7 +260,7 @@ them.
 - If all 21 disputed frames were tracker hits, the result would be 418/427 = 97.9%.
 - The older sets were biased: `ball_validation.json` labelled only the detector's top proposal
   (244/758 frames). Its small "marker 13 px above the label" errors were label off-centring:
-  `ball_diag.py --bias` found no systematic offset.
+  `tools.ball.diag --bias` found no systematic offset.
 
 **Test errors (9 misses, 6 false markers).**
 
@@ -279,7 +279,7 @@ per-frame off-court rules were net-negative. See
 
 #### Detector ceiling on the TEST misses
 
-`ball_diag.py --labels .../ball_random.json --ids <errors> --limit-px 24` checks, per miss, whether a
+`python -m tools.ball.diag --labels .../ball_random.json --ids <errors> --limit-px 24` checks, per miss, whether a
 tracker candidate sat on the labelled ball. Of the 9 TEST misses, 4 had no usable candidate
 (te0642, te0662, te0746, te0853), 3 had one below the 0.44 verifier cut (te0373, which is a held
 ball and correct by policy, te0758, te0846), and 2 were decoder choices (te0363, te0399). A perfect

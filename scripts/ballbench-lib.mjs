@@ -1,4 +1,17 @@
-// Pure helpers for scripts/ball-bench.mjs --random (unit tested in tests/viewer/ball-random.mjs).
+// Helpers for scripts/ball-bench.mjs and scripts/ball-marker.mjs (the scoring helpers are unit
+// tested in tests/viewer/ball-random.mjs).
+import fs from "node:fs";
+import { buildModel } from "../web/js/model.js";
+
+// The viewer's match model of data/<match> (dir) with a ball sidecar: tracks.json (default) or a
+// ball.json (its single track group).
+export function loadBenchMatch(dir, sidecar) {
+  const load = path => JSON.parse(fs.readFileSync(path, "utf8"));
+  const raw = load(dir + "/match.json");
+  const tracks = load(sidecar ?? dir + "/tracks.json");
+  raw.tracks = tracks.groups ?? { ball: tracks.group };
+  return buildModel(raw);
+}
 
 // Wilson score interval for k successes in n trials, z = 1.96 for 95 %. Returns [lo, hi] in 0..1.
 export function wilson(k, n, z = 1.96) {

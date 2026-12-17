@@ -165,5 +165,40 @@
    "t1": 5354.04,
    "note": "the player: after the match the players swapped partners (P1+P4 vs P2+P3) and hit about without counting the score for the rest of the timeslot"
   }
- ]
+ ],
+ "ball": {
+  "burned_in_masks": [
+   [
+    0,
+    0.86,
+    0.14,
+    1
+   ],
+   [
+    0.77,
+    0.925,
+    1,
+    1
+   ],
+   [
+    0.875,
+    0,
+    1,
+    0.085
+   ]
+  ],
+  "note": "broadcaster logos of this camera feed (bottom left, bottom right, top right); boxes [x0, y0, x1, y1] as fractions of the frame",
+  "verifier_holdout_rallies": [
+   "r018",
+   "r019",
+   "r027",
+   "r028",
+   "r031",
+   "r075",
+   "r123",
+   "r162",
+   "r165",
+   "r191"
+  ]
+ }
 }

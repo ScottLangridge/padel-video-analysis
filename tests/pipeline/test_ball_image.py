@@ -9,7 +9,8 @@ from pathlib import Path
 import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pipeline"))
-import ball
+import ball_export
+from ball_cache import BallCache, window_tag
 from ball_image import image_samples, contact, _hold, _join, _interpolate
 
 
@@ -50,19 +51,19 @@ class BallImage(unittest.TestCase):
                   u=frames*3, v=frames*2)
         rec = dict(fps=50, t0=0, t1=.4)
         cam = SimpleNamespace(size=(1920, 1080))
-        tag = ball.window_tag(0, .4)
+        tag = window_tag(0, .4)
         with tempfile.TemporaryDirectory() as temp, \
-             patch.object(ball, "_paths", return_value={"ball": temp}), \
+             patch.object(ball_export, "BallCache", lambda m: BallCache(m, root=temp)), \
              patch("ball_sync.align") as align:
             for subdir in ("cands", "verif"):
                 (Path(temp) / subdir).mkdir()
             rows = np.column_stack((frames, frames*7+50, frames*5))
             np.savez(Path(temp) / "cands" / f"cands_{tag}.npz", cands=rows)
-            ball.overlay_samples("fixture", rec, cam, sm)
+            ball_export.overlay_samples("fixture", rec, cam, sm)
             np.testing.assert_equal(sm["u"], frames*3)
             align.assert_not_called()
             np.save(Path(temp) / "verif" / f"verif_{tag}.npy", np.ones_like(frames))
-            ball.overlay_samples("fixture", rec, cam, sm)
+            ball_export.overlay_samples("fixture", rec, cam, sm)
             align.assert_called_once()
             np.testing.assert_allclose(sm["u"], rows[:,1])
             np.testing.assert_equal(sm["x"], frames*.1)
