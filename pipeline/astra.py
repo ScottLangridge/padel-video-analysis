@@ -3,12 +3,17 @@
 One call = one clip, one prompt, one JSON schema, one `video_view` window.
 The wrapper:
   1. cuts the clip locally with ffmpeg (trim, scale, keep or drop audio) into
-     work/<match>/astra/clips/<clip_hash>.mp4,
-  2. hashes (clip bytes, prompt, schema, view params, model, effort) -> key,
-  3. if work/<match>/astra/cache/<key>/answer.json exists, returns it: no call,
-  4. otherwise runs `codex exec` from an empty temp dir containing only the clip
-     and the schema, with a hard timeout, parses usage from the --json JSONL,
-     caches everything, and appends a row to meta/ASTRA_USAGE.md.
+     work/<match>/astra/clips/<source tag>_s<start>_d<dur>_h<height>_<a|na>.mp4; the source is
+     match_config.json `astra.source` unless given,
+  2. hashes (clip bytes, prompt, schema, view params, model, effort, source path) -> key,
+  3. if work/<match>/astra/cache/<key>/result.json exists, returns it: no call. Every paid answer
+     is cached, including malformed ones and ones whose frames did not all arrive
+     (result["status"] says which), so nothing is ever paid for twice by accident,
+  4. otherwise takes the per-match lock, runs `codex exec` from an empty temp dir containing only
+     the clip and the schema, with a hard timeout, verifies from the JSONL event log that every
+     frame was delivered (independently of the model's own `frames_complete`), caches
+     everything, and appends a row to meta/ASTRA_USAGE.md.
+  A cache dir counts its attempts; ask() refuses a key that already failed MAX_ATTEMPTS times.
 
 Times in the model's answer are clip-relative (the clip starts at 0).
 `result["offset_s"]` is the clip start in match time; add it yourself.
@@ -26,6 +31,7 @@ from __future__ import annotations
 
 import argparse
 import datetime as dt
+import fcntl
 import hashlib
 import json
 import re
@@ -36,10 +42,17 @@ import tempfile
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[1]
-DEFAULT_SOURCE = ROOT / "work/proxy/match_360p10.mp4"
+sys.path.insert(0, str(ROOT / "pipeline"))
+import config as C  # noqa: E402
+
 LEDGER = ROOT / "meta/ASTRA_USAGE.md"
 MODEL = "gpt-6.3-astra"
 TIMEOUT_S = 600
+MAX_ATTEMPTS = 2           # paid attempts per cache key (the first call + 1 retry), never more
+MIN_DELIVERED = 0.95       # fraction of the expected frames that must reach the model
+FIXED_OVERHEAD_TOKENS = 20000   # per call, measured ~23k (2 requests x 11.6k)
+TOKEN_FLOOR = 0.85         # input tokens above the overhead must cover this x the estimated image tokens
+                           # (good answers here: 1.24-1.56; partial: exp 4 0.67, exp 2 0.39, rejected c16 0.31)
 
 # Context-trimming overrides. All accepted by codex-cli 0.178 (see ASTRA.md).
 CODEX_FLAGS = [
@@ -76,6 +89,28 @@ class AstraQuotaError(RuntimeError):
     """Credits or rate limit exhausted: the caller must stop calling Astra."""
 
 
+class AstraRefused(RuntimeError):
+    """ask() would not call: the key used up MAX_ATTEMPTS, or another call holds the lock."""
+
+
+def default_source(match: str) -> Path:
+    src = C.path(match, "astra.source")
+    if src is None:
+        raise SystemExit(f"no Astra clip source for {match}: set `astra.source` in "
+                         f"data/{match}/match_config.json or pass source=")
+    return src
+
+
+def _rel(p: Path) -> str:
+    p = Path(p).resolve()
+    return str(p.relative_to(ROOT)) if p.is_relative_to(ROOT) else str(p)
+
+
+def source_tag(source: Path) -> str:
+    """Short, readable and unique per source path: '<stem>-<sha1(path)[:6]>'."""
+    return f"{Path(source).stem}-{hashlib.sha1(_rel(source).encode()).hexdigest()[:6]}"
+
+
 def _sha(*parts: bytes) -> str:
     h = hashlib.sha256()
     for p in parts:
@@ -83,12 +118,19 @@ def _sha(*parts: bytes) -> str:
     return h.hexdigest()[:16]
 
 
-def build_clip(match: str, start: float, dur: float, *, source: Path = DEFAULT_SOURCE,
+def build_clip(match: str, start: float, dur: float, *, source: Path | None = None,
                height: int | None = None, audio: bool = True) -> Path:
-    """Cut [start, start+dur) from `source` (optionally rescaled). Idempotent."""
-    name = f"s{start:g}_d{dur:g}_h{height or 'src'}_{'a' if audio else 'na'}.mp4"
-    out = ROOT / "work" / match / "astra/clips" / name
+    """Cut [start, start+dur) from `source` (optionally rescaled). Idempotent. The clip name
+    carries the source tag, so two sources never share a clip."""
+    source = Path(source) if source else default_source(match)
+    base = f"s{start:g}_d{dur:g}_h{height or 'src'}_{'a' if audio else 'na'}.mp4"
+    clips = ROOT / "work" / match / "astra/clips"
+    out = clips / f"{source_tag(source)}_{base}"
     if out.exists():
+        return out
+    legacy = clips / base     # clips cut before the source was in the name: all from astra.source
+    if legacy.exists() and source.resolve() == default_source(match).resolve():
+        legacy.rename(out)
         return out
     out.parent.mkdir(parents=True, exist_ok=True)
     vf = ["-vf", f"scale=-2:{height}"] if height else []
@@ -186,6 +228,81 @@ def _rollout_requests(jsonl: str) -> list[dict] | None:
     return reqs
 
 
+def verify_delivery(jsonl: str, view: dict, usage: dict | None = None, aspect: float = 16 / 9) -> dict:
+    """What reached the model, from the codex event log alone (the model's own `frames_complete`
+    is not evidence). Two independent checks:
+      fetch:  the video_view pages and the `frame_count` each page header reports; the last page
+              has no next_cursor, no page failed, no STOPPED / 'Script running' marker.
+      tokens: the log shows what the tool FETCHED, not what exec forwarded to the model (exp 4
+              fetched 360/360 frames but the model saw 103 of 180 s). The input token count does
+              show it: >= TOKEN_FLOOR x the expected image tokens on top of the fixed overhead.
+              Measured: 156-170 tokens/frame on every good chunk; 77 on exp 4 and 22 on the
+              rejected c16 answer (both partial).
+    ok = both pass and >= MIN_DELIVERED of dur x fps frames were fetched."""
+    pages, frames, errors, last_cursor = 0, 0, 0, "missing"
+    for line in jsonl.splitlines():
+        try:
+            ev = json.loads(line)
+        except json.JSONDecodeError:
+            continue
+        it = ev.get("item") or {}
+        if ev.get("type") != "item.completed" or not str(it.get("tool", "")).endswith("video_view"):
+            continue
+        pages += 1
+        if it.get("error") or it.get("status") not in (None, "completed"):
+            errors += 1
+        blob = json.dumps(it.get("result"))
+        m = re.search(r'frame_count\\*":\s*(\d+)', blob)
+        frames += int(m.group(1)) if m else 0
+        c = re.search(r'next_cursor\\*":\s*(null|\\*"[^"\\]*)', blob)
+        last_cursor = "missing" if not c else (None if c.group(1) == "null" else "more")
+    want_frames = "frames" in view["modalities"]
+    expected = int(round((view["end"] - view["start"]) * view["fps"])) if want_frames else 0
+    stopped = "STOPPED:" in jsonl
+    partial = "Script running" in jsonl and "pages=" not in jsonl
+    usage = usage if usage is not None else parse_usage(jsonl)
+    per_frame = view["res"] * view["res"] * aspect / 1000 + 25        # ASTRA.md estimate
+    min_tokens = FIXED_OVERHEAD_TOKENS + TOKEN_FLOOR * expected * per_frame
+    tokens_ok = not want_frames or usage.get("input_tokens", 0) >= min_tokens
+    ok = (pages > 0 and errors == 0 and last_cursor is None and not stopped and not partial
+          and tokens_ok and (not want_frames or frames >= MIN_DELIVERED * expected))
+    return {"pages": pages, "frames": frames, "expected_frames": expected, "page_errors": errors,
+            "last_page_final": last_cursor is None, "stopped_marker": stopped,
+            "script_running_marker": partial, "input_tokens": usage.get("input_tokens", 0),
+            "min_input_tokens": int(min_tokens), "ok": ok}
+
+
+def _attempts(cdir: Path) -> list:
+    p = cdir / "attempts.json"
+    return json.loads(p.read_text()) if p.exists() else []
+
+
+def _record_attempt(cdir: Path, status: str, usage: dict) -> None:
+    att = _attempts(cdir) + [{"at": dt.datetime.now().isoformat(timespec="seconds"), "status": status,
+                              "input_tokens": usage.get("input_tokens", 0)}]
+    (cdir / "attempts.json").write_text(json.dumps(att, indent=1))
+
+
+def _cached(cdir: Path) -> dict | None:
+    """The cached result of a key, or None. A dir with answer.json but no result.json (process
+    died between the two writes, before result.json was written first) is rebuilt, not re-paid."""
+    if (cdir / "result.json").exists():
+        r = json.loads((cdir / "result.json").read_text())
+        r.setdefault("status", "ok")
+        r["cached"] = True
+        return r
+    if (cdir / "answer.json").exists():
+        txt = (cdir / "answer.json").read_text()
+        try:
+            ans, status = json.loads(txt), "ok"
+        except json.JSONDecodeError:
+            ans, status = None, "malformed"
+        return {"key": cdir.name, "status": status, "answer": ans, "answer_raw": txt,
+                "usage": parse_usage((cdir / "events.jsonl").read_text()) if (cdir / "events.jsonl").exists() else {},
+                "rebuilt": True, "cached": True}
+    return None
+
+
 def _ledger(purpose: str, clip_desc: str, u: dict, verdict: str) -> None:
     now = dt.datetime.now().strftime("%Y-%m-%d %H:%M")
     toks = (f"in {u['input_tokens']:,} (cached {u['cached_input_tokens']:,}) / "
@@ -198,15 +315,21 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
         res: int, modalities: tuple[str, ...] = ("frames",), clip_height: int | None = None,
         view_start: float = 0.0, view_end: float | None = None, effort: str = "low",
         purpose: str = "", tag: str | None = None, keep_rollout: bool = False,
-        dry_run: bool = False) -> dict:
+        dry_run: bool = False, source: Path | None = None, meta: dict | None = None,
+        max_attempts: int = MAX_ATTEMPTS) -> dict:
     """Ask Astra one question about match[start, start+dur). Returns a result dict.
 
-    result keys: answer (parsed JSON), usage, key, cached (bool), offset_s, clip.
+    result keys: status ("ok" | "incomplete_delivery" | "malformed"), answer (parsed JSON, None
+    when malformed; answer_raw keeps the text), delivery (verify_delivery), usage, key, cached
+    (bool), offset_s, clip, source, meta. Only status "ok" answers should be used.
+    `meta` (any JSON) is stored with the result, e.g. the chunk plan entry, so a cached answer can
+    be checked against a re-plan.
     keep_rollout=True drops --ephemeral so ~/.codex/sessions keeps the rollout, and adds the
     per-request token counts to result["requests"] (useful to measure fixed overhead).
     """
     audio = "audio" in modalities
-    clip = build_clip(match, start, dur, height=clip_height, audio=audio)
+    source = Path(source) if source else default_source(match)
+    clip = build_clip(match, start, dur, source=source, height=clip_height, audio=audio)
     view = {"start": view_start, "end": view_end if view_end is not None else dur,
             "fps": fps, "res": res, "modalities": list(modalities)}
     est = payload_bytes(view["end"] - view["start"], fps, res, audio)
@@ -214,15 +337,17 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
         raise ValueError(f"~{est / 1e6:.0f} MB of frames/audio exceeds the exec output cap "
                          f"({EXEC_OUTPUT_CAP / 1e6:.0f} MB): shorten the window or lower fps/res")
     schema_b = json.dumps(schema, sort_keys=True).encode()
-    key = _sha(clip.read_bytes(), task.encode(), schema_b,
-               json.dumps(view, sort_keys=True).encode(), f"{MODEL}|{effort}|{' '.join(CODEX_FLAGS)}".encode(),
-               _prompt("<CLIP>", "", view).encode())
+    parts = [clip.read_bytes(), task.encode(), schema_b,
+             json.dumps(view, sort_keys=True).encode(), f"{MODEL}|{effort}|{' '.join(CODEX_FLAGS)}".encode(),
+             _prompt("<CLIP>", "", view).encode()]
+    key = _sha(*parts, f"source={_rel(source)}".encode())
+    legacy_key = _sha(*parts)        # keys made before the source path was part of the key
     base = ROOT / "work" / match / "astra"
     cdir = base / "cache" / key
-    if (cdir / "answer.json").exists():
-        res_ = json.loads((cdir / "result.json").read_text())
-        res_["cached"] = True
-        return res_
+    for k in (key, legacy_key):      # the clip bytes are in both keys, so a legacy hit is the same clip
+        hit = _cached(base / "cache" / k)
+        if hit is not None:
+            return hit
 
     prompt = _prompt("<CLIP>", task, view)
     cmd = ["codex", "exec", "-m", MODEL, "-c", f"model_reasoning_effort={effort}", *CODEX_FLAGS,
@@ -232,6 +357,28 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
         print("key", key, "\nclip", clip, "\ncmd", " ".join(cmd[:-1]), "\nprompt:\n" + prompt)
         return {"key": key, "dry_run": True}
 
+    if len([a for a in _attempts(cdir) if a["status"] != "quota"]) >= max_attempts:
+        raise AstraRefused(f"key {key} already failed {max_attempts} paid attempts "
+                           f"({cdir / 'attempts.json'}); not calling again")
+    base.mkdir(parents=True, exist_ok=True)
+    lock = (base / ".astra.lock").open("w")
+    try:
+        fcntl.flock(lock, fcntl.LOCK_EX | fcntl.LOCK_NB)
+    except BlockingIOError:
+        raise AstraRefused(f"another Astra call holds {base / '.astra.lock'}; not calling") from None
+    try:
+        hit = _cached(cdir)          # a concurrent run may have just answered it
+        if hit is not None:
+            return hit
+        return _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, fps, res,
+                     modalities, effort, purpose, tag, keep_rollout, source, meta)
+    finally:
+        fcntl.flock(lock, fcntl.LOCK_UN)
+        lock.close()
+
+
+def _call(match, task, cmd, clip, schema_b, view, cdir, base, key, start, dur, fps, res,
+          modalities, effort, purpose, tag, keep_rollout, source, meta) -> dict:
     with tempfile.TemporaryDirectory(prefix="astra_") as tmp:
         tmpd = Path(tmp)
         shutil.copy(clip, tmpd / clip.name)
@@ -256,27 +403,42 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
     if failed:
         errors = [l for l in out.splitlines() if '"error"' in l or "turn.failed" in l]
         blob = err[-2000:] + "\n".join(errors)
+        quota = bool(QUOTA_RE.search(blob))
+        _record_attempt(cdir, "quota" if quota else f"failed rc={rc}", usage)
         _ledger(purpose or tag or "astra", clip_desc, usage, f"FAILED rc={rc}: {blob[-120:]!r}")
-        if QUOTA_RE.search(blob):
+        if quota:
             raise AstraQuotaError(blob[-500:])
         raise RuntimeError(f"codex exec failed rc={rc}: {blob[-800:]}")
 
-    answer = json.loads(answer_txt)
-    requests = _rollout_requests(out) if keep_rollout else None
-    result = {"requests": requests,"key": key, "tag": tag, "purpose": purpose, "offset_s": start, "clip": clip.name,
-              "view": view, "effort": effort, "usage": usage, "answer": answer,
-              "created": dt.datetime.now().isoformat(timespec="seconds"), "cached": False}
+    # Paid for: cache it whatever it is. Raw text first, so a parse error loses nothing.
     (cdir / "answer.json").write_text(answer_txt)
+    try:
+        answer = json.loads(answer_txt)
+    except json.JSONDecodeError:
+        answer = None
+    delivery = verify_delivery(out, view, usage)
+    status = "malformed" if answer is None else "ok" if delivery["ok"] else "incomplete_delivery"
+    requests = _rollout_requests(out) if keep_rollout else None
+    result = {"status": status, "delivery": delivery, "requests": requests, "key": key, "tag": tag,
+              "purpose": purpose, "offset_s": start, "clip": clip.name, "source": _rel(source),
+              "view": view, "effort": effort, "usage": usage, "answer": answer,
+              "answer_raw": answer_txt if answer is None else None, "meta": meta,
+              "created": dt.datetime.now().isoformat(timespec="seconds"), "cached": False}
     (cdir / "result.json").write_text(json.dumps(result, indent=1))
+    _record_attempt(cdir, status, usage)
     if tag:
         (base / f"{tag}.json").write_text(json.dumps(result, indent=1))
-    _ledger(purpose or tag or "astra", clip_desc, usage, "ok (verdict: see ASTRA.md)")
+    verdict = "ok (verdict: see ASTRA.md)" if status == "ok" else (
+        f"{status.upper()}: {delivery['frames']}/{delivery['expected_frames']} frames, "
+        f"{delivery['pages']} pages, final page {delivery['last_page_final']} (cached, not re-asked)")
+    _ledger(purpose or tag or "astra", clip_desc, usage, verdict)
     return result
 
 
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("--match", required=True)
+    ap.add_argument("--source", help="video to cut the clip from (default: match_config astra.source)")
     ap.add_argument("--start", type=float, required=True, help="clip start, match seconds")
     ap.add_argument("--dur", type=float, required=True, help="clip duration, s")
     ap.add_argument("--fps", type=float, required=True)
@@ -299,10 +461,13 @@ def main() -> int:
                 modalities=tuple(a.modalities.split(",")), clip_height=a.clip_height,
                 view_start=a.view_start, view_end=a.view_end, effort=a.effort,
                 purpose=a.purpose, tag=a.tag, keep_rollout=a.keep_rollout,
-                dry_run=a.dry_run)
+                dry_run=a.dry_run, source=a.source)
     except AstraQuotaError as e:
         print("ASTRA QUOTA/RATE LIMIT: stop.", e, file=sys.stderr)
         return 3
+    except AstraRefused as e:
+        print("ASTRA REFUSED:", e, file=sys.stderr)
+        return 4
     print(json.dumps(r, indent=1))
     return 0
 
