@@ -6,13 +6,13 @@
 // interpolated between the rally's events), the current rally's shot path so far, and
 // recent bounces.
 
-import { COURT, ZONES } from "../config.js";
+import { COURT, ZONES, BALL_COLOURS } from "../config.js";
 import { shortName } from "../ui/names.js";
 import { sampleTrack } from "../model.js";
 import { ballWindow } from "../ballpath.js";
 import { svg, alpha } from "../ui/dom.js";
 
-const BALL = "#e4f25c", IN = "#5fd39a", OUT = "#ff5d5d", UNKNOWN = "#b9c4c2";
+const { ball: BALL, in: IN, out: OUT, unknown: UNKNOWN } = BALL_COLOURS;
 const M = 1.1;   // margin around the court, metres
 const P = (c) => [c[0], -c[1]];
 

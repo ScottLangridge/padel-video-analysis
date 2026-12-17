@@ -2,10 +2,12 @@
 // per player (small multiples on a shared scale). Modes: whole court, split by
 // the end the team occupied, or mirrored so every sample is at the near end.
 import { run } from "../analyses/index.js";
-import {
-  h, s, clear, court, P, chips, section, empty, tip, playerName, playerColour, playerTag, heatOpacity, heatLegend,
-  fmtNum, fmtStat,
-} from "./common.js";
+import { hAttr, s, clear } from "./kit/dom.js";
+import { fmtNum, fmtStat } from "./kit/format.js";
+import { playerName, playerColour, playerTag } from "./kit/labels.js";
+import { tip } from "./kit/tooltip.js";
+import { chips, section, empty } from "./kit/controls.js";
+import { court, P, heatOpacity, heatLegend } from "./kit/court.js";
 
 const MODES = [
   { id: "norm", label: "Mirrored to one end" },
@@ -27,7 +29,7 @@ export default function heatmapsView() {
     const pids = Object.keys(R.players);
     state.players ??= new Set(pids);
 
-    root.append(h("div.pv-toolbar",
+    root.append(hAttr("div.pv-toolbar",
       chips("Players", pids.map((p) => ({ id: p, label: playerName(match, p), colour: playerColour(match, p) })), state.players,
         (v) => { state.players = v; render(ctx); }, { multi: true }),
       chips("Layout", MODES, state.mode, (v) => { state.mode = v; render(ctx); }),
@@ -51,7 +53,7 @@ export default function heatmapsView() {
     for (const m of maps) for (const v of m.grid ?? []) if (v > max) max = v;
     max ||= 1;
 
-    const grid = h("div.pv-multiples.pv-multiples-court");
+    const grid = hAttr("div.pv-multiples.pv-multiples-court");
     for (const m of maps) {
       const { svg, layers } = court({ half: state.mode === "norm" ? "near" : "full", labels: true, title: `${playerName(match, m.p)} position heatmap, ${m.label}` });
       if (m.grid) {
@@ -74,14 +76,14 @@ export default function heatmapsView() {
       }
       const z = Z?.players?.[m.p]?.share;
       const zoneLine = z && state.mode !== "split"
-        ? h("div.pv-zone-strip", (Z.zones ?? []).map((zz) => h("span", `${zz.label} ${fmtNum(z[zz.id]?.v, "pct")}`)))
+        ? hAttr("div.pv-zone-strip", (Z.zones ?? []).map((zz) => hAttr("span", `${zz.label} ${fmtNum(z[zz.id]?.v, "pct")}`)))
         : null;
-      grid.append(h("div.pv-card",
-        h("div.pv-card-title", playerTag(match, m.p), h("span.pv-muted", ` ${m.label} · ${fmtNum(m.secs, "s")} tracked`)),
+      grid.append(hAttr("div.pv-card",
+        hAttr("div.pv-card-title", playerTag(match, m.p), hAttr("span.pv-muted", ` ${m.label} · ${fmtNum(m.secs, "s")} tracked`)),
         m.grid ? svg : empty("No tracked samples"), zoneLine));
     }
     root.append(section("Position heatmaps",
-      h("p.pv-note", `Seconds per ${R.cell} m cell during play, same scale on every court. ${state.mode === "norm" ? "Far-end samples are rotated to the near end so both ends read the same way (net at the top); the dot is the average position." : ""}`),
+      hAttr("p.pv-note", `Seconds per ${R.cell} m cell during play, same scale on every court. ${state.mode === "norm" ? "Far-end samples are rotated to the near end so both ends read the same way (net at the top); the dot is the average position." : ""}`),
       heatLegend(max.toFixed(1), "s / cell"), grid));
   }
 
@@ -89,7 +91,7 @@ export default function heatmapsView() {
     id: "heatmaps",
     needs: ["heatmap", "zones", "movement"],   // analyses/jobs.js keys; the shell waits for them
     title: "Heatmaps",
-    mount(el, ctx) { root = h("div.pv-view.pv-heatmaps"); el.append(root); render(ctx); },
+    mount(el, ctx) { root = hAttr("div.pv-view.pv-heatmaps"); el.append(root); render(ctx); },
     unmount() { root?.remove(); root = null; },
   };
 }

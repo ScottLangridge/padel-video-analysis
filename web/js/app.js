@@ -19,8 +19,9 @@ import { renderScoreboard } from "./ui/scoreboard.js";
 import { Player } from "./viewer/player.js";
 import { Viewer } from "./viewer/viewer.js";
 import { bindKeys } from "./viewer/keyboard.js";
-import { parseUrlState, buildUrl } from "./ui/urlstate.js";
+import { parseUrlState, buildUrl, videoUrl } from "./ui/urlstate.js";
 import { createTabs } from "./ui/tabs.js";
+import { createViewHost } from "./ui/viewhost.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("app");
@@ -95,7 +96,7 @@ async function main() {
   const video = h("video", { playsinline: true, preload: "auto", disablePictureInPicture: true });
   video.muted = state.get("muted");
   state.on("muted", (m) => { video.muted = m; });
-  const player = new Player(video, match, state, { videoOffset: Number(params.get("video_offset")) || 0 });
+  const player = new Player(video, match, state, { videoOffset: videoUrl(match, params).offset });
 
   // --- shell ------------------------------------------------------------------------
   const tabsEl = h("nav.tabs", { role: "tablist" });
@@ -119,62 +120,18 @@ async function main() {
   renderScoreboard(scoreEl, match, player, state);
 
   // --- views ------------------------------------------------------------------------
-  const app = { showView };
+  const app = { showView: (vid) => host.show(vid) };
   const ctx = { match, player: player.facade(app), config, state, analyses };
   const { list: viewList, aliases: viewAliases, groupStarts } = await viewsP;
   await nextTask();
   const views = [{ id: "viewer", title: "Viewer", builtin: true }, ...viewList];
-  const panes = new Map([["viewer", viewerPane]]);
-  let active = null;
-  let tabs = null;
-  let mountToken = 0;
+  const host = createViewHost({ main, views, aliases: viewAliases, viewerPane, viewer, player, analyses, match, ctx });
 
-  function showView(vid) {
-    const v = views.find((x) => x.id === (viewAliases[vid] ?? vid)) ?? views[0];
-    if (active?.id === v.id) return;
-    if (active && !active.builtin) {
-      try { active.unmount?.(); } catch (err) { console.error(err); }
-      panes.get(active.id)?.replaceChildren();
-    }
-    if (active?.builtin && !v.builtin) player.pause();
-    for (const [pid, pane] of panes) pane.hidden = pid !== v.id;
-    const token = ++mountToken;
-    if (!v.builtin) {
-      let pane = panes.get(v.id);
-      if (!pane) { pane = h("section.pane.view", { role: "tabpanel", id: `pane-${v.id}` }); panes.set(v.id, pane); main.append(pane); }
-      pane.hidden = false;
-      // Show the tab and a "Computing…" note first; mount once the view's analyses are memoised
-      // (`needs`, computed by the analysis worker; analyses/client.js), on the next frame.
-      pane.replaceChildren(h("div.view-loading", { role: "status" }, h("span.view-spinner", { "aria-hidden": "true" }), `Computing ${v.title}…`));
-      const mount = () => {
-        if (token !== mountToken) return;   // another tab was opened meanwhile
-        pane.replaceChildren();
-        const t0 = performance.now();
-        try { v.mount(pane, ctx); } catch (err) {
-          console.error(err);
-          pane.replaceChildren(h("div.fatal", h("h1", `${v.title} failed to open`), h("p", String(err.message ?? err))));
-        }
-        const ms = performance.now() - t0;
-        if (ms > 300) console.info(`view ${v.id}: mounted in ${ms.toFixed(0)} ms`);
-      };
-      const keys = typeof v.needs === "function" ? v.needs(match) : v.needs ?? [];
-      analyses.ready(keys).catch((err) => console.error(err))
-        .then(() => { if (token === mountToken) requestAnimationFrame(() => setTimeout(mount, 0)); });
-    }
-    viewer.setHidden(!v.builtin);
-    active = v;
-    tabs?.select(v.id);
-    state.set("view", v.id);
-    const u = new URL(location.href);
-    if (v.id === "viewer") u.searchParams.delete("view"); else u.searchParams.set("view", v.id);
-    history.replaceState(null, "", u);
-  }
-
-  tabs = createTabs(tabsEl, views, { onSelect: showView, groupStarts: new Set(groupStarts) });
+  host.setTabs(createTabs(tabsEl, views, { onSelect: host.show, groupStarts: new Set(groupStarts) }));
   if (views.length < 2) { tabsEl.classList.add("single"); document.body.classList.add("one-view"); }
-  showView(params.get("view") ?? "viewer");
+  host.show(params.get("view") ?? "viewer");
 
-  bindKeys({ player, state, viewer, isViewerActive: () => active?.id === "viewer" });
+  bindKeys({ player, state, viewer, isViewerActive: () => host.active()?.id === "viewer" });
   // Renames reach the worker; without one, the analyses are computed in idle time while the
   // video is paused (prewarm.js), so opening a stats tab later is instant.
   analyses.bind(state, { canRun: () => player.paused });
@@ -184,8 +141,7 @@ async function main() {
   if (!st.playlist) await restoring;
 
   // Video last: the UI is usable before the (big) proxy starts loading.
-  const proxy = match.video.proxy?.path ?? null;
-  player.clock.load(params.get("video") ?? (proxy ? `/${proxy}` : null));
+  player.clock.load(videoUrl(match, params).url);
 
   // Handy in the console.
   Object.assign(window, { padel: { match, player, state, ctx, viewer, analyses } });

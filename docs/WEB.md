@@ -84,7 +84,7 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
    ├─ Viewer (viewer/viewer.js): builds the Viewer tab and subscribes to "frame"
    │     Overlay (canvas) · Minimap (SVG) · Timeline (rally ribbon) · Controls · side panels
    │
-   └─ views from views/registry.js, mounted into their own tab panes with ctx
+   └─ views from views/registry.js, mounted into their own tab panes with ctx (ui/viewhost.js)
 ```
 
 * **One clock.** Nothing reads `video.currentTime` except `MediaClock`. If the proxy is missing
@@ -106,7 +106,9 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
   to 0.25 s from the clip start counts as arrived, so frame-snapping seeks cannot loop.
 * **State** (`ui/store.js`): a flat key/value store with change events. `condensed`, `rate`,
   `muted`, `padBefore`, `padAfter` and `layers` persist in localStorage (`padel.ui.v1`);
-  `filters` and `view` do not. The app also emits the signal `"players"` after a rename.
+  `filters` does not. The app also emits the signals `"players"` after a rename and `"results"`
+  after a corrected rally. The filter semantics (defaults, `rallyPasses`, `filtersActive`) are in
+  `ui/rallyfilter.js`.
 * **Overlay coordinates.** Layers draw in source-video pixels (`match.video.source`, 1920×1080).
   The overlay computes the letterboxed rect of the `object-fit: contain` video inside the stage and
   sets one canvas transform, so a layer never scales anything itself. `f.px(court)` and
@@ -168,23 +170,28 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
 | `web/calibrate.html`, `js/calibrate.js`, `css/calibrate.css` | court calibration for a new match: click landmarks on `work/<id>/calib/background.jpg`, live homography preview, save (docs/CALIBRATION.md "New match") |
 | `web/js/views/pipeline.js` | Pipeline tab: stage states, coverage, Astra usage, calibration, fuse report counts (`/api/status`) |
 | `web/css/app.css` | all shell + viewer styles; design tokens at the top (`--team-a`, `--ball`, ...) |
-| `web/js/app.js` | boot: match list, load, header (match picker, tabs, scoreboard), view registry, ctx |
+| `web/js/app.js` | boot: match list, load, header (match picker, tabs, scoreboard), view registry, ctx, deep-link restore |
+| `web/js/ui/viewhost.js` | tab panes: unmount, "Computing …" note, wait for `needs`, mount on the next frame, `?view` |
 | `web/js/ui/tabs.js` | tab bar: groups, overflow into a "More" menu |
 | `web/js/model.js`, `config.js` | data model loader and central config (owned by the data model, see SCHEMA.md) |
 | `web/js/viewer/clock.js` | `MediaClock`: video or simulated time; play/pause/seek/rate/step |
 | `web/js/viewer/player.js` | `Player`: rAF loop, playlist enforcement, rally navigation, `facade()` for views |
-| `web/js/viewer/playlist.js` | pure: `rallyPasses`, `clipsForRallies`, `clipsForSegments`, `clipIndexAt`, ... |
+| `web/js/viewer/playlist.js` | pure: `clipsForRallies`, `clipsForSegments`, `clipIndexAt`, `nextClip`, ... |
 | `web/js/viewer/overlay.js` | overlay canvas and the `LAYERS` registry |
+| `web/js/balltrail.js` | pure: the ball in image space as the overlay draws it, `ballTrail` and `ballMarker(match, t)` |
 | `web/js/viewer/minimap.js` | top-down court SVG (geometry from `COURT`/`ZONES`) |
 | `web/js/viewer/timeline.js` | rally ribbon: layout, playhead, game ticks (labels thinned to fit), unsure / corrected styling, hover tooltip, click/drag seek |
 | `web/js/viewer/balltrack.js` | `hasBallTrack(match, rally)`: does the ball track cover this rally |
 | `web/js/confidence.js` | pure: winner / score confidence, `isTentative`, `isCorrected`, the methods' candidates |
 | `web/js/score.js` | pure: padel score tally (`rescore` after corrections, `goldenForSet`); port `pipeline/score.py` |
 | `web/js/corrections.js` | pure: result fields, apply / revert / restore in place, override-layer changes, `persist` |
-| `web/js/viewer/controls.js` | transport bar, icons, speeds |
+| `web/js/viewer/controls.js` | transport bar, icons |
+| `web/js/viewer/speed.js` | playback speeds, step faster / slower, slow motion (Viewer and Rally replay) |
 | `web/js/viewer/keyboard.js` | global shortcuts |
 | `web/js/viewer/viewer.js` | Viewer tab: assembles the parts above plus the side panels |
-| `web/js/ui/*.js` | `dom` (h/svg/format helpers), `emitter`, `store`, `filters`, `scoreboard`, `players` (rename), `results` (correct a rally result), `names` (short names), `tooltip`, `toast` (with an optional action), `help`, `urlstate` (deep links), `share` (clipboard, file download), `csv` (CSV tables) |
+| `web/js/viewer/rallycard.js`, `banner.js` | the "On court" rally card (shot list, result editor, review link); the playlist banner on the picture |
+| `web/js/ui/*.js` | `dom` (the shell's h/svg, format helpers, `ensureStylesheet`), `emitter`, `store`, `rallyfilter`, `filters`, `scoreboard`, `players` (rename), `results` (correct a rally result), `names` (short names), `tooltip`, `toast` (with an optional action), `help`, `keys` (shared shortcut-handler pieces), `urlstate` (deep links, `videoUrl`), `viewhost`, `tabs`, `share` (clipboard, file download), `csv` (CSV tables) |
+| `web/js/views/kit/*.js` | the views' building blocks: `dom` (`hAttr`, `s`: attribute-setting, unlike ui/dom.js `h`), `format`, `labels`, `tooltip` (`.pv-tip`), `play`, `controls` (chips, sections, tiles, export bar), `court` (SVG court, markers, heat ramp), `outcomes`, `lifecycle`, `uncertainty` |
 | `web/js/ballpath.js` | pure: ball samples, runs (break at gaps and flight changes), confidence pieces (`CONFIDENT` = 0.5), net crossing, a shot's own flight |
 | `web/js/views/camera3d.js` | pure: orbit perspective camera, near-plane clipping, the orbit view of the calibrated video camera |
 | `web/js/views/replay.js`, `replayscene.js`, `videoinset.js` | Rally Replay view; scene data and the canvas renderer; the synced video inset |

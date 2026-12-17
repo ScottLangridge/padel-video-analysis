@@ -5,7 +5,7 @@
 // algorithm: hall floor, court, lines, far glass, shadows, contacts, ball path, players and the
 // ball sorted by depth, then the edges of the glass nearest the camera.
 
-import { COURT } from "../config.js";
+import { COURT, BALL_COLOURS } from "../config.js";
 import { sampleTrack } from "../model.js";
 import { ballSamples, ballRuns, confidencePieces, ballAt, isConfident, inBallWindow } from "../ballpath.js";
 import { projectSegment, projectPolygon } from "./camera3d.js";
@@ -15,8 +15,8 @@ import { shortName } from "../ui/names.js";
 export const COLOURS = {
   hall: "#0b1418", apron: "#12262d", court: "#1e4c63", line: "rgba(240,248,246,0.85)",
   glassFill: "rgba(150,210,235,0.07)", glassEdge: "rgba(170,225,245,0.55)", mesh: "rgba(170,190,195,0.35)",
-  net: "rgba(225,235,232,0.9)", ball: "#e4f25c", in: "#5fd39a", out: "#ff5d5d", unknown: "#b9c4c2",
-  wall: "#8fd3ff", netHit: "#f18a59", text: "#eef4f2",
+  net: "rgba(225,235,232,0.9)", ball: BALL_COLOURS.ball, in: BALL_COLOURS.in, out: BALL_COLOURS.out, unknown: BALL_COLOURS.unknown,
+  wall: BALL_COLOURS.wall, netHit: BALL_COLOURS.netHit, text: "#eef4f2",
 };
 
 /** Seconds of bright trail behind the ball. */

@@ -1,4 +1,6 @@
 // Tiny DOM + formatting helpers shared by the shell and the viewer.
+// h() / svg() here are the shell's builders; the analysis views use views/kit/dom.js hAttr() / s(),
+// which set attributes instead of properties (the header there lists the differences).
 
 /** h("div.cls#id", {attrs, on: {click}}, ...children) -> HTMLElement */
 export function h(spec, attrs = {}, ...children) {
@@ -62,6 +64,19 @@ export function fmtDuration(d) {
 }
 
 export const clamp = (v, a, b) => Math.min(b, Math.max(a, v));
+
+/**
+ * Load a stylesheet once, in the browser (a no-op in Node): a <link data-<marker>> in <head>,
+ * href resolved against `base` (the caller's import.meta.url).
+ */
+export function ensureStylesheet(relUrl, base, marker) {
+  if (typeof document === "undefined" || document.querySelector(`link[data-${marker}]`)) return;
+  const link = document.createElement("link");
+  link.rel = "stylesheet";
+  link.href = new URL(relUrl, base).href;
+  link.setAttribute(`data-${marker}`, "");
+  document.head.append(link);
+}
 
 /** Is the keyboard focus in a text field (so global shortcuts must stay quiet)? */
 export function isTyping(target = document.activeElement) {

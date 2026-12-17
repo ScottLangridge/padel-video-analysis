@@ -5,7 +5,7 @@
 // with the time. Overlay, minimap, timeline and views all hang off that one event, so
 // they stay in sync and nothing polls on its own timer.
 //
-// Events: frame(t), rally(rally|null), playlist({clips, custom, empty}), playlistEnd,
+// Events: frame(t), rally(rally|null), playlist({clips, custom, empty}),
 //         notice(text), play, pause, seek(t), rate(r), source({hasVideo, error})
 //
 // An empty clip list is never installed: condensed mode with no matching rally plays
@@ -15,9 +15,8 @@
 import { Emitter } from "../ui/emitter.js";
 import { rallyAt, nextRally, prevRally } from "../model.js";
 import { MediaClock } from "./clock.js";
-import {
-  rallyPasses, clipsForRallies, clipsForSegments, clipIndexAt, nextClip, prevClip, filtersActive,
-} from "./playlist.js";
+import { clipsForRallies, clipsForSegments, clipIndexAt, nextClip, prevClip } from "./playlist.js";
+import { rallyPasses, filtersActive } from "../ui/rallyfilter.js";
 
 /** Seconds around a skip target that count as "arrived" (several frames at 25 fps). */
 const SKIP_TOLERANCE = 0.25;
@@ -38,7 +37,6 @@ export class Player extends Emitter {
     this.ended = false;       // the playlist played to its end (cleared by play/seek)
     this._skipTarget = null;  // last clip start the loop seeked to (skip hysteresis)
     this._rally = undefined;
-    this._lastT = -1;
 
     const rebuild = () => { if (!this.custom) this.rebuild(); };
     for (const k of ["condensed", "filters", "padBefore", "padAfter"]) state.on(k, rebuild);
@@ -176,13 +174,12 @@ export class Player extends Emitter {
       } else {
         const c = nextClip(this.clips, t - 1e-3);
         if (c) { this._skipTarget = c.t0; this.clock.seek(c.t0); t = c.t0; }
-        else { this.clock.pause(); this._setEnded(true); this.emit("playlistEnd"); }
+        else { this.clock.pause(); this._setEnded(true); }
       }
     }
     this.emit("frame", t);
     const r = this.rallyNow(t);
     if (r !== this._rally) { this._rally = r; this.emit("rally", r); }
-    this._lastT = t;
   }
 
   destroy() { cancelAnimationFrame(this._raf); this.clock.destroy?.(); }

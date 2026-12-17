@@ -6,7 +6,7 @@
 //   inset.sync(t)  on every Player frame;  inset.setVisible(bool);  inset.destroy()
 //
 // syncStep (pure) decides what the inset video must do; tests/views/videoinset.mjs checks it.
-import { h } from "./common.js";
+import { hAttr } from "./kit/dom.js";
 
 /** Drift limits (s): above HARD the inset seeks; between SOFT and HARD its rate is nudged. */
 export const SYNC = { hard: 0.35, soft: 0.06, paused: 0.04, gain: 1.0, maxNudge: 0.12 };
@@ -48,11 +48,11 @@ export const clampPos = (p) => ({ x: Math.max(0, Math.min(1, Number.isFinite(p?.
  */
 export function createVideoInset(stage, ctx, { pos = { x: 1, y: 1 }, onMove = () => {}, onClose = () => {} } = {}) {
   let p = clampPos(pos), visible = true, src = null, offset = 0;
-  const video = h("video.pv-inset-video", { muted: true, playsinline: true, preload: "auto", disablePictureInPicture: true, "aria-hidden": "true" });
+  const video = hAttr("video.pv-inset-video", { muted: true, playsinline: true, preload: "auto", disablePictureInPicture: true, "aria-hidden": "true" });
   video.muted = true;
-  const close = h("button.pv-inset-close", { type: "button", title: "Hide the video inset", "aria-label": "Hide the video inset" }, "×");
-  const label = h("span.pv-inset-label", "Video");
-  const box = h("div.pv-inset", { title: "The real footage, in sync. Drag to move." }, video, label, close);
+  const close = hAttr("button.pv-inset-close", { type: "button", title: "Hide the video inset", "aria-label": "Hide the video inset" }, "×");
+  const label = hAttr("span.pv-inset-label", "Video");
+  const box = hAttr("div.pv-inset", { title: "The real footage, in sync. Drag to move." }, video, label, close);
   box.hidden = true;
   stage.append(box);
 

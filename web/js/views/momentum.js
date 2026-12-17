@@ -4,9 +4,13 @@
 // follows the video.
 import { run } from "../analyses/index.js";
 import { END_REASON_LABELS } from "../config.js";
-import {
-  h, s, clear, chips, section, empty, play, showTip, hideTip, teamName, teamColour, fmtTime, fmtNum, legend, listen,
-} from "./common.js";
+import { hAttr, s, clear } from "./kit/dom.js";
+import { fmtTime, fmtNum } from "./kit/format.js";
+import { teamName, teamColour } from "./kit/labels.js";
+import { showTip, hideTip } from "./kit/tooltip.js";
+import { play } from "./kit/play.js";
+import { chips, section, empty, legend } from "./kit/controls.js";
+import { listen } from "./kit/lifecycle.js";
 import { setOf, rallyLineup, lineupKey, pairName, rallyTeamLabel, setsLabel } from "../analyses/lineups.js";
 import { isTentative, winnerConfidence, confText } from "../confidence.js";
 
@@ -27,9 +31,9 @@ export default function momentumView() {
     const pairOf = (seg, t) => (rotating ? pairName(match, seg.teams[t]) : teamName(match, t));
     for (const seg of R.segments) {
       const run_ = seg.longestRun;
-      root.append(h("div.pv-mom-seg",
-        rotating ? h("div.pv-mom-seg-title", `${setsLabel(seg.sets) || "Line-up"}: ${pairOf(seg, "A")} vs ${pairOf(seg, "B")}`) : null,
-        h("div.pv-tiles",
+      root.append(hAttr("div.pv-mom-seg",
+        rotating ? hAttr("div.pv-mom-seg-title", `${setsLabel(seg.sets) || "Line-up"}: ${pairOf(seg, "A")} vs ${pairOf(seg, "B")}`) : null,
+        hAttr("div.pv-tiles",
           tile(`${pairOf(seg, "A")} points`, fmtNum(seg.pointsWon.A.v), teamColour("A")),
           tile(`${pairOf(seg, "B")} points`, fmtNum(seg.pointsWon.B.v), teamColour("B")),
           tile(`Biggest lead, ${pairOf(seg, "A")}`, fmtNum(seg.maxLead.A.v)),
@@ -37,7 +41,7 @@ export default function momentumView() {
           tile("Longest run", run_ ? `${run_.n} (${pairOf(seg, run_.team)})` : "n/a"),
           tile("Lead changes", fmtNum(seg.leadChanges.v)))));
     }
-    root.append(h("div.pv-toolbar", chips("X axis", [{ id: "time", label: "Match time" }, { id: "rally", label: "Point number" }], state.axis,
+    root.append(hAttr("div.pv-toolbar", chips("X axis", [{ id: "time", label: "Match time" }, { id: "rally", label: "Point number" }], state.axis,
       (v) => { state.axis = v; render(ctx); })));
 
     const W = 960, H = 320, padL = 44, padR = 16, padT = 18, padB = 34;
@@ -147,11 +151,11 @@ export default function momentumView() {
     svgEl.append(hit);
 
     root.append(section("Point differential",
-      h("div.pv-card", svgEl,
+      hAttr("div.pv-card", svgEl,
         legend([{ colour: teamColour("A"), label: rotating ? "the first pair of the line-up won the point" : `${teamName(match, "A")} won the point` },
                 { colour: teamColour("B"), label: rotating ? "the second pair won it" : `${teamName(match, "B")} won the point` },
                 { svg: s("svg", { viewBox: "-6 -6 12 12", width: 12, height: 12 }, s("circle", { r: 3.5, fill: "none", stroke: "currentColor", "stroke-width": 1.6 })), label: "unsure result" }]),
-        h("p.pv-note", rotating
+        hAttr("p.pv-note", rotating
           ? "Partners changed during the match, so the differential restarts at 0 for each line-up (the labels above each part say which pair is up and which is down). "
           : `Up a step = ${teamName(match, "A")} won the point, down = ${teamName(match, "B")}. `,
           `Only points count: lets, rallies that were not a point and unknown winners are skipped. Hover for details, click to play the rally.${state.axis === "time" ? " The vertical line follows the video." : ""}`))));
@@ -170,7 +174,7 @@ export default function momentumView() {
     needs: ["momentum"],   // analyses/jobs.js keys; the shell waits for them
     title: "Momentum",
     mount(el, ctx) {
-      root = h("div.pv-view.pv-momentum-view"); el.append(root); render(ctx);
+      root = hAttr("div.pv-view.pv-momentum-view"); el.append(root); render(ctx);
       let last = 0;
       offs.push(listen(ctx, "frame", (t) => { const now = performance.now(); if (now - last > 250) { last = now; updatePlayhead(t); } }));
     },
@@ -179,5 +183,5 @@ export default function momentumView() {
 }
 
 function tile(label, value, colour) {
-  return h("div.pv-tile", h("div.pv-tile-label", colour ? h("i.pv-dot.pv-dot-sq", { style: { background: colour } }) : null, label), h("div.pv-tile-value", value));
+  return hAttr("div.pv-tile", hAttr("div.pv-tile-label", colour ? hAttr("i.pv-dot.pv-dot-sq", { style: { background: colour } }) : null, label), hAttr("div.pv-tile-value", value));
 }

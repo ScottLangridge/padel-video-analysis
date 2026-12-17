@@ -19,9 +19,3 @@ export function hasBallTrack(match, rally, minSamples = 3) {
   cache.set(rally, ok);
   return ok;
 }
-
-/** Share of rallies with a ball track (for a summary line), 0..1, or null without rallies. */
-export function ballCoverage(match) {
-  const rs = match?.rallies ?? [];
-  return rs.length ? rs.filter((r) => hasBallTrack(match, r)).length / rs.length : null;
-}

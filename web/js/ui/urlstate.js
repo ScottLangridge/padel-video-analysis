@@ -37,6 +37,16 @@ export function buildUrl(base, state = {}) {
   return u.toString();
 }
 
+/**
+ * The video the app plays for a match: the proxy (match.video.proxy.path), unless the dev aids
+ * ?video=<url> / ?video_offset=<s> say otherwise. Returns { url (null without a proxy), offset }.
+ */
+export function videoUrl(match, search) {
+  const p = search instanceof URLSearchParams ? search : new URLSearchParams(search ?? "");
+  const proxy = match.video?.proxy?.path ?? null;
+  return { url: p.get("video") ?? (proxy ? `/${proxy}` : null), offset: Number(p.get("video_offset")) || 0 };
+}
+
 /** The link to the moment on screen: match, view, t, the rally on screen and the playlist playing. */
 export function momentUrl(base, { match, view, t, rally, playlist }) {
   return buildUrl(base, { match, view: view ?? "viewer", t, rally: rally ?? null, playlist: playlist ?? null });

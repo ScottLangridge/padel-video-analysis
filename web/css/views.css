@@ -107,7 +107,6 @@ tr.pv-play { text-decoration: none; }
 .pv-tile { background: var(--pv-surface); border: 1px solid var(--pv-line); border-radius: var(--pv-r-md); padding: 10px 12px; }
 .pv-tile-label { font-size: 12px; color: var(--pv-muted); display: flex; align-items: center; gap: 6px; }
 .pv-tile-value { font-size: 22px; font-weight: 600; margin-top: 2px; font-variant-numeric: tabular-nums; }
-.pv-tile-sub { font-size: 11px; color: var(--pv-faint); }
 
 /* ------------------------------------------------------------ charts */
 .pv-chart, .pv-minibars { width: 100%; height: auto; display: block; overflow: visible; }
@@ -191,7 +190,6 @@ tr.pv-play { text-decoration: none; }
 .pv-pships th[scope="row"] { min-width: 220px; }
 .pv-pair-tags { display: inline-flex; gap: 12px; flex-wrap: wrap; }
 .pv-sub { font-size: 11px; color: var(--pv-muted); margin-top: 1px; }
-.pv-muted { color: var(--pv-muted); }
 .pv-unsure { color: var(--pv-text, #e3ecea); }
 .pv-wl-cell { display: flex; align-items: center; gap: 10px; min-width: 200px; }
 .pv-wl { position: relative; flex: 1; height: 10px; border-radius: 3px; background: var(--pv-line); overflow: hidden; }
@@ -368,7 +366,7 @@ tr.pv-play { text-decoration: none; }
 .pv-tile-sub { font-size: 11px; color: var(--muted, #8a93a3); margin-top: 2px; }
 .pv-pc-list.descr .pv-pc-list-title { color: var(--muted, #8a93a3); }
 
-/* ------------------------------------------------------------ uncertainty of a rate (common.js withUncertainty) */
+/* ------------------------------------------------------------ uncertainty of a rate (views/kit/uncertainty.js withUncertainty) */
 .pv-ci { display: block; position: relative; height: 3px; margin: 3px 0 0 auto; width: 64px; max-width: 100%;
   background: var(--pv-line); border-radius: 2px; }
 .pv-ci-range { position: absolute; top: 0; bottom: 0; background: var(--pv-muted); opacity: .55; border-radius: 2px; }

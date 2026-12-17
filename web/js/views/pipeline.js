@@ -3,7 +3,9 @@
 // incomplete from file mtimes), data coverage (players, ball, rallies, Astra chunks), the Astra
 // usage totals from the cached answers, calibration quality and the fuse report's counts.
 // Read-only: the commands to run are shown, nothing is started from the browser.
-import { h, clear, section, empty, tile, fmtNum } from "./common.js";
+import { hAttr, clear } from "./kit/dom.js";
+import { fmtNum } from "./kit/format.js";
+import { section, empty, tile } from "./kit/controls.js";
 
 const STATE_LABEL = { fresh: "done", stale: "stale", missing: "not run", incomplete: "incomplete" };
 const KIND_LABEL = { local: "local", astra: "Astra (credits)", needs_astra: "needs Astra" };
@@ -20,17 +22,17 @@ export default function pipelineView() {
   let root = null, seq = 0;
 
   function stagesTable(st) {
-    return h("div.pv-table-wrap", h("table.pv-table.pv-pipe-table",
-      h("thead", h("tr", h("th", "Stage"), h("th", "Kind"), h("th", "State"), h("th", "Why"), h("th", "Outputs"))),
-      h("tbody", st.stages.map((s) => {
+    return hAttr("div.pv-table-wrap", hAttr("table.pv-table.pv-pipe-table",
+      hAttr("thead", hAttr("tr", hAttr("th", "Stage"), hAttr("th", "Kind"), hAttr("th", "State"), hAttr("th", "Why"), hAttr("th", "Outputs"))),
+      hAttr("tbody", st.stages.map((s) => {
         const outs = s.outputs.filter((o) => o.exists);
         const newest = outs.map((o) => o.mtime).sort().at(-1);
-        return h("tr", { dataset: { stage: s.name } },
-          h("td", h("strong", s.name)),
-          h("td.pv-muted", KIND_LABEL[s.kind] ?? s.kind),
-          h("td", h(`span.pv-pipe-state.pv-pipe-${s.state}`, STATE_LABEL[s.state] ?? s.state)),
-          h("td.pv-pipe-why", s.why),
-          h("td.pv-muted", { title: s.outputs.map((o) => `${o.path}${o.exists ? ` (${size(o.bytes)}, ${o.mtime})` : " (missing)"}`).join("\n") },
+        return hAttr("tr", { dataset: { stage: s.name } },
+          hAttr("td", hAttr("strong", s.name)),
+          hAttr("td.pv-muted", KIND_LABEL[s.kind] ?? s.kind),
+          hAttr("td", hAttr(`span.pv-pipe-state.pv-pipe-${s.state}`, STATE_LABEL[s.state] ?? s.state)),
+          hAttr("td.pv-pipe-why", s.why),
+          hAttr("td.pv-muted", { title: s.outputs.map((o) => `${o.path}${o.exists ? ` (${size(o.bytes)}, ${o.mtime})` : " (missing)"}`).join("\n") },
             outs.length ? `${outs.length}/${s.outputs.length} · ${size(outs.reduce((a, o) => a + (o.bytes ?? 0), 0))}${newest ? ` · ${ago(newest)}` : ""}` : "none"));
       }))));
   }
@@ -39,7 +41,7 @@ export default function pipelineView() {
     const c = st.coverage ?? {}, v = c.video_s;
     const pct = (x) => (v && x != null ? `${Math.round(100 * x / v)} % of the video` : "");
     const m = c.match;
-    return h("div.pv-tiles",
+    return hAttr("div.pv-tiles",
       tile("Video", v ? `${Math.round(v / 60)} min` : "?", st.title ?? st.match),
       tile("Player tracks", c.players ? `${fmtNum(c.players.pct_all4_with_interp_when_on_court, "dec1")} %` : "none",
         c.players ? `all 4 tracked when on court · to ${Math.round(c.players.tracked_to_s / 60)} min` : "players stage not run"),
@@ -53,29 +55,29 @@ export default function pipelineView() {
   function astraCard(st) {
     const u = st.astra_usage ?? {};
     const kinds = Object.entries(u.by_kind ?? {}).sort((a, b) => b[1].input_tokens - a[1].input_tokens);
-    return h("div.pv-card",
-      h("div.pv-tiles",
+    return hAttr("div.pv-card",
+      hAttr("div.pv-tiles",
         tile("Calls", fmtNum(u.calls ?? 0), "cached answers, paid once"),
         tile("Input tokens", kTok(u.input_tokens), `${kTok(u.cached_input_tokens)} of them cached`),
         tile("Output tokens", kTok(u.output_tokens))),
-      kinds.length ? h("p.pv-note", "By kind: ", kinds.map(([k, x]) => `${k} ${x.calls} (${kTok(x.input_tokens)} in)`).join(" · ")) : null);
+      kinds.length ? hAttr("p.pv-note", "By kind: ", kinds.map(([k, x]) => `${k} ${x.calls} (${kTok(x.input_tokens)} in)`).join(" · ")) : null);
   }
 
   function calibrationCard(st, id) {
     const c = st.calibration ?? {};
-    const link = h("a", { href: `/calibrate.html?match=${encodeURIComponent(id)}` }, "Open the calibration page");
-    return h("div.pv-card",
-      h("p.pv-note", c.reprojection_error_px != null
+    const link = hAttr("a", { href: `/calibrate.html?match=${encodeURIComponent(id)}` }, "Open the calibration page");
+    return hAttr("div.pv-card",
+      hAttr("p.pv-note", c.reprojection_error_px != null
         ? `Landmark fit ${c.reprojection_error_px} px RMS, drift over the match ${c.drift_max_px ?? "?"} px, confidence ${c.confidence ?? "?"}.`
         : "Not calibrated yet."),
-      c.reuse ? h("p.pv-note", `Same-camera check: ${c.reuse}`) : null,
-      h("p.pv-note", c.guides ? "Guide lines exist" : "No guide lines", c.points ? " · clicked landmarks saved" : "", " · ", link));
+      c.reuse ? hAttr("p.pv-note", `Same-camera check: ${c.reuse}`) : null,
+      hAttr("p.pv-note", c.guides ? "Guide lines exist" : "No guide lines", c.points ? " · clicked landmarks saved" : "", " · ", link));
   }
 
   async function render(ctx) {
     const my = ++seq;
     const id = ctx.state?.get?.("matchId") ?? ctx.match.id;
-    clear(root).append(h("p.pv-note", "Reading the pipeline state…"));
+    clear(root).append(hAttr("p.pv-note", "Reading the pipeline state…"));
     let st;
     try {
       const r = await fetch(`/api/status?match=${encodeURIComponent(id)}`, { cache: "no-store" });
@@ -86,27 +88,27 @@ export default function pipelineView() {
       return;
     }
     if (my !== seq || !root) return;
-    const refresh = h("button.pv-btn", { type: "button" }, "Refresh");
+    const refresh = hAttr("button.pv-btn", { type: "button" }, "Refresh");
     refresh.addEventListener("click", () => render(ctx));
     const pending = st.stages.filter((s) => s.state !== "fresh");
     const fr = st.fuse_report?.counts ?? [];
     clear(root).append(
       section("Pipeline",
-        h("div.pv-pipe-head", h("p.pv-note", `State of every stage for ${st.match}, from file times (${ago(st.generated)}). `,
+        hAttr("div.pv-pipe-head", hAttr("p.pv-note", `State of every stage for ${st.match}, from file times (${ago(st.generated)}). `,
           pending.length ? `${pending.length} stage${pending.length === 1 ? "" : "s"} not done.` : "Everything is up to date."), refresh),
         stagesTable(st),
-        h("p.pv-note", "Run what is missing: ", h("code", `python3 pipeline/run.py all --match ${st.match}`),
-          " (asks before spending Astra credits; ", h("code", "--no-astra"), " skips them).")),
+        hAttr("p.pv-note", "Run what is missing: ", hAttr("code", `python3 pipeline/run.py all --match ${st.match}`),
+          " (asks before spending Astra credits; ", hAttr("code", "--no-astra"), " skips them).")),
       section("Coverage", coverageTiles(st)),
       section("Astra usage", astraCard(st)),
       section("Calibration", calibrationCard(st, st.match)),
-      fr.length ? section("Fuse report", h("div.pv-card", h("ul.pv-pipe-report", fr.map((x) => h("li", x))),
-        h("p.pv-note", `Full report: ${st.fuse_report.path}`))) : null);
+      fr.length ? section("Fuse report", hAttr("div.pv-card", hAttr("ul.pv-pipe-report", fr.map((x) => hAttr("li", x))),
+        hAttr("p.pv-note", `Full report: ${st.fuse_report.path}`))) : null);
   }
 
   return {
     id: "pipeline", title: "Pipeline",
-    mount(el, ctx) { root = h("div.pv-view.pv-pipeline"); el.append(root); render(ctx); },
+    mount(el, ctx) { root = hAttr("div.pv-view.pv-pipeline"); el.append(root); render(ctx); },
     unmount() { seq++; root?.remove(); root = null; },
   };
 }

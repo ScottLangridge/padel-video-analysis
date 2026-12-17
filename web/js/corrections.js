@@ -13,7 +13,6 @@
 import { readLocalOverrides, writeLocalOverrides, mergePatch } from "./model.js";
 import { DATA_BASE } from "./config.js";
 
-export const TEAM_RESULTS = ["A", "B"];
 const RESULT_KEYS = ["winner_team", "end_reason"];
 /** End reasons a user can pick, in menu order. */
 export const END_REASONS = ["winner", "error", "net", "out_back", "out_left", "out_right", "double_fault", "let", "unknown"];
