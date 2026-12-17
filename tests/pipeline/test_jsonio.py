@@ -8,8 +8,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+import _lib  # noqa: F401  (puts pipeline/ on sys.path)
 import jsonio  # noqa: E402
 
 DOC = {"b": [1, 2.5, None], "a": {"x": "é"}, "n": 0}

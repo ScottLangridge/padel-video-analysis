@@ -6,10 +6,8 @@ Run: python3 tests/pipeline/test_match_arg.py
 import argparse
 import os
 import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+import _lib  # noqa: F401  (puts pipeline/ on sys.path)
 import config as C  # noqa: E402
 
 

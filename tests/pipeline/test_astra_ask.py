@@ -17,8 +17,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+from _lib import ROOT  # also puts pipeline/ on sys.path
 import astra  # noqa: E402
 
 # The exact invocation flags. They are hashed into every cache key: changing them (even dropping

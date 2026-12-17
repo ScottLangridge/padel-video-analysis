@@ -1,12 +1,10 @@
 """Pure pieces of pipeline/ball_export.py on synthetic values: which contacts belong to the point,
 the hit-support score, and the track span (overlap trim, 3D columns only inside flights)."""
-import sys
 import unittest
-from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pipeline"))
+import _lib  # noqa: F401  (puts pipeline/ on sys.path)
 import ball_export as E  # noqa: E402
 from ball_params import P  # noqa: E402
 

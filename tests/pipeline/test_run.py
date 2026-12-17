@@ -16,19 +16,11 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+from _lib import REAL_MATCH, ROOT, TEMP_PREFIX, Checks, skip_part  # also puts pipeline/ on sys.path
 import config as C  # noqa: E402
 import run as R  # noqa: E402
 
-fails = 0
-
-
-def check(cond, msg):
-    global fails
-    if not cond:
-        fails += 1
-        print("  FAIL", msg)
+check = Checks()
 
 
 def test_names():
@@ -53,7 +45,7 @@ def test_wanted():
 
 
 def test_estimate():
-    m = f"zz_runtest_{os.getpid()}"
+    m = f"{TEMP_PREFIX}run-{os.getpid()}"
     d = ROOT / "data" / m
     try:
         d.mkdir(parents=True)
@@ -77,9 +69,9 @@ def test_estimate():
 
 
 def test_fuse_no_astra():
-    m = "court7_2026-12-16"
+    m = REAL_MATCH
     if not (C.work_dir(m) / "players.json").exists() or not (C.work_dir(m) / "rallies_local.json").exists():
-        print("  skip fuse no-Astra test (no work/ files for court7)")
+        skip_part("fuse no-Astra test (no work/ files for court7)")
         return
     import fusion
     from fusion.common import read_json
@@ -106,5 +98,5 @@ def test_fuse_no_astra():
 if __name__ == "__main__":
     for t in (test_names, test_wanted, test_estimate, test_fuse_no_astra):
         t()
-    print("test_run:", "FAILED" if fails else "ok", f"({fails} failures)" if fails else "")
-    sys.exit(1 if fails else 0)
+    print("test_run:", "FAILED" if check.fails else "ok", f"({check.fails} failures)" if check.fails else "")
+    sys.exit(1 if check.fails else 0)

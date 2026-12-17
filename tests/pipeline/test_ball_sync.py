@@ -1,11 +1,10 @@
 """Synthetic timing errors and motion peaks for proxy alignment."""
-import sys
 from pathlib import Path
 from unittest.mock import patch
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pipeline"))
+import _lib  # noqa: F401  (puts pipeline/ on sys.path)
 import ball_sync as sync
 
 
@@ -39,3 +38,4 @@ def test_align():
 if __name__ == "__main__":
     test_phases()
     test_align()
+    print("ok: test_ball_sync")

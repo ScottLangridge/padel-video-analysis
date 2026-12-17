@@ -1,11 +1,11 @@
 """Geometry helpers of tools/ball/diag.py on synthetic values."""
 import sys
 import unittest
-from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2]))
+from _lib import ROOT
+sys.path.insert(0, str(ROOT))
 from tools.ball.diag import along_across, velocity, hint
 
 

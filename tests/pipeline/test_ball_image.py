@@ -1,5 +1,4 @@
 """Local image-space tracking and interpolation on synthetic observations."""
-import sys
 import unittest
 import tempfile
 from types import SimpleNamespace
@@ -8,7 +7,7 @@ from pathlib import Path
 
 import numpy as np
 
-sys.path.insert(0, str(Path(__file__).resolve().parents[2] / "pipeline"))
+import _lib  # noqa: F401  (puts pipeline/ on sys.path)
 import ball_export
 from ball_cache import BallCache, window_tag
 from ball_image import image_samples, contact, _hold, _join, _interpolate

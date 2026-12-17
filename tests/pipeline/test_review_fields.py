@@ -4,11 +4,8 @@ overrides like any rally field. The JS side and the merge parity: tests/model/ru
 
 Run: python3 tests/pipeline/test_review_fields.py
 """
-import sys
-from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+from _lib import ROOT  # also puts pipeline/ on sys.path
 import model as M  # noqa: E402
 
 SYN = ROOT / "data" / "synthetic" / "match.json"
