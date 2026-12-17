@@ -6,8 +6,20 @@ racket hit to the next) as a piecewise 3D ballistic path through the calibrated 
 has floor bounces, glass/fence rebounds and net contacts. The output is a 25 Hz track, the contact
 events (bounce with in/out, wall with which wall, net, hit) and an outcome guess per flight. The
 stage runs on the CPU only (OpenCV, numpy, scipy, and a 44 k-parameter torch CNN).
-`pipeline/ball_flight.py` contains the flight model and the fitter. `pipeline/ball_verify.py`
-contains the candidate verifier (v3), a tiny CNN that scores "is this candidate the ball".
+
+| module | role |
+|---|---|
+| `pipeline/ball.py` | the stage's CLI (`track`, `hits`, `export`) |
+| `pipeline/ball_camera.py` | the calibrated camera (vectorised `model.py` lens) and the candidate search region |
+| `pipeline/ball_detect.py` | candidates (Method §1), their window caches, the `Cands` container |
+| `pipeline/ball_verify.py` | the candidate verifier (v3), a tiny CNN that scores "is this candidate the ball" (§1b) |
+| `pipeline/ball_seeds.py` | 2D tracklets and 3D seed segments (§2) |
+| `pipeline/ball_flight.py` | the flight model and the fitter (§3) |
+| `pipeline/ball_rally.py` | per rally: flights between the hits, hit support; `track` and `hits` over the match |
+| `pipeline/ball_export.py` | rally records → `ball.json` (track, events, flights) |
+| `pipeline/ball_image.py`, `ball_sync.py` | the image track of the video overlay and its proxy sync |
+| `pipeline/ball_cache.py`, `ball_params.py`, `court.py` | the `work/<m>/ball/` file layout, the tracker parameters, court and physics constants |
+| `tools/ball/` | research tools: eye-check sheets, verifier training, the blind label set, marker diagnosis (docs/BALL_BENCH.md) |
 
 ```
 .venv/bin/python pipeline/ball_verify.py score          # verifier score of every cached candidate (parallel, resumable)
@@ -15,7 +27,7 @@ contains the candidate verifier (v3), a tiny CNN that scores "is this candidate 
 .venv/bin/python pipeline/ball.py track --rallies r031  # some rallies
 .venv/bin/python pipeline/ball.py hits                  # hit-support test on existing records (track runs it itself)
 .venv/bin/python pipeline/ball.py export                # rally checkpoints -> work/<match>/ball.json
-.venv/bin/python pipeline/ball.py check --rallies r031  # eye-check sheets -> work/ball_check/v3/check_r031_{s,e}.jpg
+.venv/bin/python -m tools.ball.check --rallies r031     # eye-check sheets -> work/ball_check/v3/check_r031_{s,e}.jpg
 ```
 
 For a new match, run `ball.py track` then `ball.py export`. Tracking scores missing candidate
@@ -24,10 +36,14 @@ and can take hours on a full match. For a faster first pass, `ball.py track --sk
 uses any existing scores and skips missing ones. To add image tracking later, run
 `ball_verify.py score` followed by `ball.py export` and fuse again. The verifier weights are
 `pipeline/models/ball_verifier.pt` (180 KB). To retrain them (weak labels from a v2-style run,
-see Method §1b): `ball_verify.py dataset` then `ball_verify.py train` (~25 min of decoding and
-~5 min of training on this machine).
+see Method §1b): `python -m tools.ball.verifier_train dataset` then `... train` (~25 min of
+decoding and ~5 min of training on this machine). Training reads the frozen v2 records in
+`work/<match>/ball/rallies_v2/`.
 
-Options: `--match` (default court7_2026-12-16) and `--workers` (default 6 processes).
+Options: `--match` (default: the only match, `config.default_match`) and `--workers` (default 6
+processes). Match facts the stage reads from `data/<match>/match_config.json` `ball`:
+`burned_in_masks` (logo overlays the candidate search skips, as fractions of the frame) and
+`verifier_holdout_rallies` (never used to train the verifier).
 
 Inputs:
 - the source video: `video.source.path` of `data/<match>/match_config.json` (pipeline/config.py).
@@ -102,8 +118,8 @@ does not measure the 3D flights behind the stats.
 | `cands/cands_<t0>_<t1>.npz` | raw candidates of a rally window (`start_s − 1` .. `end_s + 1`): frame, u, v, size, peak/mean difference, colour, crowd |
 | `verif/verif_<t0>_<t1>.npy` | verifier score per candidate of the window (file row order); `WEAK` (0.15) for candidates below the peak-difference floor, NaN at the window edges |
 | `rallies/<rally id>.json` | the rally record: flights with fitted path (`chain`), contacts, outcome, inlier frames and their verifier scores, contact evidence, quality flags, timing (or `{"id", "error"}`) |
-| `rallies_v2/` | the v2 records, kept for comparison (not read by the stage) |
-| `verif_train/<rally id>.npz` | verifier training crops and weak labels (`ball_verify.py dataset`; 2 GB, can be deleted) |
+| `rallies_v2/` | the v2 records, kept for comparison (not read by the stage; verifier training reads them) |
+| `verif_train/<rally id>.npz` | verifier training crops and weak labels (`tools.ball.verifier_train dataset`; 2 GB, can be deleted) |
 | `track.log` | log of the full run |
 
 ### `work/<match>/ball.json` (`padel-ball/2`)
@@ -240,7 +256,7 @@ A tiny CNN scores each candidate: P(this blob is the ball in play).
   for validation; 120 k training samples (24 k positive). 5 epochs, AdamW, flips; ~4 min.
 - Held-out rallies (weak labels): at 0.5, precision 0.96 and recall 0.98; 0.3 % of in-person
   negatives score ≥ 0.5.
-- Hand check (`ball_verify.py sheet`, `work/ball_check/v3/verifier_check.jpg`): 40 decisions on
+- Hand check (`tools.ball.verifier_train sheet`, `work/ball_check/v3/verifier_check.jpg`): 40 decisions on
   the evaluation rallies, 2 high and 2 low per rally among candidates with q ≥ 0.15. Of 20 scored
   ≥ 0.5: 14 on a ball, 3 not (2 shoes, people behind the fence), 3 unclear. Of 20 scored < 0.5:
   19 not a ball, 1 unclear. So real precision at 0.5 is ~70–82 % (lower than the weak labels
@@ -490,7 +506,7 @@ footage with labels from the tracker.
 
 Rallies: the five v2 evaluation rallies (r018, r019, r027, r028, r031) and the five v2 spot-check
 rallies (r075, r123, r162, r165, r191). None of them was used to train the verifier. For each
-version, `ball.py check` draws 12 random 25 Hz samples with conf ≥ 0.5 per rally (seed 0; the
+version, `tools.ball.check` draws 12 random 25 Hz samples with conf ≥ 0.5 per rally (seed 0; the
 draws differ because the confident sets differ) and a 3-frame strip at every reported contact.
 Every crop was judged by eye. Sheets: `work/ball_check/v3/v2/` and `work/ball_check/v3/v3/`.
 
