@@ -22,6 +22,33 @@ const BALL = "#e4f25c";         // optic yellow: the ball and nothing else
 let FONT = "sans-serif";      // set from the CSS --font-ui variable by Overlay
 const IN = "#5fd39a", OUT = "#ff5d5d", UNKNOWN = "#b9c4c2";
 
+// Keep gaps explicit. sampleTrack fills a missing endpoint from its neighbour,
+// which would freeze the ball or interpolate between unrelated trajectories.
+export function ballTrail(match, t, start) {
+  const step = 1 / match.tracks?.ball?.rate_hz;
+  const pts = [];
+  if (!Number.isFinite(step)) return pts;
+  const eps = 1e-7;
+  let prev;
+  for (const s of trackSamples(match, "ball", "ball", Math.max(t - 1, start) - eps, t + step + eps)) {
+    if (!Number.isFinite(s.u) || !Number.isFinite(s.v)) { prev = null; continue; }
+    const run = s.image_run ?? s.flight;
+    const join = !!prev && s.t - prev.t <= step + eps && run === prev.run;
+    const pt = { t: s.t, u: s.u, v: s.v, conf: s.image_conf ?? s.conf, run, join };
+    if (s.t > t + eps) {
+      if (join && prev.t < t - eps) {
+        const w = (t - prev.t) / (s.t - prev.t);
+        pts.push({ ...pt, t, u: prev.u + (s.u - prev.u) * w, v: prev.v + (s.v - prev.v) * w,
+                   conf: Math.min(prev.conf ?? 1, pt.conf ?? 1) });
+      }
+      break;
+    }
+    pts.push(pt);
+    prev = pt;
+  }
+  return pts;
+}
+
 export const LAYERS = [
   {
     id: "court", label: "Court lines", key: "1", default: false,
@@ -85,18 +112,16 @@ export const LAYERS = [
     draw(g, f) {
       const win = ballWindow(f.match, f.t);         // the ball only during play (ballpath.js)
       if (!win) return;
-      const pts = [...trackSamples(f.match, "ball", "ball", Math.max(f.t - 1, win.t0), f.t)]
-        .filter((s) => Number.isFinite(s.u) && Number.isFinite(s.v));
+      const pts = ballTrail(f.match, f.t, win.t0);
       if (!pts.length) return;
       // Butt caps: round caps of translucent neighbours overlap and read as beads.
       g.lineCap = "butt";
-      // Samples below conf 0.5 are the tracker's physics fill between detections (docs/BALL.md):
+      // Samples below conf 0.5 are uncertain estimates (docs/BALL.md):
       // drawn dashed and paler, and the ball as a ring, so the picture never claims a sighting.
       const seen = (s) => isConfident({ conf: Number.isFinite(s.conf) ? s.conf : null });
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i];
-        if (b.t - a.t > 0.25) continue;                 // don't bridge detection gaps
-        if (Number.isFinite(a.flight) && Number.isFinite(b.flight) && a.flight !== b.flight) continue;   // a hit
+        if (!b.join) continue;
         const age = f.t - b.t;
         const sure = seen(a) && seen(b);
         g.setLineDash(sure ? [] : [5 / f.scale, 4 / f.scale]);
@@ -105,10 +130,9 @@ export const LAYERS = [
         g.beginPath(); g.moveTo(a.u, a.v); g.lineTo(b.u, b.v); g.stroke();
       }
       g.setLineDash([]);
-      const last = pts[pts.length - 1];
-      if (f.t - last.t < 0.15) {
-        const cur = sampleTrack(f.match, "ball", "ball", f.t) ?? last;
-        const u = Number.isFinite(cur.u) ? cur.u : last.u, v = Number.isFinite(cur.v) ? cur.v : last.v;
+      const cur = pts[pts.length - 1];
+      if (Math.abs(f.t - cur.t) < 1e-7) {
+        const { u, v } = cur;
         if (seen(cur)) {
           g.fillStyle = BALL;
           g.shadowColor = BALL; g.shadowBlur = 12 / f.scale;

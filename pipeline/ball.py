@@ -41,7 +41,7 @@ sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import model  # noqa: E402  (canonical geometry)
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
-VERSION = "3.0"
+VERSION = "4.0"
 
 G = np.array([0.0, 0.0, -9.81])
 # quadratic drag constant k = 0.5 * rho * Cd * A / m  (padel ball: 57 g, 6.5 cm, Cd ~ 0.55)
@@ -1444,7 +1444,7 @@ def _track_job(args):
     return rally["id"], rec.get("timing_s")
 
 
-def track_all(match: str, workers=6, ids=None, pad=1.0) -> None:
+def track_all(match: str, workers=6, ids=None, pad=1.0, verify=True) -> None:
     """Detect (if needed) and track every Astra rally; one checkpoint file per rally in
     work/<match>/ball/rallies/<id>.json. Resumable: rallies with a checkpoint are skipped."""
     import multiprocessing as mp
@@ -1454,6 +1454,12 @@ def track_all(match: str, workers=6, ids=None, pad=1.0) -> None:
     cal = json.load(open(pth["cal"]))
     wins = [(round(r["start_s"] - pad, 2), round(r["end_s"] + pad, 2)) for r in rallies]
     detect_all(find_video(match), cal, wins, os.path.join(pth["ball"], "cands"), workers=workers)
+    if verify and wins:
+        # The image path needs verifier scores even for existing 3D checkpoints.
+        # Only score requested windows. Leave previously fitted flights untouched.
+        import ball_verify
+        ball_verify.score_all(match, workers=min(workers, 4),
+                              only=[window_tag(a, b) for a, b in wins])
     todo = [(match, r) for r in rallies if not os.path.exists(os.path.join(pth["rallies"], f"{r['id']}.json"))]
     # longest first: better load balance
     todo.sort(key=lambda a: -(a[1]["end_s"] - a[1]["start_s"]) * max(1, len(a[1]["hits"])))
@@ -1513,6 +1519,39 @@ def _event_conf(f: dict, t: float, fps: float) -> float:
     return round(q * (1.0 if before and after else 0.75 if before or after else 0.4), 3)
 
 
+def overlay_samples(match: str, rec: dict, cam: Camera, sm: dict):
+    """Update only image-space columns, leaving 3D estimates and events untouched."""
+    import ball_image
+    import ball_sync
+
+    # Legacy checkpoints may lack the candidate and verifier caches. In that case
+    # preserve the old projection and confidence, with one run per physics flight.
+    sm["image_conf"] = sm["conf"]
+    sm["image_run"] = np.where(sm["flight"] < 0, np.nan, sm["flight"])
+    d = _paths(match)["ball"]
+    tag = window_tag(rec["t0"], rec["t1"])
+    cp = os.path.join(d, "cands", f"cands_{tag}.npz")
+    vp = os.path.join(d, "verif", f"verif_{tag}.npy")
+    if not os.path.exists(cp) or not os.path.exists(vp):
+        return
+    with np.load(cp) as cache:
+        candidates = cache["cands"]
+    scores = np.load(vp)
+    if len(candidates) != len(scores):
+        raise ValueError(f"{rec['id']}: verifier cache and candidate count differ")
+    rows = np.column_stack((candidates[:, :3], scores))
+    fps = rec["fps"]
+    frames = np.arange(round(rec["t0"] * fps), round(rec["t1"] * fps))
+    if not len(frames):
+        return
+    image = ball_image.image_samples(rows, frames, cam.size[1]/1080., fps)
+    image["t"] = frames / fps
+    ball_sync.align(match, image, rec)
+    idx = np.clip(np.rint(sm["t"] * fps).astype(int) - frames[0], 0, len(frames)-1)
+    for k in ("u", "v", "image_conf", "image_run"):
+        sm[k] = image[k][idx]
+
+
 def export(match: str, rate_hz: float = 25.0) -> str:
     """Merge the rally checkpoints into work/<match>/ball.json (padel-ball/2, docs/BALL.md)."""
     import glob
@@ -1521,7 +1560,7 @@ def export(match: str, rate_hz: float = 25.0) -> str:
     recs = [json.load(open(p)) for p in sorted(glob.glob(os.path.join(pth["rallies"], "*.json")))]
     good = sorted((r for r in recs if "error" not in r), key=lambda r: r["t0"])
     cols = {"u": ("px", 1), "v": ("px", 1), "x": ("m", 0.01), "y": ("m", 0.01), "z": ("m", 0.01),
-            "conf": ("", 0.01), "flight": ("", 1)}
+            "conf": ("", 0.01), "flight": ("", 1), "image_conf": ("", 0.01), "image_run": ("", 1)}
     group = {"rate_hz": rate_hz, "columns": {k: {"unit": u, "scale": sc} for k, (u, sc) in cols.items()},
              "spans": [], "source": "cv"}
     events, flights, rallies = [], [], []
@@ -1532,6 +1571,7 @@ def export(match: str, rate_hz: float = 25.0) -> str:
 
     for r in good:
         sm = rally_samples(r, cam, rate_hz)
+        overlay_samples(match, r, cam, sm)
         keep = sm["t"] >= last_t1 - 1e-9            # padded windows of close rallies may overlap
         if keep.any():
             i0 = int(np.argmax(keep))
@@ -1539,7 +1579,7 @@ def export(match: str, rate_hz: float = 25.0) -> str:
             data = {k: q(sm[k][i0:], sc) for k, (_, sc) in cols.items() if k != "flight"}
             fl = sm["flight"][i0:]
             data["flight"] = [None if j < 0 else int(j) for j in fl]
-            for k in ("u", "v", "x", "y", "z", "conf"):
+            for k in ("x", "y", "z", "conf"):
                 data[k] = [None if fl[i] < 0 else v for i, v in enumerate(data[k])]
             group["spans"].append({"t0": round(float(sm["t"][i0]), 3), "n": int(n), "rally_id": r["id"],
                                    "data": {"ball": data}})
@@ -1667,11 +1707,13 @@ def main(argv=None):
     ap.add_argument("--match", default="court7_2026-12-16")
     ap.add_argument("--rallies", nargs="*", help="Astra rally ids (default: all)")
     ap.add_argument("--workers", type=int, default=6)
+    ap.add_argument("--skip-verifier", action="store_true",
+                    help="track without computing missing CNN scores (faster, physics-only fallback)")
     ap.add_argument("--out", default=os.path.join(ROOT, "work", "ball_check", "v3"))
     ap.add_argument("--rec-dir", help="rally records to check (default work/<match>/ball/rallies)")
     a = ap.parse_args(argv)
     if a.cmd == "track":
-        track_all(a.match, a.workers, a.rallies)
+        track_all(a.match, a.workers, a.rallies, verify=not a.skip_verifier)
     elif a.cmd == "hits":
         hits_all(a.match, a.workers, a.rallies)
     elif a.cmd == "export":

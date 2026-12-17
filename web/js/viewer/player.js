@@ -185,7 +185,7 @@ export class Player extends Emitter {
     this._lastT = t;
   }
 
-  destroy() { cancelAnimationFrame(this._raf); }
+  destroy() { cancelAnimationFrame(this._raf); this.clock.destroy?.(); }
 
   /** The small, stable API views receive as ctx.player. */
   facade(app) {

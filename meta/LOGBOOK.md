@@ -456,3 +456,7 @@
 - Not done: **Progress view** (multi-match). Stopped for the day; design in meta/TASKS.md.
 - scripts/test.sh: 26 suites green.
 - 09:46 Wrap-up: phases + known result landed (A won 2-0: 6-3, 7-5); feature batch 3 (4/5); review pipeline-3 open. Session report + transcript in meta/sessions/.
+
+## 2026-12-17 v4 ball overlay
+
+See [session handoff](sessions/2026-12-17-ball-tracking.md). Full export, independent scoring and Astra playback review pending confirmation.

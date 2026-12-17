@@ -529,7 +529,9 @@ columnar, sampled at a fixed rate, split into spans, and holds quantised integer
 * Entities are the keys of `data`. These are `P1..P4` for players and `"ball"` for the ball. New groups
   (for example `rackets` or `pose`) use the same structure.
 * For the ball, `u,v` is the image position. Court `x,y` is the ground projection, and it is only valid
-  at bounces or when the height is known. `z` is usually all null.
+  at bounces or when the height is known. The v4 overlay estimates `u,v` independently of
+  `x,y,z`. Use `image_conf` and `image_run` for the video marker and trail continuity within
+  a span. Older exports use `conf` and `flight` instead. Court analyses still use `conf` and `flight`.
 * Quantisation keeps the file small and fast to parse. `model.js` decodes each column into a
   `Float32Array` with `NaN` for missing values.
 * Rates: players ≥ 5 Hz, ball at video proxy fps (25) or the detector rate.

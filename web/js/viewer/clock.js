@@ -26,6 +26,17 @@ export class MediaClock extends Emitter {
     this._simPlaying = false;
     this._simSince = 0;
 
+    // currentTime advances between pictures. Keep canvas markers on the actual
+    // displayed picture, including during slow motion and when frames are dropped.
+    this.pictureTime = null;
+    if (video.requestVideoFrameCallback) {
+      const presented = (_, frame) => {
+        this.pictureTime = frame.mediaTime + this.offset;
+        this.callbackId = video.requestVideoFrameCallback(presented);
+      };
+      this.callbackId = video.requestVideoFrameCallback(presented);
+    }
+
     video.addEventListener("loadedmetadata", () => {
       const keepT = this._simT, wasPlaying = this._simPlaying;
       this.hasVideo = true;
@@ -77,6 +88,16 @@ export class MediaClock extends Emitter {
     const t = this._simT + ((performance.now() - this._simSince) / 1000) * this._rate;
     if (t >= this.duration) { this._simT = this.duration; this._simPlaying = false; this.emit("pause"); this.emit("ended"); }
     return Math.min(t, this.duration);
+  }
+
+  frameTime(t) {
+    // Don't retain a pre-seek picture if callbacks are suspended (e.g. background tab).
+    return this.hasVideo && this.pictureTime != null && Math.abs(t - this.pictureTime) <= 3 / this.fps
+      ? this.pictureTime : t;
+  }
+
+  destroy() {
+    if (this.callbackId != null) this.video.cancelVideoFrameCallback?.(this.callbackId);
   }
 
   get paused() { return this.hasVideo ? this.video.paused : !this._simPlaying; }

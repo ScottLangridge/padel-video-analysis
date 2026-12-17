@@ -420,6 +420,8 @@ def score_all(match: str, workers=4, only=None):
     todo.sort(key=lambda a: -os.path.getsize(a[1]))
     print(f"[verif] scoring {len(todo)} of {len(files)} windows", file=sys.stderr, flush=True)
     t = time.time()
+    if not todo:
+        return
     with mp.get_context("spawn").Pool(workers) as pool:
         for k, (p, n, dt) in enumerate(pool.imap_unordered(_score_job, todo), 1):
             print(f"[verif] {k}/{len(todo)} {os.path.basename(p)}: {n} cands in {dt:.0f} s, elapsed "

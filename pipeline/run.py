@@ -17,8 +17,8 @@
 Caching: a stage is `missing` when an output does not exist, `stale` when an input is newer than
 its oldest output. Local stages rerun when stale; Astra stages only run when their output is
 missing or incomplete (a stale Astra stage is reported, never re-paid implicitly: name it with
---stage). The expensive CV stages (players, ball) and calibrate do not list their own script as
-an input: players and ball keep finer caches (per chunk / rally), and a re-calibration would
+--stage). The players and calibrate stages do not list their own script as
+an input: players keeps per-chunk caches, and a re-calibration would
 invalidate both; rerun them on purpose with --stage.
 Standard library only (the stages run in .venv/bin/python).
 """
@@ -107,7 +107,9 @@ def stages(m: str) -> list[dict]:
         {"name": "astra_merge", "kind": "needs_astra",
          "inputs": [f"{w}/astra/chunk_*.json", f"{d}/astra/chunks.json", "pipeline/astra_merge.py"],
          "outputs": [ann], "cmds": [[PY, "pipeline/astra_merge.py", "all", "--match", m]]},
-        {"name": "ball", "kind": "needs_astra", "inputs": [src, f"{d}/calibration.json", ann],
+        {"name": "ball", "kind": "needs_astra",
+         "inputs": [src, md["p720"], f"{d}/calibration.json", ann, "pipeline/ball.py",
+                    "pipeline/ball_image.py", "pipeline/ball_sync.py"],
          "outputs": [f"{w}/ball.json"],
          "cmds": [[PY, "pipeline/ball.py", "track", "--match", m], [PY, "pipeline/ball.py", "export", "--match", m]]},
         # pose (yolo11n-pose, per-rally cache, redone only for hits the ball stage moved), then the rules

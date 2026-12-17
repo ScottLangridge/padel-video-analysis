@@ -18,9 +18,11 @@ contains the candidate verifier (v3), a tiny CNN that scores "is this candidate 
 .venv/bin/python pipeline/ball.py check --rallies r031  # eye-check sheets -> work/ball_check/v3/check_r031_{s,e}.jpg
 ```
 
-Order for a new match: `ball.py track` once creates the candidate caches (and tracks without
-verifier scores, with a warning), then `ball_verify.py score`, then delete
-`work/<match>/ball/rallies/` and run `ball.py track` again. The verifier weights are
+For a new match, run `ball.py track` then `ball.py export`. Tracking scores missing candidate
+caches before fitting flights. Existing flight checkpoints stay untouched. Scoring is CPU-only
+and can take hours on a full match. For a faster first pass, `ball.py track --skip-verifier`
+uses any existing scores and skips missing ones. To add image tracking later, run
+`ball_verify.py score` followed by `ball.py export` and fuse again. The verifier weights are
 `pipeline/models/ball_verifier.pt` (180 KB). To retrain them (weak labels from a v2-style run,
 see Method §1b): `ball_verify.py dataset` then `ball_verify.py train` (~25 min of decoding and
 ~5 min of training on this machine).
@@ -35,6 +37,29 @@ Inputs:
   `shot_type`), timed to about ±0.1–0.25 s;
 - `work/<match>/players.json`: player court positions and boxes at 5 Hz;
 - the players stage's person boxes `work/<match>/players/det/*.npz`.
+
+## Video overlay (v4)
+
+`ball.py export` calls `ball_image.py` over the entire rally window. A dynamic program
+scores competing observations using the existing verifier plus changes in image velocity.
+It retains up to eight incoming paths per candidate and backtracks once, so a strong
+outgoing shot can resolve an ambiguous observation just before a hit. The cost of changing
+velocity is capped to allow bounces and racket contacts. There is a separate restart cost
+for reacquiring the ball, without connecting unrelated observations across the screen.
+No hitter assignment or additional Astra request is needed to follow the visible trajectory.
+
+Gaps of up to 16 frame intervals at 50 fps can be bridged. When the observed displacement
+agrees with the entering and exiting velocities, the algorithm estimates a contact time
+between them or uses a constant-acceleration arc for straight motion. Otherwise it uses
+linear interpolation. An edge with four consistent observations may continue at most
+60 ms and about 40 source pixels at 1080p. Confidence decays with distance from support
+and is a display heuristic, not a calibrated probability.
+
+`ball_sync.py` compares the source track with motion peaks in the playback proxy before
+sampling the result at 25 Hz. Without a proxy, export uses the source clock. Without the
+candidate or verifier cache for a window, export retains its 3D projection and flight
+confidence. The camera may also see balls on neighbouring courts. Simultaneous balls,
+occlusions against players and long intervals outside the frame remain ambiguous.
 
 ## Outputs
 
@@ -57,8 +82,12 @@ SCHEMA §2: x across, y along, z up, origin at the centre of the net on the floo
 - `group`: a SCHEMA §10 track group with entity `ball`. It has `rate_hz` 25 and `columns`: `u`, `v`
   (source px, scale 1), `x`, `y`, `z` (m, scale 0.01), `conf` (0..1, scale 0.01), `flight` (index
   into the rally's flights). `spans` has one span per rally (`t0`, `n`, `rally_id`, `data.ball`).
-  Values are `null` where no flight covers the sample. `model.track_sample(group, "ball", t)` reads
-  it.
+  `model.track_sample(group, "ball", t)` reads it. The 3D values and flight index are
+  `null` where no flight covers the sample.
+  - The video marker uses independent `u`, `v`, `image_conf` (0..1, scale 0.01) and
+    `image_run` (integer within the rally). These may be present when 3D positions are missing,
+    including at a serve or after a point, and vice versa. A missing image position or a change
+    of run breaks the trail. The 3D replay, analytics and events still use the fitted flights.
   - `conf` is the flight quality × 0.85^(frames to the nearest supported detection − 1). A sample
     with conf ≥ 0.5 is a detection or lies within a few frames of one. A lower conf is a physics
     extrapolation: a lob above the frame, an occlusion, or the far end of a flight. Detections the

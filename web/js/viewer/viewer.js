@@ -94,9 +94,9 @@ export class Viewer {
 
   draw(t) {
     if (this.hidden) return;
-    const rally = this.player.rallyNow(t);
-    this.overlay.draw(t, rally);
-    this.minimap.draw(t);
+    const picture = this.player.clock.frameTime(t);
+    this.overlay.draw(picture, this.player.rallyNow(picture));
+    this.minimap.draw(picture);
     this.timeline.draw(t);
     this.controls.draw(t);
     this._shotCursor(t);
