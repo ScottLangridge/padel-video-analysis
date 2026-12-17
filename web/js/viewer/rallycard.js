@@ -5,7 +5,7 @@
 import { h, fmtDuration } from "../ui/dom.js";
 import { END_REASON_LABELS, OUTCOME_LABELS, TEAM_COLOURS } from "../config.js";
 import { resultColour, resultText } from "./timeline.js";
-import { rallyLength } from "./playlist.js";
+import { rallyLength } from "../ui/rallyfilter.js";
 import { isTentative, isCorrected, winnerConfidence, winnerCandidates, candidatesDisagree, confText } from "../confidence.js";
 import { END_REASONS } from "../corrections.js";
 import { setResult, revertToPipeline } from "../ui/results.js";

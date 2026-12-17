@@ -2,7 +2,7 @@
 // nothing left to play, or the end of the condensed match, with the matching buttons.
 
 import { h } from "../ui/dom.js";
-import { DEFAULT_FILTERS } from "../ui/store.js";
+import { DEFAULT_FILTERS } from "../ui/rallyfilter.js";
 
 export function renderBanner(el, player, match, state) {
   const p = player, c = p.custom;

@@ -86,7 +86,7 @@ const mem = new Map();
 globalThis.localStorage = { getItem: (k) => mem.get(k) ?? null, setItem: (k, v) => mem.set(k, String(v)), removeItem: (k) => mem.delete(k) };
 const conf = await import("../../web/js/confidence.js");
 const corr = await import("../../web/js/corrections.js");
-const { rallyPasses, filtersActive } = await import("../../web/js/viewer/playlist.js");
+const { rallyPasses, filtersActive } = await import("../../web/js/ui/rallyfilter.js");
 const { hasBallTrack } = await import("../../web/js/viewer/balltrack.js");
 const { scoreLine, shortPair } = await import("../../web/js/ui/scoreboard.js");
 const { readLocalOverrides } = await import("../../web/js/model.js");

@@ -15,9 +15,8 @@
 import { Emitter } from "../ui/emitter.js";
 import { rallyAt, nextRally, prevRally } from "../model.js";
 import { MediaClock } from "./clock.js";
-import {
-  rallyPasses, clipsForRallies, clipsForSegments, clipIndexAt, nextClip, prevClip, filtersActive,
-} from "./playlist.js";
+import { clipsForRallies, clipsForSegments, clipIndexAt, nextClip, prevClip } from "./playlist.js";
+import { rallyPasses, filtersActive } from "../ui/rallyfilter.js";
 
 /** Seconds around a skip target that count as "arrived" (several frames at 25 fps). */
 const SKIP_TOLERANCE = 0.25;
