@@ -18,6 +18,8 @@ schema §3.2 `calibration` object. It is valid on **raw source pixels** (1920x10
 | `camera` | 3D pose `rvec`, `tvec` (with `distortion.K`): court xyz → raw px |
 | `ext.court_mask_px` | floor + 0.3 m polygon (px). Test player **foot points** against it |
 | `ext.court_volume_mask_px` | floor + side walls up to 2 m + far glass up to 3 m. Test heads, boxes and low balls |
+| `ext.mask_geometry` | where the court leaves the frame, derived from the camera and the frame edges (`mask_geometry`): first visible ground row, camera y, the floor outline's near edge (halfway between them when the near baseline is out of view: −9.33 here), and the nearest y from which both side walls are inside the frame width (−7.15 here). Nothing camera-specific is hard-coded |
+| `ext.not_visible` | court corners and guide landmarks that project outside the frame (computed) |
 | `ext.lens` | fit statistics: line straightness, how far the plain H is from the lens model. (Its `K`/`dist`/`H_*` copies are deprecated and kept only until `pipeline/players.py` reads `distortion`.) |
 | `ext.camera` | fit statistics, `P` (3x4, court xyz → undistorted px), position, height, tilt. (Its `K`/`rvec`/`tvec` copies are deprecated, as above.) |
 | `ext.drift` | landmarks re-detected on single frames across the match vs the median background |

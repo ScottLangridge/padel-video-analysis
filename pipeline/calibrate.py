@@ -41,6 +41,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import model as M  # noqa: E402  (the canonical projection code: lens, homography, 3D camera)
+import config as C  # noqa: E402  per-match config
 
 ROOT = os.path.dirname(os.path.dirname(os.path.abspath(__file__)))
 VERSION = "1.0"
@@ -48,6 +49,9 @@ VERSION = "1.0"
 # Court geometry (metres, docs/SCHEMA.md §2)
 HW, HL, SL = 5.0, 10.0, 6.95
 NET_H_CENTRE, NET_H_POST = 0.88, 0.92
+# Standard court landmarks (names as in calibration_guides.json), for the not_visible report
+COURT_LANDMARKS = {f"{end}_{side}_corner": (sx * HW, sy * HL) for end, sy in (("near", -1), ("far", 1))
+                   for side, sx in (("left", -1), ("right", 1))}
 
 
 # ---------------------------------------------------------------------------
@@ -363,14 +367,50 @@ def rect_outline(m: float, y_min: float = None):
                     [(x, HL + m) for x in xs[::-1]] + [(-HW - m, y) for y in ys[::-1]], float)
 
 
-def court_masks(cam: CameraModel, size, margin=0.3, wall_h=2.0, wall_y_min=-7.0):
+def camera_centre(cam: CameraModel) -> np.ndarray:
+    """Camera position in court metres (null space of P)."""
+    return -np.linalg.solve(cam.P[:, :3], cam.P[:, 3])
+
+
+def _inside(uv: np.ndarray, ok: np.ndarray, size) -> np.ndarray:
+    return ok & (uv[:, 0] >= 0) & (uv[:, 0] < size[0]) & (uv[:, 1] >= 0) & (uv[:, 1] < size[1])
+
+
+def mask_geometry(cam: CameraModel, size, margin=0.3, wall_h=2.0) -> dict:
+    """Where the court leaves the frame, from the camera and the frame edges:
+    floor_y_min: the floor outline's near edge. If the near baseline (+ margin) is in view, that;
+                 otherwise halfway between the first visible ground row (x = 0) and the camera,
+                 i.e. below the frame but in front of the camera, so clamping runs the outline
+                 along the frame edge (here: frame bottom at y ~ -9.0, camera at -9.7 -> -9.35).
+    wall_y_min:  the nearest y from which both side walls (0..wall_h) are inside the frame width;
+                 nearer than that they leave the frame (here ~ -7)."""
+    c = camera_centre(cam)
+    ys = np.linspace(-HL - margin, HL + margin, 413)
+    ground = np.c_[np.zeros_like(ys), ys]
+    uv, ok = cam.raw_ground(ground, return_valid=True)
+    vis = _inside(uv, ok, size) & (ys > c[1])
+    y_vis = float(ys[vis][0]) if vis.any() else -HL - margin
+    floor_y_min = -HL - margin if y_vis <= -HL - margin + 1e-9 else max((y_vis + c[1]) / 2, c[1] + 0.1)
+    wall_y_min = HL
+    for y in ys:
+        pts = np.array([(sx * (HW + margin), y, z) for sx in (-1, 1) for z in (0.0, wall_h)])
+        u, okw = cam.raw(pts, return_valid=True)
+        if okw.all() and (u[:, 0] >= 0).all() and (u[:, 0] < size[0]).all():
+            wall_y_min = float(y)
+            break
+    return {"floor_y_min": round(float(floor_y_min), 2), "first_visible_ground_y": round(y_vis, 2),
+            "camera_y": round(float(c[1]), 2), "wall_y_min": round(wall_y_min, 2)}
+
+
+def court_masks(cam: CameraModel, size, margin=0.3, wall_h=2.0, geo: dict | None = None):
     """floor: the court floor + `margin` m, through the full lens model, clamped to the frame.
     volume: convex hull of that floor and the walls up to `wall_h` m for y >= wall_y_min (nearer
     than that the side walls leave the frame). Rejects players and balls on the neighbouring courts
-    seen through the side walls while keeping a lobbed ball against the far glass."""
-    # the frame's bottom edge is at about y = -9.0 and the camera at y = -9.7: stop the outline at
-    # -9.3 (below the frame, still in front of the camera) and let clamping run it along the edge
-    floor = cam.raw_ground(rect_outline(margin, y_min=-9.3))
+    seen through the side walls while keeping a lobbed ball against the far glass. Where the court
+    leaves the frame comes from mask_geometry."""
+    geo = geo or mask_geometry(cam, size, margin, wall_h)
+    wall_y_min = geo["wall_y_min"]
+    floor = cam.raw_ground(rect_outline(margin, y_min=geo["floor_y_min"]))
     out = {"floor": clamp_poly(floor, size)}
     ys = np.linspace(wall_y_min, HL + margin, 30)
     xs = np.linspace(-HW - margin, HW + margin, 21)
@@ -439,12 +479,15 @@ def detect_net_tape(img, cam: CameraModel, search=15):
     """Top edge of the white net tape, column by column near the camera model's prediction (raw px)."""
     sig = _signal(img, "white")
     obs = []
+    h, w = sig.shape[:2]
     for x in np.linspace(-4.6, 4.6, 47):
         if abs(x) < 0.4:
             continue                                   # centre strap and centre line
-        u, v = cam.raw(np.array([[x, 0, net_tape_height(x)]]))[0]
+        (u, v), = cam.raw(np.array([[x, 0, net_tape_height(x)]]))
         ui = int(round(u))
         ys = np.arange(int(v) - search, int(v) + search + 1)
+        if not (0 <= ui < w and ys[0] >= 0 and ys[-1] < h):
+            continue                                   # tape point outside the frame
         g = np.diff(sig[ys, ui])                       # dark -> bright going down = top edge
         k = int(np.argmax(g))
         if g[k] >= 15:
@@ -473,7 +516,8 @@ def refine_camera(px_u, court, tape_u, K, rvec, tvec, fix_K=False):
         r1 = (g.reshape(-1, 2) - px_u).ravel()
         t, _ = cv2.projectPoints(tape3, rv, tv, Kp, None)
         t = t.reshape(-1, 2)
-        r2 = np.interp(tape_u[:, 0], t[:, 0], t[:, 1]) - tape_u[:, 1]
+        o = np.argsort(t[:, 0])                        # np.interp needs rising u (mirrored cameras)
+        r2 = np.interp(tape_u[:, 0], t[o, 0], t[o, 1]) - tape_u[:, 1]
         return np.r_[r1, r2]
 
     p0 = np.r_[rvec.ravel(), tvec.ravel()] if fix_K else np.r_[K[0, 0], K[0, 2], K[1, 2], rvec.ravel(), tvec.ravel()]
@@ -508,12 +552,13 @@ def Kmat(f, size):
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    ap.add_argument("--match", default="court7_2026-12-16")
+    ap.add_argument("--match", help="default: the only data/<m>/match_config.json, or $PADEL_MATCH")
     ap.add_argument("--guides", default=None, help="default data/<match>/calibration_guides.json")
     ap.add_argument("--video", default=None, help="default: `video` in the guides file")
     ap.add_argument("--frames", type=int, default=25, help="frames for the median background")
     ap.add_argument("--check-dir", default=os.path.join(ROOT, "work", "calib_check"))
     args = ap.parse_args(argv)
+    args.match = args.match or C.default_match()
 
     gpath = args.guides or os.path.join(ROOT, "data", args.match, "calibration_guides.json")
     guides = json.load(open(gpath))
@@ -580,7 +625,8 @@ def main(argv=None):
                  "where_max_court": r(grid[vis][int(np.argmax(dev))], 2)}
 
     # 6. masks
-    masks = court_masks(cam, size) if cam else {}
+    mgeo = mask_geometry(cam, size) if cam else {}
+    masks = court_masks(cam, size, geo=mgeo) if cam else {}
 
     if masks:
         mv = bg.copy()
@@ -593,6 +639,8 @@ def main(argv=None):
     # 7. drift: refit on single frames (players occlude some samples; RANSAC copes)
     check_times = guides.get("check_times", [])
     drift = []
+    mid = min(check_times, key=lambda t: abs(t - dur / 2)) if check_times else None
+    overlay_times = {check_times[0], mid, check_times[-1]} if check_times else set()
     for t in check_times:
         img = grab_frame(video, t)
         try:
@@ -604,13 +652,20 @@ def main(argv=None):
         shift = np.mean([lm_t[k] - lm[k] for k in lm], axis=0)
         drift.append({"t": t, "median_px": round(float(np.median(list(d.values()))), 2),
                       "max_px": round(max(d.values()), 2), "mean_shift_px": r(shift, 2)})
-        if t in (0, 2700, 5100) or t == check_times[0] or t == check_times[-1]:
+        if t in overlay_times:
             ov = draw_overlay(img, H_c2p, cam, lm_t, lm_court, masks,
                               f"t={t}s  red=H(raw px) green=lens+pose  cyan o=refit here")
             cv2.imwrite(os.path.join(args.check_dir, f"overlay_t{int(t):05d}.jpg"), ov)
     ov = draw_overlay(bg, H_c2p, cam, lm, lm_court, masks, "median background")
     cv2.imwrite(os.path.join(args.check_dir, "overlay_background.jpg"), ov)
 
+    # landmarks of the guides that the camera cannot see (projected outside the frame)
+    not_visible = []
+    if cam:
+        for k, xy in {**COURT_LANDMARKS, **lm_court}.items():
+            uv, ok = cam.raw_ground(np.array([xy], float), return_valid=True)
+            if not _inside(uv, ok, size)[0]:
+                not_visible.append(k)
     # outputs
     keypoints = [{"name": k, "px": r(px[i], 2), "court": r(court[i], 3),
                   "reproj_error_px": round(float(err[i]), 2),
@@ -629,15 +684,16 @@ def main(argv=None):
         "reprojection_error_px_max": round(float(err.max()), 3),
         "court_mask_px": masks.get("floor"),
         "court_mask_note": "court floor + 0.3 m margin (through the lens model), clamped to the frame. "
-                           "The bottom edge of the frame is at about y = -9.0 m: the last metre in front of "
-                           "the near back glass is not visible. Test player foot points.",
+                           f"The first visible ground row is at about y = {mgeo.get('first_visible_ground_y')} m "
+                           "(mask_geometry). Test player foot points.",
+        "mask_geometry": mgeo,
         "court_volume_mask_px": masks.get("volume"),
-        "court_volume_mask_note": "convex hull of the floor mask, the side walls up to 2 m (y >= -7) and the far "
+        "court_volume_mask_note": f"convex hull of the floor mask, the side walls up to 2 m (y >= {mgeo.get('wall_y_min')}) and the far "
                                   "back glass up to 3 m. Use for heads / player boxes / low balls. High lobs leave it: "
                                   "use the 3D camera for those.",
         "drift": drift,
         "drift_max_px": round(float(max_drift), 2),
-        "not_visible": ["near_left_corner", "near_right_corner"],
+        "not_visible": not_visible,
     }
     if cam:
         ext["lens"] = {
