@@ -80,6 +80,20 @@ def test_players_grabs():
     calls, _ = last(media.grab_frame_raw, V, 31.0049, ss_fmt=".2f", vf="crop=8:4:0:2")   # players background
     assert calls == [["ffmpeg", "-v", "error", "-ss", "31.00", "-i", V, "-frames:v", "1",
                       "-vf", "crop=8:4:0:2", "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]], calls
+    from player_tracking import check
+    calls, img = last(check.grab, Path(V), 1500.0, (W, H))
+    assert calls == [["ffmpeg", "-v", "error", "-ss", "1500.000", "-i", V, "-frames:v", "1",
+                      "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]], calls
+    assert img.shape == (H, W, 3) and img.flags.writeable
+
+
+def test_players_frames():
+    from player_tracking import detect
+    calls, out = last(detect.frames, Path(V), 600.0, 3.0, (W, H + 2), 2)
+    assert calls == [["ffmpeg", "-v", "error", "-threads", "2", "-ss", "600.000", "-i", V,
+                      "-t", "3.000", "-an", "-vf", f"fps=5,crop={W}:{H}:0:2",
+                      "-f", "rawvideo", "-pix_fmt", "bgr24", "-"]], calls
+    assert [t for t, _ in out] == [600.0, 600.2, 600.4] and out[0][1].shape == (H, W, 3)
 
 
 def test_shots_window():
