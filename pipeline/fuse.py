@@ -42,17 +42,17 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import config as C  # noqa: E402  (pipeline/config.py, stdlib only)
+import match_cli  # noqa: E402
 import fusion  # noqa: E402
 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    C.add_match_arg(ap)
+    match_cli.add_match_arg(ap)
     ap.add_argument("--quiet", action="store_true")
     ap.add_argument("--no-endings", action="store_true", help="ignore data/<m>/astra/endings.json (A/B runs)")
     a = ap.parse_args(argv)
-    match = C.match_arg(a)
+    match = match_cli.match_arg(a)
     text = fusion.write(fusion.fuse(match, use_endings=not a.no_endings))
     if not a.quiet:
         print(text)

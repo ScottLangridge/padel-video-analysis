@@ -12,7 +12,7 @@ import sys
 from collections import Counter
 from dataclasses import dataclass
 
-import config as C
+import lineup_rules
 import model
 import score_model as SM
 
@@ -375,7 +375,7 @@ def apply_fit(sf: ScoreFit, model_fit: ScoreModelFit):
             else:
                 sp = SM.state_confidence(res["fits"][si], wts, i, s)
                 r["score_before"] = {"sets": [list(x) for x in completed], "games": [s[0], s[1]],
-                                     "points": sc.label(s), "serving_team": C.team_in(r["teams"], exp_server)}
+                                     "points": sc.label(s), "serving_team": lineup_rules.team_in(r["teams"], exp_server)}
                 r["prov"]["score_before"] = {"source": "fused", "confidence": r3(sp),
                                              "note": f"most likely path of the padel score model "
                                                      f"({'golden point' if golden else 'advantage'}); "

@@ -41,7 +41,7 @@ import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
 import model as M  # noqa: E402  (the canonical projection code: lens, homography, 3D camera)
-import config as C  # noqa: E402  per-match config
+import match_cli  # noqa: E402
 import media  # noqa: E402  ffmpeg / ffprobe
 import jsonio  # noqa: E402  atomic JSON writes
 
@@ -782,13 +782,13 @@ def print_report(cal: dict, fit: SimpleNamespace, H_vs_lens: dict, drift: list) 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    C.add_match_arg(ap)
+    match_cli.add_match_arg(ap)
     ap.add_argument("--guides", default=None, help="default data/<match>/calibration_guides.json")
     ap.add_argument("--video", default=None, help="default: `video` in the guides file")
     ap.add_argument("--frames", type=int, default=25, help="frames for the median background")
     ap.add_argument("--check-dir", default=os.path.join(ROOT, "work", "calib_check"))
     args = ap.parse_args(argv)
-    args.match = C.match_arg(args)
+    args.match = match_cli.match_arg(args)
 
     gpath = args.guides or os.path.join(ROOT, "data", args.match, "calibration_guides.json")
     with open(gpath) as fh:

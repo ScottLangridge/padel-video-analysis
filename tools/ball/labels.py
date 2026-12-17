@@ -33,6 +33,8 @@ from tools.ball.markers import viewer_markers
 import ball_config
 from ball_config import BURNED_IN_MASKS
 import config
+import artefacts
+import match_cli
 import jsonio
 from ball_camera import apply_masks
 
@@ -45,11 +47,11 @@ SRC = 1.5           # proxy px -> source px (1280 x 720 proxy of the 1920 x 1080
 
 
 def lab_dir(match):
-    return config.work_dir(match) / "balllab"
+    return artefacts.work_dir(match) / "balllab"
 
 
 def live_windows(match):
-    raw = json.loads(config.artefact(match, "match").read_text())
+    raw = json.loads(artefacts.artefact(match, "match").read_text())
     used = set()
     for name in ("ball_stills", "ball_validation"):
         p = ROOT / "data" / match / "labels" / f"{name}.json"
@@ -100,7 +102,7 @@ class PlayerBoxes:
     samples; the nearest one when only one of them exists."""
 
     def __init__(self, match):
-        pj = config.players_json(match)
+        pj = artefacts.players_json(match)
         self.rate, self.t0 = (pj["rate_hz"], pj["t0"]) if pj else (5., 0.)
         self.tracks = [[p[c] for c in ("bx", "by", "bw", "bh")] for p in (pj or {"players": {}})["players"].values()]
 
@@ -1166,14 +1168,14 @@ def summary(out):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["sample", "sheets", "refine", "zoom", "merge", "strips"])
-    config.add_match_arg(ap, help="default: the only match (config.default_match)")
+    match_cli.add_match_arg(ap, help="default: the only match (config.default_match)")  # help text as before
     ap.add_argument("--split", default="tune")
     ap.add_argument("--ids", nargs="*")
     ap.add_argument("--status", default="none", help="zoom: merged status to render (default none)")
     ap.add_argument("--tracks", help=f"strips: tracks sidecar (default tracks.json at {AUDIT_REV})")
     ap.add_argument("--out", help="strips: output directory (default balllab/strips)")
     a = ap.parse_args(argv)
-    a.match = config.match_arg(a)
+    a.match = match_cli.match_arg(a)
     if a.cmd == "sample":
         sample(a.match)
     elif a.cmd == "refine":

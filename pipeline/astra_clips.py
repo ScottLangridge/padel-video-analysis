@@ -27,7 +27,7 @@ import numpy as np
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
 import astra_job  # noqa: E402
-import config as C  # noqa: E402
+import artefacts  # noqa: E402
 import media  # noqa: E402
 import model as M  # noqa: E402
 
@@ -101,7 +101,7 @@ class PanelClips:
         self.match, self.source, self.dir = match, Path(source), Path(scratch)
 
     def calibration(self) -> dict:
-        return json.loads(C.artefact(self.match, "calibration").read_text())
+        return json.loads(artefacts.artefact(self.match, "calibration").read_text())
 
     def zoom_rect(self) -> tuple[int, int, int, int]:
         """Source rectangle (w, h, x, y) of the zoom panel: the bounding box of the far half (net

@@ -39,6 +39,8 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import config as C  # noqa: E402
+import artefacts  # noqa: E402
+import match_cli  # noqa: E402
 import media  # noqa: E402  ffmpeg / ffprobe (standard library only)
 
 PY = str(ROOT / ".venv" / "bin" / "python") if (ROOT / ".venv" / "bin" / "python").exists() else sys.executable
@@ -80,7 +82,7 @@ MOVED_CODE = {
     "fuse": ["pipeline/schema.py", "pipeline/geometry.py", "pipeline/overrides.py", "pipeline/validation.py",
              "pipeline/player_tracks.py", "pipeline/end_types.py", "pipeline/jsonio.py",
              # set_break_changeovers (from fuse.py) and team_in (fuse's inline team lookup)
-             "pipeline/config.py"],
+             "pipeline/lineup_rules.py"],
 }
 
 
@@ -97,7 +99,7 @@ def stages(m: str) -> list[dict]:
     absolute), cmds (run from the repo root) or fn, optional check(m) -> (state, why) | None for
     completeness beyond file existence."""
     d, w = f"data/{m}", f"work/{m}"
-    a = lambda name: C.artefact_rel(m, name)        # shared stage outputs (config.ARTEFACTS)
+    a = lambda name: artefacts.artefact_rel(m, name)        # shared stage outputs (artefacts.ARTEFACTS)
     src = rel(C.video(m)) if C.video(m) else "<video.source.path>"
     md = {k: rel(v) for k, v in C.media(m).items()}
     act, cand = (rel(p) for p in C.activity_paths(m))
@@ -197,7 +199,7 @@ def status(st: dict, m: str) -> tuple[str, str]:
 # ============================================================================ Astra bookkeeping
 def _answers(m: str, prefix: str) -> list[dict]:
     out = []
-    for p in sorted((C.work_dir(m) / "astra").glob(f"{prefix}*.json")):
+    for p in sorted((artefacts.work_dir(m) / "astra").glob(f"{prefix}*.json")):
         try:
             out.append(json.loads(p.read_text()))
         except (OSError, ValueError):
@@ -215,7 +217,7 @@ def unanswered_chunks(m: str) -> list[dict] | None:
     answer whose status is "ok" (or absent). The two can disagree on an incomplete or rejected
     answer; `status` and the cost estimate have always used this one. Kept as is (standard library
     only: astra_annotate needs pandas)."""
-    p = C.artefact(m, "chunks")
+    p = artefacts.artefact(m, "chunks")
     if not p.exists():
         return None
     answered = {(round(r.get("offset_s", -1), 3), round(r["view"]["end"] - r["view"]["start"], 3))
@@ -232,7 +234,7 @@ def chunks_complete(m: str):
 
 
 def play_seconds(m: str) -> tuple[float, str]:
-    ov = C.overview(m)
+    ov = artefacts.overview(m)
     if ov and ov.get("play_segments"):
         return sum(s["end_s"] - s["start_s"] for s in ov["play_segments"]), "overview play segments"
     dur = float(C.load(m)["video"]["source"]["duration"])
@@ -255,9 +257,9 @@ def _estimate_annotate(m: str) -> tuple[int, str]:
 
 
 def _estimate_endings(m: str) -> tuple[int, str]:
-    if C.artefact(m, "endings").exists():
+    if artefacts.artefact(m, "endings").exists():
         return 0, "endings.json exists; the exact count is asked after planning"
-    a = C.artefact(m, "annotations")
+    a = artefacts.artefact(m, "annotations")
     if a.exists():
         n = len(json.loads(a.read_text())["rallies"])
         how = "annotations.json"
@@ -304,7 +306,7 @@ def astra_usage(m: str) -> dict:
     """Totals over every paid answer cached for the match (work/<m>/astra/**/result.json)."""
     tot = {"calls": 0, "input_tokens": 0, "cached_input_tokens": 0, "output_tokens": 0}
     by_kind: dict = {}
-    for p in (C.work_dir(m) / "astra").glob("**/result.json"):
+    for p in (artefacts.work_dir(m) / "astra").glob("**/result.json"):
         try:
             r = json.loads(p.read_text())
         except (OSError, ValueError):
@@ -360,7 +362,7 @@ def make_proxies(m: str, dry: bool = False) -> int:
 def run_calibrate(m: str, dry: bool = False) -> int:
     """Guides (clicked points newer than the guides win; else a same-camera match) ->
     calibrate.py. Exit 2 with instructions when neither exists."""
-    guides, points = C.artefact(m, "calibration_guides"), C.artefact(m, "calibration_points")
+    guides, points = artefacts.artefact(m, "calibration_guides"), artefacts.artefact(m, "calibration_points")
     steps = []
     if points.exists() and (not guides.exists() or points.stat().st_mtime > guides.stat().st_mtime):
         steps.append([PY, "pipeline/calib_setup.py", "guides", "--match", m])
@@ -453,7 +455,7 @@ def cmd_new(a) -> int:
     C.save(m, cfg)
     print(f"[new] {m}: {info['width']}x{info['height']} @ {info['fps']} fps, {info['duration'] / 60:.1f} min"
           f"{'' if info['has_audio'] else ', NO AUDIO (activity will use motion only)'} -> {rel(cfg_p)}")
-    pdir = C.data_dir(m) / "astra" / "prompts"
+    pdir = artefacts.data_dir(m) / "astra" / "prompts"
     pdir.mkdir(parents=True, exist_ok=True)
     for f in sorted(PROMPTS_DIR.iterdir()):
         if not (pdir / f.name).exists():
@@ -559,7 +561,7 @@ def wanted(st: dict, state: str, named: list[str] | None, mode: str) -> bool:
     if st["kind"] == "astra":
         return mode == MODE_ALL and state in ("missing", "incomplete")
     if st["kind"] == "needs_astra" and (mode == MODE_NO_ASTRA or (
-            mode == MODE_LEGACY and not C.artefact(st["match"], "annotations").exists())):
+            mode == MODE_LEGACY and not artefacts.artefact(st["match"], "annotations").exists())):
         return False
     return state != "fresh"
 
@@ -614,13 +616,13 @@ def coverage(m: str) -> dict:
     cfg = C.load(m)
     dur = (cfg.get("video") or {}).get("source", {}).get("duration")
     out["video_s"] = dur
-    pj = C.players_json(m)
+    pj = artefacts.players_json(m)
     if pj:
         mt = pj.get("metrics") or {}
         out["players"] = {"tracked_to_s": round(pj["t0"] + pj["n"] / pj["rate_hz"], 1),
                           "pct_all4_with_interp_when_on_court": mt.get("pct_all4_with_interp_when_on_court"),
                           "per_player_coverage_pct": mt.get("per_player_coverage_when_on_court_pct")}
-    bj = C.artefact(m, "ball")
+    bj = artefacts.artefact(m, "ball")
     if bj.exists():
         try:
             b = json.loads(bj.read_text())
@@ -629,15 +631,15 @@ def coverage(m: str) -> dict:
                            "events": len(b.get("events") or [])}
         except (OSError, ValueError, KeyError, TypeError):
             out["ball"] = {"error": "unreadable"}
-    rl = C.artefact(m, "rallies_local")
+    rl = artefacts.artefact(m, "rallies_local")
     if rl.exists():
         r = json.loads(rl.read_text())["rallies"]
         out["rallies_local"] = {"windows": len(r), "seconds": round(sum(x["end_s"] - x["start_s"] for x in r), 1)}
-    ch = C.artefact(m, "chunks")
+    ch = artefacts.artefact(m, "chunks")
     if ch.exists():
         n = len(json.loads(ch.read_text())["chunks"])
         out["astra_chunks"] = {"planned": n, "answered": n - len(unanswered_chunks(m) or [])}
-    mj = C.artefact(m, "match")
+    mj = artefacts.artefact(m, "match")
     if mj.exists():
         try:
             mm = json.loads(mj.read_text())
@@ -656,7 +658,7 @@ def coverage(m: str) -> dict:
 
 
 def report_summary(m: str) -> list[str]:
-    p = C.artefact(m, "fuse_report")
+    p = artefacts.artefact(m, "fuse_report")
     if not p.exists():
         return []
     lines = p.read_text().splitlines()
@@ -691,20 +693,20 @@ def status_doc(m: str) -> dict:
     cfg = C.load(m)
     return {"match": m, "title": cfg.get("title"), "generated": dt.datetime.now().isoformat(timespec="seconds"),
             "stages": sts, "coverage": guarded(coverage, m), "astra_usage": guarded(astra_usage, m),
-            "fuse_report": {"path": C.artefact_rel(m, "fuse_report"), "counts": guarded(report_summary, m)},
+            "fuse_report": {"path": artefacts.artefact_rel(m, "fuse_report"), "counts": guarded(report_summary, m)},
             "calibration": guarded(calibration_info, m)}
 
 
 def calibration_info(m: str) -> dict:
-    out = {"guides": C.artefact(m, "calibration_guides").exists(),
-           "points": C.artefact(m, "calibration_points").exists(),
-           "background": (C.work_dir(m) / "calib" / "background.jpg").exists()}
-    cal = C.artefact(m, "calibration")
+    out = {"guides": artefacts.artefact(m, "calibration_guides").exists(),
+           "points": artefacts.artefact(m, "calibration_points").exists(),
+           "background": (artefacts.work_dir(m) / "calib" / "background.jpg").exists()}
+    cal = artefacts.artefact(m, "calibration")
     if cal.exists():
         c = json.loads(cal.read_text())
         out.update(reprojection_error_px=c.get("reprojection_error_px"), confidence=c.get("confidence"),
                    drift_max_px=(c.get("ext") or {}).get("drift_max_px"))
-    ru = C.work_dir(m) / "calib" / "reuse.json"
+    ru = artefacts.work_dir(m) / "calib" / "reuse.json"
     if ru.exists():
         r = json.loads(ru.read_text())
         ok = [t for t in r["tried"] if t["ok"]]
@@ -726,7 +728,7 @@ def cmd_status(a) -> int:
         doc = status_doc(a.match) if a.match else {"matches": all_matches()}
         print(json.dumps(doc))
         return 0
-    m = C.match_arg(a)
+    m = match_cli.match_arg(a)
     for s in status_doc(m)["stages"]:
         print(f"{s['name']:15} {s['kind']:12} {s['state']:10} {s['why']}")
     u = astra_usage(m)
@@ -751,7 +753,7 @@ def main(argv=None) -> int:
         ap.add_argument("--force", action="store_true", help="rewrite an existing match_config.json")
         ap.add_argument("--no-proxy", action="store_true", help="leave the proxies to `all`")
         return cmd_new(ap.parse_args(argv))
-    C.add_match_arg(ap)
+    match_cli.add_match_arg(ap)
     if sub == "status":
         ap.add_argument("--json", action="store_true", help="machine-readable (GET /api/status)")
         return cmd_status(ap.parse_args(argv))
@@ -759,7 +761,7 @@ def main(argv=None) -> int:
     if sub == "calibrate":
         a = ap.parse_args(argv)
         os.chdir(ROOT)
-        return run_calibrate(C.match_arg(a), a.dry_run)
+        return run_calibrate(match_cli.match_arg(a), a.dry_run)
     ap.add_argument("--stage", action="append", help="run this stage (repeatable); always reruns it")
     g = ap.add_mutually_exclusive_group()
     g.add_argument("--yes-astra", action="store_true", help="spend Astra credits without asking")
@@ -768,7 +770,7 @@ def main(argv=None) -> int:
     else:
         ap.add_argument("--status", action="store_true", help="only report stage freshness")
     a = ap.parse_args(argv)
-    m = C.match_arg(a)
+    m = match_cli.match_arg(a)
     if not C.config_path(m).exists():
         raise SystemExit(f"no {rel(C.config_path(m))}: run `run.py new --video ...` first")
     names = [s["name"] for s in stages(m)]

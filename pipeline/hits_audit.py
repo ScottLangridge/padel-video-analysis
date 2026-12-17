@@ -33,6 +33,9 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as C  # noqa: E402
+import artefacts  # noqa: E402
+import lineup_rules  # noqa: E402
+import match_cli  # noqa: E402
 import jsonio  # noqa: E402
 import media  # noqa: E402
 import model  # noqa: E402
@@ -46,9 +49,9 @@ def key_of(astra_rally, t_astra):
 
 
 def load_docs(match):
-    m = json.loads(C.artefact(match, "match").read_text())
-    b = json.loads(C.artefact(match, "ball").read_text())
-    p = json.loads(C.artefact(match, "players").read_text())
+    m = json.loads(artefacts.artefact(match, "match").read_text())
+    b = json.loads(artefacts.artefact(match, "ball").read_text())
+    p = json.loads(artefacts.artefact(match, "players").read_text())
     return m, b, p
 
 
@@ -85,7 +88,7 @@ def cmd_sample(a):
     rng = random.Random(a.seed)
     rand = sorted(rng.sample(hits, a.n), key=lambda h: h["t_astra"])
     # the shot-type labeller's "unclear" hits (ids = ball flight ids)
-    lab = json.loads((C.data_dir(a.match) / "labels" / "shot_types.json").read_text())
+    lab = json.loads((artefacts.data_dir(a.match) / "labels" / "shot_types.json").read_text())
     fl = {f["id"]: f for f in b["flights"]}
     by_key = {h["key"]: h for h in hits}
     flagged = []
@@ -98,7 +101,7 @@ def cmd_sample(a):
                               "shot_id": None, "player": f["hitter"], "astra_player": f["hitter"],
                               "note": "not in match.json (dropped by fuse)"}
         flagged.append({**h, "flight_id": l["id"]})
-    out = C.work_dir(a.match) / "hits_audit"
+    out = artefacts.work_dir(a.match) / "hits_audit"
     out.mkdir(parents=True, exist_ok=True)
     doc = {"seed": a.seed, "n": a.n, "random": rand, "flagged": flagged,
            "overlap": sorted({h["key"] for h in rand} & {h["key"] for h in flagged})}
@@ -144,7 +147,7 @@ def cmd_sheets(a):
     import numpy as np
     m, b, p = load_docs(a.match)
     tracks = PlayerTracks(p)
-    smp = json.loads((C.work_dir(a.match) / "hits_audit" / "sample.json").read_text())
+    smp = json.loads((artefacts.work_dir(a.match) / "hits_audit" / "sample.json").read_text())
     items = {h["key"]: h for h in fused_hits(m)}       # any fused hit can be drawn by key
     items.update({h["key"]: h for h in smp["random"] + smp["flagged"] + smp.get("extra", [])})
     keys = a.keys.split(",") if a.keys else list(items)
@@ -152,17 +155,17 @@ def cmd_sheets(a):
     W, H, FPS = int(src.get("width") or 1920), int(src.get("height") or 1080), float(src.get("fps") or 50)
     video = str(C.video(a.match))
     fl = flight_index(b)
-    lus = C.lineups(a.match)
-    ann = json.loads(C.artefact(a.match, "annotations").read_text())
+    lus = lineup_rules.lineups(a.match)
+    ann = json.loads(artefacts.artefact(a.match, "annotations").read_text())
     ahits = sorted((h["t"], h["player"], h["shot_type"], r["id"]) for r in ann["rallies"] for h in r["hits"])
-    outd = C.work_dir(a.match) / "hits_audit"
+    outd = artefacts.work_dir(a.match) / "hits_audit"
     for k in keys:
         h = items[k]
         t = float(h["t_astra"])
         f = fl.get((h["astra_rally"], round(t, 2)))
         t_ball = f["t0"] if f else None
         hitter = h.get("player")
-        lu = C.lineup_at(lus, t)
+        lu = lineup_rules.lineup_at(lus, t)
         team = next((tm for tm, ps in lu["teams"].items() if hitter in ps), None)
         mates = [hitter] + [q for q in lu["teams"].get(team, []) if q != hitter]
         t0 = t + OFFS[0] - 0.02
@@ -222,7 +225,7 @@ FEATURES = ("astra_conf", "ball_quality", "to_end_s", "post_endings")
 
 
 def labels_path(match):
-    return C.data_dir(match) / "labels" / LABELS
+    return artefacts.data_dir(match) / "labels" / LABELS
 
 
 def cmd_collect(a):
@@ -230,7 +233,7 @@ def cmd_collect(a):
     data/<m>/labels/hits_audit.json with the sample facts (set, claimed player, ball time).
     Keys outside sample.json go to the set --set-name."""
     m, b, _ = load_docs(a.match)
-    smp = json.loads((C.work_dir(a.match) / "hits_audit" / "sample.json").read_text())
+    smp = json.loads((artefacts.work_dir(a.match) / "hits_audit" / "sample.json").read_text())
     fl = flight_index(b)
     hits = {h["key"]: h for h in fused_hits(m)}
     sets = {}
@@ -276,7 +279,7 @@ def cmd_collect(a):
 def audit_rows(match):
     """Labels joined with fuse's output: [(label, record or None)]; record = {kept, t, phantom,
     dropped} (dropped: phantom | post_point_trim | dead_ball)."""
-    m = json.loads(C.artefact(match, "match").read_text())
+    m = json.loads(artefacts.artefact(match, "match").read_text())
     lab = json.loads(labels_path(match).read_text())["labels"]
     rec = {}
     shots = {s["id"]: s for s in m["shots"]}
@@ -384,10 +387,10 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["sample", "sheets", "collect", "fit", "eval"])
     ap.add_argument("files", nargs="*", help="collect: labelling answers (JSON lines)")
     ap.add_argument("--set-name", default="post_endings", help="collect: set of keys not in the sample")
-    # default resolved while the parser is built (unlike config.add_match_arg/match_arg): with two
+    # default resolved while the parser is built (unlike match_cli.add_match_arg/match_arg): with two
     # match configs this exits even when --match is given. Known, kept (deferred in
     # meta/reviews/2026-12-17-tidy/PLAN.md).
-    ap.add_argument("--match", default=C.default_match())
+    ap.add_argument("--match", default=match_cli.default_match())
     ap.add_argument("--n", type=int, default=60)
     ap.add_argument("--seed", type=int, default=1217)
     ap.add_argument("--keys")

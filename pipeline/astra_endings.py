@@ -52,7 +52,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
 import astra_clips as K  # noqa: E402
 import astra_job as J  # noqa: E402
-import config as C  # noqa: E402
+import artefacts  # noqa: E402
+import lineup_rules  # noqa: E402
+import match_cli  # noqa: E402
 import jsonio  # noqa: E402
 from astra_clips import FPS, GAP_FRAMES, H, MAX_FRAMES, W  # noqa: E402
 
@@ -89,8 +91,8 @@ class Match(J.AstraMatch):
         super().__init__(match)
         self.job_dir = self.scratch("endings")
         self.source = self.source_video
-        self.ann = json.loads(C.artefact(match, "annotations").read_text())
-        self.lus = C.lineups(match)
+        self.ann = json.loads(artefacts.artefact(match, "annotations").read_text())
+        self.lus = lineup_rules.lineups(match)
         self.clips = K.PanelClips(match, self.source, self.job_dir)
         self.index = J.AnswerIndex(self.answers)
         self.log = J.StatusLog(self.answers, prefix="endings: ")
@@ -103,7 +105,7 @@ class Match(J.AstraMatch):
 
     def ends(self, rally: dict) -> dict:
         """{"near": [ids], "far": [ids], "near_team", "far_team"} at the rally."""
-        lu = C.lineup_at(self.lus, rally["start_s"])
+        lu = lineup_rules.lineup_at(self.lus, rally["start_s"])
         near = rally.get("near_team") or lu["near"]
         far = J.opposite(near)
         return {"near_team": near, "far_team": far, "near": lu["teams"][near], "far": lu["teams"][far]}
@@ -186,7 +188,7 @@ def plan_redo(m: Match, rids: list[str]) -> dict:
     keeps the earlier ones in `superseded`."""
     doc = load_plan(m)
     ball = {}
-    for f in json.loads(C.artefact(m.id, "ball").read_text())["flights"]:
+    for f in json.loads(artefacts.artefact(m.id, "ball").read_text())["flights"]:
         ball.setdefault(f["rally_id"], []).append(f)
     last = {}
     for b in doc["batches"]:
@@ -347,7 +349,7 @@ def merge(m: Match) -> dict:
                 continue
             team = {"near": e["near_team"], "far": e["far_team"]}
             winner = team.get(a["winner_end"], "unknown")
-            hitter_team = C.team_of(m.lus, a["last_hitter"], e["t0"]) if a["last_hitter"] != "unclear" else "unknown"
+            hitter_team = lineup_rules.team_of(m.lus, a["last_hitter"], e["t0"]) if a["last_hitter"] != "unclear" else "unknown"
             # consistency of the answer with itself: end_type vs winner vs last hitter
             hw = HITTER_WINS.get(a["end_type"])
             implied = None if hw is None or hitter_team == "unknown" else (
@@ -410,7 +412,7 @@ def merge(m: Match) -> dict:
                "raw_ref": "cache key: work/<m>/astra/cache/<raw_ref>/ (answer.json, events.jsonl)",
                "old": "the full-match pass (annotations.json) for comparison"},
            "summary": summary, "batches": batches, "rallies": dict(sorted(rallies.items()))}
-    jsonio.write_json(C.artefact(m.id, "endings"), out)
+    jsonio.write_json(artefacts.artefact(m.id, "endings"), out)
     return out
 
 
@@ -465,13 +467,13 @@ def stills(m: Match, rids: list[str]) -> list[Path]:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["plan", "plan-redo", "build", "estimate", "run", "status", "merge", "stills", "todo"])
-    C.add_match_arg(ap, help=None)
+    match_cli.add_match_arg(ap, help=None)
     ap.add_argument("--only", help="comma-separated batch ids")
     ap.add_argument("--version", default=CURRENT, choices=list(PROMPTS))
     ap.add_argument("--rallies", help="stills: comma-separated rally ids")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    m = Match(C.match_arg(a))
+    m = Match(match_cli.match_arg(a))
     if a.cmd == "plan":
         doc = plan(m)
         print(json.dumps(estimate(m, doc)))
@@ -480,7 +482,7 @@ def main() -> int:
         if a.rallies:
             rids = a.rallies.split(",")
         else:   # every rally whose current answer says the point was over before its window
-            cur = json.loads(C.artefact(m.id, "endings").read_text())["rallies"]
+            cur = json.loads(artefacts.artefact(m.id, "endings").read_text())["rallies"]
             rids = [k for k, x in cur.items() if x.get("already_over_at_start") and not x.get("superseded")]
         doc = plan_redo(m, rids)
         new = [b for b in doc["batches"] if b.get("redo") and not best_result(m, b)[0]]

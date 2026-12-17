@@ -8,6 +8,7 @@ from dataclasses import dataclass
 from pathlib import Path
 
 import config as C
+import artefacts
 import model
 from end_types import END_REASON
 from player_tracks import PlayerTracks
@@ -21,7 +22,7 @@ PROXY_FILE = "match_720p25.mp4"
 PROXY = {"width": 1280, "height": 720, "fps": 25}
 SHOTS_MIN_CONF = 0.3    # default: shots.py types at/above this confidence replace Astra's (shots.json config.accept_conf wins)
 
-# The cached stage outputs fuse reads (config.ARTEFACTS names), in provenance order.
+# The cached stage outputs fuse reads (artefacts.ARTEFACTS names), in provenance order.
 INPUT_ARTEFACTS = ("annotations", "overview", "calibration", "players", "ball", "endings", "chunks",
                    "adjudication", "rallies_local", "shots")
 
@@ -173,7 +174,7 @@ def load_inputs(match_id: str, use_endings: bool = True, read: Callable[[Path], 
     tests pass their own to hide files."""
     cfg = C.load(match_id) or {}
     video = cfg.get("video") or {}
-    paths = {k: C.artefact(match_id, k) for k in INPUT_ARTEFACTS}
+    paths = {k: artefacts.artefact(match_id, k) for k in INPUT_ARTEFACTS}
     # shot types from the ball + player tracks (pipeline/shots.py), keyed by (Astra rally, Astra hit time)
     sdoc = read(paths["shots"]) or {}
     chunks = read(paths["chunks"]) or {}

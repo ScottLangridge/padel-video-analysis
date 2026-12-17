@@ -29,7 +29,7 @@ import sys
 from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
-import config as C  # noqa: E402
+import match_cli  # noqa: E402
 from player_tracking.appearance import stage_appearance  # noqa: E402
 from player_tracking.check import stage_check  # noqa: E402
 from player_tracking.common import RATE, Ctx  # noqa: E402,F401  (RATE: tests/pipeline/test_periods.py)
@@ -43,7 +43,7 @@ from player_tracking.tracklets import stage_tracklets  # noqa: E402
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("stage", choices=["detect", "appearance", "tracklets", "identify", "export", "check", "all"])
-    C.add_match_arg(ap)
+    match_cli.add_match_arg(ap)
     ap.add_argument("--workers", type=int, default=2)
     ap.add_argument("--threads", type=int, default=2)
     ap.add_argument("--start", type=float, help="detect: first second (benchmark slices)")
@@ -52,7 +52,7 @@ def main(argv=None):
     ap.add_argument("--force", action="store_true", help="recompute this stage even if cached")
     ap.add_argument("--partial", action="store_true", help="tracklets: use only chunks with appearance")
     a = ap.parse_args(argv)
-    ctx = Ctx(C.match_arg(a))
+    ctx = Ctx(match_cli.match_arg(a))
     st = a.stage
     if st in ("detect", "all"):
         stage_detect(ctx, a.workers, a.threads, a.start, a.dur, a.force and st == "detect")

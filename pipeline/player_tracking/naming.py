@@ -8,7 +8,8 @@ import numpy as np
 from .appearance import N_HUE
 from .common import RATE, C, Ctx
 
-from schema import PLAYER_IDS  # noqa: E402  (pipeline/ on sys.path via .common)
+import artefacts  # noqa: E402  (pipeline/ on sys.path via .common)
+from schema import PLAYER_IDS  # noqa: E402
 
 NAME_WIN_S = 120.0            # naming: median x over this long after the warm-up (Astra overview)
 
@@ -73,7 +74,7 @@ def name_players(ctx: Ctx, idn: dict, cols: dict, observed: np.ndarray):
     slots = {("near", "left"): None, ("near", "right"): None, ("far", "left"): None, ("far", "right"): None}
     (slots[("near", "left")], slots[("near", "right")]) = by_x(l0["near"])
     (slots[("far", "left")], slots[("far", "right")]) = by_x(l0["far"])
-    ov = C.overview(ctx.match)
+    ov = artefacts.overview(ctx.match)
     ov_players = (ov or {}).get("players") or []
     keyed = {(p.get("start_end"), p.get("start_position")): p["id"] for p in ov_players}
     if set(keyed) == set(slots) and len(set(keyed.values())) == 4:

@@ -7,7 +7,7 @@ from __future__ import annotations
 
 import math
 
-import config as C
+import lineup_rules
 import model
 
 from .common import (BALL_MIN_CONF, ERROR_REASONS, FLIGHT_NEAR_TOL, FLIGHT_SAME_TOL, POINT_ENDING_OUTCOMES,
@@ -79,7 +79,7 @@ def overview_sides(ov, t, astra_near):
 
 
 def _lineup_at_strict(lineups, t):
-    """The line-up teams at time t. Unlike config.lineup_at it does not clamp: a time before the
+    """The line-up teams at time t. Unlike lineup_rules.lineup_at it does not clamp: a time before the
     first line-up's from_s raises IndexError. This is fuse's historical behaviour, preserved
     deliberately (behaviour-preserving tidy-up); whether to clamp is listed for a later decision."""
     return [x for x in lineups if t >= x["from_s"]][-1]["teams"]
@@ -364,7 +364,7 @@ def trim_tail(inp, stats, ar, keep, st, et, lineup):
         later = [i for i, t in enumerate(hit_t) if t > e_last + TRIM_PHANTOM_S]
         nearest = min(range(len(hit_t)), key=lambda i: abs(hit_t[i] - e_last)) if hit_t else None
         pin = [(j, f) for j, f in cand if j == nearest and abs(e_last - hit_t[j]) <= TRIM_PHANTOM_S
-               and E.get("last_hitter_team") in (None, C.team_in(lineup, keep[j]["player"]))]
+               and E.get("last_hitter_team") in (None, lineup_rules.team_in(lineup, keep[j]["player"]))]
         ts["ball_net_out_mid_rally_disputed_by_endings"] += len(cand) - len(pin)
         if pin:
             cut, f = pin[-1]
@@ -372,7 +372,7 @@ def trim_tail(inp, stats, ar, keep, st, et, lineup):
             ts["cut_by_ball_and_endings"] += 1
         elif later and later[0] > 0:
             j = later[0] - 1
-            if E.get("last_hitter_team") in (None, C.team_in(lineup, keep[j]["player"])):
+            if E.get("last_hitter_team") in (None, lineup_rules.team_in(lineup, keep[j]["player"])):
                 cut, how = j, f"endings' last hit at {e_last} s"
                 ts["cut_by_endings"] += 1
             else:

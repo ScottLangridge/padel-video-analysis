@@ -21,6 +21,7 @@ import os
 import numpy as np
 
 import config
+import artefacts
 
 
 def window_tag(t0: float, t1: float) -> str:
@@ -35,11 +36,11 @@ def window_of(path: str) -> tuple[float, float]:
 
 class BallCache:
     """Paths of one match's ball files (str, like the os.path code that uses them). root: the
-    work/<match>/ball folder (default from config.work_dir; tests pass a temporary one)."""
+    work/<match>/ball folder (default from artefacts.work_dir; tests pass a temporary one)."""
 
     def __init__(self, match: str, root: str | None = None):
         self.match = match
-        self.root = str(root) if root is not None else str(config.work_dir(match) / "ball")
+        self.root = str(root) if root is not None else str(artefacts.work_dir(match) / "ball")
         self.cands_dir = os.path.join(self.root, "cands")
         self.verif_dir = os.path.join(self.root, "verif")
         self.rallies_dir = os.path.join(self.root, "rallies")
@@ -75,7 +76,7 @@ class BallCache:
 
 
 def calibration_path(match: str) -> str:
-    return str(config.artefact(match, "calibration"))
+    return str(artefacts.artefact(match, "calibration"))
 
 
 def load_calibration(match: str) -> dict:
@@ -84,11 +85,11 @@ def load_calibration(match: str) -> dict:
 
 
 def annotations_path(match: str) -> str:
-    return str(config.artefact(match, "annotations"))
+    return str(artefacts.artefact(match, "annotations"))
 
 
 def players_path(match: str) -> str:
-    return str(config.artefact(match, "players"))
+    return str(artefacts.artefact(match, "players"))
 
 
 def load_rallies(match: str, ids=None) -> list:
@@ -113,7 +114,7 @@ def load_person_boxes(match: str, t0: float, t1: float, paths=None) -> np.ndarra
     """Person boxes [t, x1, y1, x2, y2] (source px) for [t0, t1] from the players stage's raw
     detection cache (work/<match>/players/det/*.npz, 5 Hz, columns t, x1, y1, x2, y2, conf, ...).
     An unreadable file is skipped."""
-    paths = paths or sorted(glob.glob(str(config.work_dir(match) / "players" / "det" / "*.npz")))
+    paths = paths or sorted(glob.glob(str(artefacts.work_dir(match) / "players" / "det" / "*.npz")))
     rows = []
     for p in paths:
         try:

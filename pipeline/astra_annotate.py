@@ -43,6 +43,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
 import astra_job as J  # noqa: E402
 import config as C  # noqa: E402
+import artefacts  # noqa: E402
+import lineup_rules  # noqa: E402
+import match_cli  # noqa: E402
 import jsonio  # noqa: E402
 from astra_job import other  # noqa: E402
 
@@ -57,7 +60,7 @@ MAX_REJECTS = 1        # re-asks per chunk window after an answer with missing f
 #   fixed_teams: players listed by the overview's STARTING teams at whichever end the chunk had
 #                that team (v1, v2: what was sent for this match; wrong names after a partner
 #                rotation, undone by astra_merge.answer_relabel).
-#   lineup:      players listed from the line-up at the chunk (config.lineups: players.json).
+#   lineup:      players listed from the line-up at the chunk (lineup_rules.lineups: players.json).
 PROMPTS = {"v1": ("chunk_template.txt", "chunk_schema.json", "fixed_teams"),
            "v2": ("chunk_template_v2.txt", "chunk_schema_v2.json", "fixed_teams"),
            "v3": ("chunk_template_v2.txt", "chunk_schema_v2.json", "lineup")}
@@ -84,7 +87,7 @@ class Match(J.AstraMatch):
 
     def starting_teams(self) -> dict:
         """The overview's teams at the start of play, {"A": [...], "B": [...]}."""
-        ov = C.overview(self.id) or {}
+        ov = artefacts.overview(self.id) or {}
         teams: dict = {}
         for p in ov.get("players", []):
             teams.setdefault(p["team"], []).append(p["id"])
@@ -95,7 +98,7 @@ class Match(J.AstraMatch):
         Hashed into the prompt: deliberately not astra_endings' rule (which falls back to the id)."""
         if pid in self.players_cfg and self.players_cfg[pid].get("prompt"):
             return self.players_cfg[pid]["prompt"]
-        ov = C.overview(self.id) or {}
+        ov = artefacts.overview(self.id) or {}
         d = next((p["descriptor"] for p in ov.get("players", []) if p["id"] == pid), "")
         return f"{pid} = {d.split('.')[0]}"
 
@@ -171,10 +174,10 @@ def plan(m: Match) -> list[dict]:
     """Chunks over the overview's play segments. The near team of each chunk comes from the
     line-ups (players.json) where known, else from the overview; a chunk must not straddle a
     line-up change or a changeover (asserted)."""
-    ov = C.overview(m.id)
+    ov = artefacts.overview(m.id)
     act = pd.read_csv(m.activity).set_index("t")
     q = quietness(act)
-    lus, cos = C.lineups(m.id), C.changeovers(m.id)
+    lus, cos = lineup_rules.lineups(m.id), lineup_rules.changeovers(m.id)
     chunks = []
     for seg in ov["play_segments"]:
         a, b = seg["start_s"], seg["end_s"]
@@ -185,12 +188,12 @@ def plan(m: Match) -> list[dict]:
             else:
                 win = q.loc[start + MIN_CHUNK:start + MAX_CHUNK]
                 end = float(win.idxmin()) if len(win) else start + MAX_CHUNK
-            lu = C.lineup_at(lus, (start + end) / 2)
+            lu = lineup_rules.lineup_at(lus, (start + end) / 2)
             near = lu["near"] or seg["near_team"]
             if lu["near"] and lu["near"] != seg["near_team"]:
                 print(f"plan: {start:.0f}-{end:.0f} s: players.json says team {lu['near']} is near, "
                       f"the overview says {seg['near_team']}; using players.json")
-            if C.straddles(lus, start, end, cos):
+            if lineup_rules.straddles(lus, start, end, cos):
                 raise J.PlanError(f"plan: chunk {start:.1f}-{end:.1f} s straddles a line-up change or "
                                   f"changeover; the overview play segments disagree with players.json")
             chunks.append({"id": f"c{len(chunks) + 1:02d}", "start_s": round(start, 2),
@@ -207,7 +210,7 @@ def plan(m: Match) -> list[dict]:
            "prompt_version": CURRENT,
            "prompts": {v: dict(zip(("template", "schema", "players"), f)) for v, f in PROMPTS.items()},
            "total_s": round(sum(c["dur_s"] for c in chunks), 1), "chunks": chunks}
-    jsonio.write_json(C.artefact(m.id, "chunks"), doc)
+    jsonio.write_json(artefacts.artefact(m.id, "chunks"), doc)
     return chunks
 
 
@@ -219,7 +222,7 @@ def prompt_players(m: Match, c: dict, version: str) -> dict:
         teams = m.starting_teams()
         return {"near_team": c["near_team"], "far_team": c["far_team"],
                 "near": teams.get(c["near_team"], []), "far": teams.get(c["far_team"], [])}
-    lu = C.lineup_at(C.lineups(m.id), c["start_s"] + c["dur_s"] / 2)
+    lu = lineup_rules.lineup_at(lineup_rules.lineups(m.id), c["start_s"] + c["dur_s"] / 2)
     near = lu["near"] or c["near_team"]
     return {"near_team": near, "far_team": other(near),
             "near": lu["teams"][near], "far": lu["teams"][other(near)]}
@@ -366,14 +369,14 @@ class ChunkJob(J.AstraJob):
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["overview", "plan", "run", "status", "todo"])
-    C.add_match_arg(ap)
+    match_cli.add_match_arg(ap)
     ap.add_argument("--only", help="comma-separated chunk ids")
     ap.add_argument("--version", default=CURRENT, choices=list(PROMPTS))
     ap.add_argument("--dry-run", action="store_true", help="overview: print the calls, spend nothing")
     ap.add_argument("--upgrade", action="store_true",
                     help="also re-ask chunks whose only usable answer is an older prompt version")
     a = ap.parse_args()
-    m = Match(C.match_arg(a))
+    m = Match(match_cli.match_arg(a))
     if a.cmd == "overview":
         m.answers.mkdir(parents=True, exist_ok=True)
         return run_overview(m, a.dry_run)
@@ -383,7 +386,7 @@ def main() -> int:
         for c in cs:
             print(c, best_version(m, c) or "todo")
         return 0
-    doc = json.loads(C.artefact(m.id, "chunks").read_text())
+    doc = json.loads(artefacts.artefact(m.id, "chunks").read_text())
     chunks = [c for c in doc["chunks"] if not a.only or c["id"] in a.only.split(",")]
     if a.cmd == "status":
         for c in chunks:

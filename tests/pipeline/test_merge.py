@@ -19,7 +19,8 @@ from _lib import REAL_MATCH as MATCH, ROOT, skip_part  # also puts pipeline/ on 
 import astra  # noqa: E402
 import astra_annotate as A  # noqa: E402
 import astra_merge as M  # noqa: E402
-import config as C  # noqa: E402
+import artefacts  # noqa: E402
+import lineup_rules  # noqa: E402
 
 
 def no_astra(*a, **k):
@@ -139,16 +140,16 @@ def test_relabel_after_partner_rotation():
     lus = [{"from_s": 0.0, "teams": {"A": ["P1", "P2"], "B": ["P3", "P4"]}, "near": "A"},
            {"from_s": 100.0, "teams": {"A": ["P1", "P4"], "B": ["P2", "P3"]}, "near": "A"}]
     listed = {"near_team": "A", "far_team": "B", "near": ["P1", "P2"], "far": ["P3", "P4"]}
-    saved = M.annotate.prompt_players, M.C.changeovers
+    saved = M.annotate.prompt_players, M.lineup_rules.changeovers
     M.annotate.prompt_players = lambda m, c, v: listed
-    M.C.changeovers = lambda match: []
+    M.lineup_rules.changeovers = lambda match: []
     try:
         m = SimpleNamespace(id="zz-test-merge")
         before = M.answer_relabel(m, {"start_s": 20.0, "dur_s": 60.0, "near_team": "A"}, "v2", lus)
         after = M.answer_relabel(m, {"start_s": 120.0, "dur_s": 60.0, "near_team": "A"}, "v2", lus)
         across = M.answer_relabel(m, {"start_s": 80.0, "dur_s": 60.0, "near_team": "A"}, "v2", lus)
     finally:
-        M.annotate.prompt_players, M.C.changeovers = saved
+        M.annotate.prompt_players, M.lineup_rules.changeovers = saved
     assert before == {"players": {}, "teams": {"A": "A", "B": "B"}, "near_team": "A", "issues": []}, before
     assert after == {"players": {"P2": "P4", "P4": "P2"}, "teams": {"A": "A", "B": "B"}, "near_team": "A",
                      "issues": []}, after
@@ -208,25 +209,25 @@ def check_cached(m, doc: dict, previous: dict):
     # 6. ids: relabel derived from the prompts vs the players.json line-up, not hard-coded. A
     #    fixed_teams answer is relabelled exactly when the partners at its midpoint are not the
     #    starting pairs, and every relabel is a permutation of the line-up's players.
-    lus = C.lineups(MATCH)
+    lus = lineup_rules.lineups(MATCH)
     assert [{k: v for k, v in lu.items() if k != "relabel"} for lu in doc["lineups"]] == lus
     pairs = lambda teams: {frozenset(v) for v in teams.values()}
     start = pairs(m.starting_teams())
-    plan = {c["id"]: c for c in json.loads(C.artefact(MATCH, "chunks").read_text())["chunks"]}
+    plan = {c["id"]: c for c in json.loads(artefacts.artefact(MATCH, "chunks").read_text())["chunks"]}
     rel = doc["summary"]["relabelled_chunks"]
     for cid, version in doc["chunk_versions"].items():
         if A.PROMPTS[version][2] != "fixed_teams":
             continue
         c = plan[cid]
-        lu = C.lineup_at(lus, c["start_s"] + c["dur_s"] / 2)
+        lu = lineup_rules.lineup_at(lus, c["start_s"] + c["dur_s"] / 2)
         assert (cid in rel) == (pairs(lu["teams"]) != start), (cid, rel.get(cid), lu["teams"])
     everyone = {p for lu in lus for ps in lu["teams"].values() for p in ps}
     for cid, mp in rel.items():
         assert sorted(mp) == sorted(mp.values()) and set(mp) <= everyone, (cid, mp)
     for r, h in hits:
-        assert h["team"] == C.team_of(lus, h["player"], r["start_s"]), (r["id"], h)
+        assert h["team"] == lineup_rules.team_of(lus, h["player"], r["start_s"]), (r["id"], h)
     # sets: 1 + the configured set-break changeovers before the rally (match_config changeovers)
-    breaks = [c["t_from"] for c in C.changeovers(MATCH) if c.get("set_break")]
+    breaks = [c["t_from"] for c in lineup_rules.changeovers(MATCH) if c.get("set_break")]
     for r in rallies:
         assert r["set"] == 1 + sum(1 for b in breaks if r["start_s"] >= b), (r["id"], r["set"])
     # 7. overlap self-agreement is reported, consistent with the hits
@@ -249,7 +250,7 @@ def main() -> int:
         print("ok: test_merge (synthetic only)")
         return 0
     m = A.Match(MATCH)
-    current = json.loads(C.artefact(MATCH, "annotations").read_text())
+    current = json.loads(artefacts.artefact(MATCH, "annotations").read_text())
     doc = M.merge_annotations(m, write=False, previous=current)
     check_cached(m, doc, current)
     # deterministic, and ids are stable on a re-merge

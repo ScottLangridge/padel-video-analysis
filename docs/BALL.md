@@ -40,7 +40,7 @@ see Method §1b): `python -m tools.ball.verifier_train dataset` then `... train`
 decoding and ~5 min of training on this machine). Training reads the frozen v2 records in
 `work/<match>/ball/rallies_v2/`.
 
-Options: `--match` (default: the only match, `config.default_match`) and `--workers` (default 6
+Options: `--match` (default: the only match, `match_cli.default_match`) and `--workers` (default 6
 processes). Match facts with code defaults in `pipeline/ball_config.py`, which
 `data/<match>/match_config.json` `ball` may override for one match: `burned_in_masks` (the camera
 feed's logo overlays, which the candidate search skips, as fractions of the frame; applied to every

@@ -2,7 +2,7 @@
 that a rally is not a point. The score model (score_fit.py) weighs the sources."""
 from __future__ import annotations
 
-import config as C
+import lineup_rules
 
 from .common import BALL_MIN_CONF, ERROR_REASONS, FLIGHT_NEAR_TOL, POINT_ENDING_OUTCOMES, other, r3
 
@@ -39,7 +39,7 @@ def match_ending(inp, r):
 def rule_winner(lineup, last_hitter, end_reason, serving_team):
     """The winner implied by (last hitter, end reason): winner -> the hitter's team; net, out,
     forced or unforced error -> the other team; double fault -> the receivers."""
-    lt = C.team_in(lineup, last_hitter) if last_hitter else None
+    lt = lineup_rules.team_in(lineup, last_hitter) if last_hitter else None
     if end_reason == "winner":
         return lt
     if end_reason in ERROR_REASONS or (end_reason or "").startswith("out"):
@@ -66,7 +66,7 @@ def ball_ending(inp, w):
     if wins is None or not ends or (f.get("quality") or 0) < BALL_MIN_CONF \
             or abs(f["t_astra"] - last["t"]) > FLIGHT_NEAR_TOL:
         return None
-    team = C.team_in(r["teams"], last["prov"].get("player", {}).get("astra_player") or last["player"])
+    team = lineup_rules.team_in(r["teams"], last["prov"].get("player", {}).get("astra_player") or last["player"])
     if team is None:
         return None
     # stated confidence from the fit: quality, and the margin over the next contact sequence

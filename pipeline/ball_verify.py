@@ -23,7 +23,7 @@ import time
 import numpy as np
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import config  # noqa: E402
+import match_cli  # noqa: E402
 from ball_cache import BallCache, find_video, window_of  # noqa: E402
 from ball_detect import iter_frames  # noqa: E402
 
@@ -221,11 +221,11 @@ def load_scores(match: str, cpath: str) -> np.ndarray | None:
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["score"])
-    config.add_match_arg(ap, help="default: the only match (config.default_match)")
+    match_cli.add_match_arg(ap, help="default: the only match (config.default_match)")  # help text as before
     ap.add_argument("--rallies", nargs="*", help="only cache files whose name contains one of these")
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
-    score_all(config.match_arg(a), a.workers, a.rallies)
+    score_all(match_cli.match_arg(a), a.workers, a.rallies)
 
 
 if __name__ == "__main__":

@@ -15,7 +15,7 @@ import numpy as np
 
 from tools.ball import ROOT
 
-import config
+import match_cli
 from ball_cache import BallCache, find_video, load_calibration
 from ball_camera import Camera
 from ball_detect import SOURCE_FPS_DEFAULT, iter_frames
@@ -121,12 +121,12 @@ def check_rally(match: str, rid: str, out_dir: str, n=12, seed=0, rec_dir=None) 
 
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    config.add_match_arg(ap, help="default: the only match (config.default_match)")
+    match_cli.add_match_arg(ap, help="default: the only match (config.default_match)")  # help text as before
     ap.add_argument("--rallies", nargs="*", help="Astra rally ids")
     ap.add_argument("--out", default=os.path.join(ROOT, "work", "ball_check", "v3"))
     ap.add_argument("--rec-dir", help="rally records to check (default work/<match>/ball/rallies)")
     a = ap.parse_args(argv)
-    match = config.match_arg(a)
+    match = match_cli.match_arg(a)
     for rid in a.rallies or []:
         print(*check_rally(match, rid, a.out, rec_dir=a.rec_dir), sep="\n")
 

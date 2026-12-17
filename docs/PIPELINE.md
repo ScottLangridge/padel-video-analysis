@@ -206,7 +206,7 @@ rallies only changes the output rallies.
 
 **Without Astra** (no `annotations.json`): the rallies are the `rallies_local.json` windows, the
 players, line-ups, ends and changeovers come from players.json and match_config
-(`config.lineups`), and every rally is flagged `no_astra` with no shots, server, winner or
+(`lineup_rules.lineups`), and every rally is flagged `no_astra` with no shots, server, winner or
 score (`format.golden_point` null; the score model does not run). The report says so. With
 Astra this file is ignored (and not an input of `provenance.generated_at`).
 

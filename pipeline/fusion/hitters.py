@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import math
 
-import config as C
+import lineup_rules
 from schema import PLAYER_IDS
 
 from .common import r3
@@ -68,7 +68,7 @@ def choose_hitters(works, inp, stats):
     for w in works:
         r = w.out
         lineup = r["teams"]
-        team_in = lambda p: C.team_in(lineup, p)
+        team_in = lambda p: lineup_rules.team_in(lineup, p)
         pairs = list(zip(w.shots, w.events, w.hits))
         serve_k = max((k for k, (s, _, _) in enumerate(pairs) if s["type"] == "serve"), default=None)
         astra_team = [team_in(e["player"]) for _, e, _ in pairs]
@@ -163,12 +163,12 @@ def summaries_and_checks(works, inp, stats):
         else:
             srv = r["ext"]["astra_server"]
             r["server"] = srv if srv in SERVER_IDS else None
-        r["serving_team"] = C.team_in(lineup, r["server"]) if r["server"] else None
+        r["serving_team"] = lineup_rules.team_in(lineup, r["server"]) if r["server"] else None
         r["last_hitter"] = w.events[-1]["player"] if w.events else None
         # alternation: consecutive live-ball hits must change team
         live = [(s, e) for s, e in zip(w.shots, w.events) if s["outcome"] not in ("fault", "let")]
         for (s0, e0), (s1, e1) in zip(live, live[1:]):
-            if C.team_in(lineup, e0["player"]) == C.team_in(lineup, e1["player"]):
+            if lineup_rules.team_in(lineup, e0["player"]) == lineup_rules.team_in(lineup, e1["player"]):
                 flags.append("same_team_consecutive_hits")
                 e1["confidence"] = r3((e1["confidence"] or 0.5) * ALTERNATION_SCALE)
                 e1["prov"].setdefault("player", {}).update(
@@ -190,7 +190,7 @@ def summaries_and_checks(works, inp, stats):
             e["prov"]["court"] = {"source": "cv", "confidence": r3(pl["conf"][i]),
                                   "note": "hitter's feet from the player tracks at the hit time"}
             e["source"] = "fused"
-            exp = sides.get(C.team_in(lineup, e["player"]))
+            exp = sides.get(lineup_rules.team_in(lineup, e["player"]))
             wrong = (exp == "near" and y > SIDE_MARGIN) or (exp == "far" and y < -SIDE_MARGIN)
             if wrong:
                 st["hitter_wrong_side"] += 1

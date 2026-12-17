@@ -38,6 +38,9 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra_annotate as annotate  # noqa: E402
 import astra_job as J  # noqa: E402
 import config as C  # noqa: E402
+import artefacts  # noqa: E402
+import lineup_rules  # noqa: E402
+import match_cli  # noqa: E402
 import jsonio  # noqa: E402
 from astra_job import other  # noqa: E402
 
@@ -101,7 +104,7 @@ def merge_overview(m: annotate.Match, write: bool = True) -> dict:
         "time_basis": f"source seconds; overview times are +-{1 / v['fps']:g} s (one frame step)",
         "players": first["players"],
         "teams": {k: sorted(x) for k, x in sorted(teams.items())},
-        "lineups": C.lineups(m.id),
+        "lineups": lineup_rules.lineups(m.id),
         "lineups_source": "pipeline/config.py lineups(): players.json line-ups, boundaries at the "
                           "canonical changeover ends (match_config.json changeovers)",
         "warmup_end_s": first["warmup_end_s"],
@@ -114,7 +117,7 @@ def merge_overview(m: annotate.Match, write: bool = True) -> dict:
         "notes": notes,
     }
     if write:
-        jsonio.write_json(C.artefact(m.id, "overview"), doc)
+        jsonio.write_json(artefacts.artefact(m.id, "overview"), doc)
     return doc
 
 
@@ -140,7 +143,7 @@ def answer_relabel(m: annotate.Match, c: dict, version: str, lus: list[dict]) ->
     "issues"}."""
     pp = annotate.prompt_players(m, c, version)
     mid = c["start_s"] + c["dur_s"] / 2
-    lu = C.lineup_at(lus, mid)
+    lu = lineup_rules.lineup_at(lus, mid)
     near = lu["near"] or c["near_team"]
     real = {"near": list(lu["teams"].get(near, [])), "far": list(lu["teams"].get(other(near), []))}
     players, issues = {}, []
@@ -155,7 +158,7 @@ def answer_relabel(m: annotate.Match, c: dict, version: str, lus: list[dict]) ->
             players[rest_s[0]] = rest_t[0]
         elif rest_s:
             issues.append(f"{end}: prompt listed {said}, line-up has {there}: ids not mapped")
-    if C.straddles(lus, c["start_s"], c["start_s"] + c["dur_s"], C.changeovers(m.id)):
+    if lineup_rules.straddles(lus, c["start_s"], c["start_s"] + c["dur_s"], lineup_rules.changeovers(m.id)):
         issues.append("chunk straddles a line-up change: ids after the change are unreliable")
     teams = {pp["near_team"]: near, pp["far_team"]: other(near)}
     return {"players": {k: v for k, v in players.items() if k != v}, "teams": teams, "near_team": near,
@@ -164,7 +167,7 @@ def answer_relabel(m: annotate.Match, c: dict, version: str, lus: list[dict]) ->
 
 def load_chunks(m: annotate.Match, lus: list[dict]) -> tuple[dict, list[dict]]:
     """Every planned chunk with a usable answer (newest prompt version), with its id relabel."""
-    plan = json.loads(C.artefact(m.id, "chunks").read_text())
+    plan = json.loads(artefacts.artefact(m.id, "chunks").read_text())
     done = []
     for c in plan["chunks"]:
         v = annotate.best_version(m, c)
@@ -492,8 +495,8 @@ def game_check(rallies: list[dict], chunks: list[dict], lus: list[dict]) -> list
                 verdict = "golden_ok"
             else:
                 verdict = "too_few_points"
-        team = C.team_of(lus, g["server"], rs[0]["start_s"])
-        prev_team = C.team_of(lus, games[i - 1]["server"], games[i - 1]["rallies"][0]["start_s"]) if i else None
+        team = lineup_rules.team_of(lus, g["server"], rs[0]["start_s"])
+        prev_team = lineup_rules.team_of(lus, games[i - 1]["server"], games[i - 1]["rallies"][0]["start_s"]) if i else None
         complete = covered(rs[0]["start_s"] - 20, rs[-1]["end_s"] + 20) and 0 < i < len(games) - 1
         fit = game_fit(rs) if complete and verdict not in ("valid", "golden_ok") else None
         if fit:
@@ -516,17 +519,17 @@ def game_check(rallies: list[dict], chunks: list[dict], lus: list[dict]) -> list
 def set_starts(m: annotate.Match, ov: dict) -> list[float]:
     """Set start times: match start, then each canonical changeover flagged as a set break
     (match_config.json changeovers; ends also change within sets, so not every changeover is one)."""
-    cos = C.changeovers(m.id)
+    cos = lineup_rules.changeovers(m.id)
     return [ov.get("match_start_s") or 0.0] + [c["t_from"] for c in cos if c.get("set_break")]
 
 
 def merge_annotations(m: annotate.Match, write: bool = True, previous: dict | None = None) -> dict:
     """Merge every usable chunk answer. `previous` (default: the current annotations.json) only
     supplies rally ids; pass {} for fresh ids."""
-    lus = C.lineups(m.id)
+    lus = lineup_rules.lineups(m.id)
     plan, chunks = load_chunks(m, lus)
     if previous is None:
-        p = C.artefact(m.id, "annotations")
+        p = artefacts.artefact(m.id, "annotations")
         previous = json.loads(p.read_text()) if p.exists() else {}
     rallies: list[dict] = []
     dropped: list[dict] = []
@@ -539,7 +542,7 @@ def merge_annotations(m: annotate.Match, write: bool = True, previous: dict | No
         prev = c
     rallies.sort(key=lambda r: r["start_s"])
 
-    ov = json.loads(C.artefact(m.id, "overview").read_text())
+    ov = json.loads(artefacts.artefact(m.id, "overview").read_text())
     sets = set_starts(m, ov)
     ids, id_info = stable_ids(rallies, previous)
     out = []
@@ -549,18 +552,18 @@ def merge_annotations(m: annotate.Match, write: bool = True, previous: dict | No
         end_of = {near: "near", other(near): "far"}
         hits = []
         for h in sorted(r["hits"], key=lambda h: h["t"]):
-            team = C.team_of(lus, h["player"], r["start_s"])
+            team = lineup_rules.team_of(lus, h["player"], r["start_s"])
             x = {"t": h["t"], "player": h["player"], "team": team, "shot_type": h["shot_type"],
                  "serve_result": h["serve_result"], "confidence": h["confidence"],
                  "sources": h.get("sources", [h["chunk"]])}
             if h.get("overlap"):
                 x["overlap"] = h["overlap"]
             if h.get("alternatives"):
-                x["alternatives"] = [{**a, "team": C.team_of(lus, a["player"], r["start_s"])}
+                x["alternatives"] = [{**a, "team": lineup_rules.team_of(lus, a["player"], r["start_s"])}
                                      for a in h["alternatives"]]
             hits.append(x)
         lh = r["last_hitter"]
-        lh_team = C.team_of(lus, lh, r["start_s"])
+        lh_team = lineup_rules.team_of(lus, lh, r["start_s"])
         reason, direction = r["end_reason"], None
         if reason == "out":
             direction = out_direction(r["out_wall"], end_of.get(lh_team, "unknown"))
@@ -705,7 +708,7 @@ def merge_annotations(m: annotate.Match, write: bool = True, previous: dict | No
         "chunk_notes": {c["id"]: c["answer"]["notes"] for c in chunks},
     }
     if write:
-        jsonio.write_json(C.artefact(m.id, "annotations"), doc)
+        jsonio.write_json(artefacts.artefact(m.id, "annotations"), doc)
     return doc
 
 
@@ -736,9 +739,9 @@ def _union(spans: list[tuple[float, float]]) -> float:
 def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("what", nargs="?", default="all", choices=["overview", "annotations", "all"])
-    C.add_match_arg(ap)
+    match_cli.add_match_arg(ap)
     a = ap.parse_args()
-    m = annotate.Match(C.match_arg(a))
+    m = annotate.Match(match_cli.match_arg(a))
     if a.what in ("overview", "all"):
         d = merge_overview(m)
         print("overview:", [(round(s["start_s"]), round(s["end_s"]), s["near_team"])

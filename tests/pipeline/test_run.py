@@ -18,6 +18,7 @@ from pathlib import Path
 
 from _lib import REAL_MATCH, ROOT, TEMP_PREFIX, Checks, skip_part  # also puts pipeline/ on sys.path
 import config as C  # noqa: E402
+import artefacts  # noqa: E402
 import run as R  # noqa: E402
 
 check = Checks()
@@ -56,7 +57,7 @@ def test_estimate():
         check(est["astra_overview"]["calls"] == 2, est["astra_overview"])
         check(28 <= est["astra_annotate"]["calls"] <= 32, est["astra_annotate"])     # court7: 30 chunks
         check(18 <= est["astra_endings"]["calls"] <= 22, est["astra_endings"])       # court7: 20 calls
-        w = C.work_dir(m) / "astra"
+        w = artefacts.work_dir(m) / "astra"
         w.mkdir(parents=True)
         (w / "overview_1.json").write_text("{}")
         check(R.astra_estimate(m, "astra_overview")["calls"] == 1, "a cached overview part is free")
@@ -64,13 +65,13 @@ def test_estimate():
         check(st["proxy"] == "missing" and st["fuse"] == "missing", st)
     finally:
         shutil.rmtree(d, ignore_errors=True)
-        shutil.rmtree(C.work_dir(m), ignore_errors=True)
+        shutil.rmtree(artefacts.work_dir(m), ignore_errors=True)
         C.load.cache_clear()
 
 
 def test_fuse_no_astra():
     m = REAL_MATCH
-    if not (C.work_dir(m) / "players.json").exists() or not (C.work_dir(m) / "rallies_local.json").exists():
+    if not (artefacts.work_dir(m) / "players.json").exists() or not (artefacts.work_dir(m) / "rallies_local.json").exists():
         skip_part("fuse no-Astra test (no work/ files for court7)")
         return
     import fusion
@@ -85,7 +86,7 @@ def test_fuse_no_astra():
         fusion.write(res, data_dir=tmp, work_dir=tmp, link_proxy=False)
         out = res.match
         rs = out["rallies"]
-        n_local = len(json.loads((C.work_dir(m) / "rallies_local.json").read_text())["rallies"])
+        n_local = len(json.loads((artefacts.work_dir(m) / "rallies_local.json").read_text())["rallies"])
         check(len(rs) == n_local and not out["shots"], (len(rs), n_local, len(out["shots"])))
         check(all(r["winner_team"] is None and r["score_before"] is None for r in rs), "no winners or scores")
         check(all("no_astra" in r["ext"]["flags"] and r["sides"] for r in rs), "flagged, sides known")

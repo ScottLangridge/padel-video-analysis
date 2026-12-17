@@ -1,22 +1,29 @@
-"""Per-match configuration and the facts every stage shares (one owner each).
+"""Per-match configuration: data/<match>/match_config.json (read, write) and the facts read from it.
 
 `data/<match>/match_config.json` holds only what cannot be inferred from the data: file paths
 (`video.source.path`, `video.proxy.path`, `astra.source`, `activity_csv`), title and recording
 times, the Astra prompt descriptors that were actually sent (`players`), explicit overrides
-(`detect`, `warmup_end_s`, `lineups`), facts about the match (`set_breaks_complete`: ends changed only
+(`detect`, `warmup_end_s`, `lineups`, `ball`), facts about the match (`set_breaks_complete`: ends changed only
 at set breaks, so a set that closes at one is complete; fuse's score model), the session's structure
 (`phases`: warm-up / match / practice, from the players; see `phases()`), and the canonical changeover
-record (see `changeovers`). Everything else is read from the stage that owns it:
+record (see lineup_rules.changeovers). Everything else is read from the stage that owns it:
 
   line-ups (who partners whom, who is near)  players.json `lineups`  (detected by players.py)
   changeovers                                players.json `changeovers`, recorded in match_config
   warm-up end                                Astra overview `warmup_end_s`
 
+The shared facts are split by concern, one module each; a stage imports the module it needs (there
+is no facade that re-exports them):
+  config.py        this file: load / save the config, paths and media from it, warm-up end, phases
+  artefacts.py     ROOT, data/ and work/ folders, the stage output table (ARTEFACTS), overview and
+                   players.json readers
+  match_cli.py     the `--match` option of every CLI and default_match()
+  lineup_rules.py  line-ups, changeovers, set breaks, team helpers
+  ball_config.py   ball facts with code defaults (burned-in masks, verifier holdout)
+
 Usage from a stage:
     import config as C
     cfg = C.load(match)                       # dict, {} parts when absent
-    C.lineups(match) -> [{"from_s", "to_s", "teams", "near", "evidence"}]
-    C.lineup_at(lus, t), C.team_of(lus, "P2", t), C.team_in(teams, "P2")
     C.phases(match) -> [{"kind", "t0", "t1", ...}] | None;  C.phase_at(phs, t)
 
 CLI:
@@ -27,46 +34,18 @@ from __future__ import annotations
 
 import argparse
 import json
-import os
 import sys
 from functools import lru_cache
 from pathlib import Path
 
 import jsonio
+from artefacts import ROOT, overview, players_json
+from match_cli import add_match_arg, match_arg
 from schema import PHASE_KINDS  # match_config phases use the schema's kinds (pipeline/schema.py)
-
-ROOT = Path(__file__).resolve().parents[1]
-CHANGEOVER_TOL_S = 2.0      # config record vs players.json: warn above this difference
 
 
 def config_path(match: str) -> Path:
     return ROOT / "data" / match / "match_config.json"
-
-
-def default_match() -> str:
-    """$PADEL_MATCH, else the only data/<m>/match_config.json. Refuses to guess between several."""
-    env = os.environ.get("PADEL_MATCH")
-    if env:
-        return env
-    found = sorted(p.parent.name for p in (ROOT / "data").glob("*/match_config.json"))
-    if len(found) == 1:
-        return found[0]
-    raise SystemExit(f"pass --match (or set PADEL_MATCH): match configs found: {found or 'none'}")
-
-
-MATCH_HELP = "default: the only data/<m>/match_config.json, or $PADEL_MATCH"
-
-
-def add_match_arg(ap: argparse.ArgumentParser, help: str | None = MATCH_HELP) -> None:
-    """The `--match` option of a stage CLI (no parse-time default: see match_arg). `help` is the
-    text that script has always shown."""
-    ap.add_argument("--match", help=help)
-
-
-def match_arg(a: argparse.Namespace) -> str:
-    """The match a CLI works on: `--match`, else default_match() (resolved now, after parsing, so a
-    second match config only matters when --match is left out)."""
-    return a.match or default_match()
 
 
 @lru_cache(maxsize=None)
@@ -119,57 +98,6 @@ def activity_paths(match: str) -> tuple[Path, Path]:
     return act, act.parent / "rallies_candidates.csv"
 
 
-def data_dir(match: str) -> Path:
-    return ROOT / "data" / match
-
-
-def work_dir(match: str) -> Path:
-    return ROOT / "work" / match
-
-
-# Stage outputs shared between stages: name -> repo-relative path ({m} = the match id). The
-# producing stage is in the comment; run.py's stage table and fuse read their paths from here.
-ARTEFACTS = {
-    "calibration_guides": "data/{m}/calibration_guides.json",  # calib_setup (or the clicks)
-    "calibration_points": "data/{m}/calibration_points.json",  # web/calibrate.html
-    "calibration": "data/{m}/calibration.json",                # calibrate
-    "overview": "data/{m}/astra/overview.json",                # astra_merge overview
-    "chunks": "data/{m}/astra/chunks.json",                    # astra_annotate plan
-    "annotations": "data/{m}/astra/annotations.json",          # astra_merge all
-    "endings": "data/{m}/astra/endings.json",                  # astra_endings merge
-    "adjudication": "data/{m}/astra/adjudication.json",        # astra_adjudicate merge
-    "match": "data/{m}/match.json",                            # fuse
-    "tracks": "data/{m}/tracks.json",                          # fuse
-    "players": "work/{m}/players.json",                        # players
-    "rallies_local": "work/{m}/rallies_local.json",            # rallies_local
-    "ball": "work/{m}/ball.json",                              # ball
-    "shots": "work/{m}/shots.json",                            # shots
-    "fuse_report": "work/{m}/fuse_report.md",                  # fuse
-}
-
-
-def artefact_rel(match: str, name: str) -> str:
-    """The repo-relative path of a stage output (ARTEFACTS), e.g. "work/<m>/players.json"."""
-    return ARTEFACTS[name].format(m=match)
-
-
-def artefact(match: str, name: str) -> Path:
-    """The absolute path of a stage output (ARTEFACTS)."""
-    return ROOT / artefact_rel(match, name)
-
-
-def _read(p: Path) -> dict | None:
-    return json.loads(p.read_text()) if p.exists() else None
-
-
-def overview(match: str) -> dict | None:
-    return _read(artefact(match, "overview"))
-
-
-def players_json(match: str) -> dict | None:
-    return _read(artefact(match, "players"))
-
-
 def warmup_end_s(match: str) -> float | None:
     """Config override, else the Astra overview's warm-up end, else None (unknown)."""
     cfg = load(match)
@@ -217,114 +145,15 @@ def phase_at(phs: list[dict] | None, t: float) -> dict | None:
     return before[-1] if before else phs[0]
 
 
-def players_changeovers(pj: dict) -> list[dict]:
-    """players.json changeovers with `set_break` inferred where the data shows it: partners only
-    rotate between sets, so a changeover where the partnerships change is a set break. Otherwise
-    unknown (None): ends also change within a set (after odd games under the standard rule)."""
-    out, lus = [], pj.get("lineups", [])
-    for i, c in enumerate(pj.get("changeovers", [])):
-        # changeover i is the switch from line-up i to line-up i + 1 (players.py merges equal ones)
-        rotated = None
-        if i + 1 < len(lus):
-            rotated = sorted(map(sorted, lus[i]["teams"].values())) != sorted(map(sorted, lus[i + 1]["teams"].values()))
-        out.append({"t_from": c["t_from"], "t_to": c["t_to"], "near_before": c["near_before"],
-                    "near_after": c["near_after"], "set_break": True if rotated else None})
-    return out
-
-
-def changeovers(match: str, warn=print) -> list[dict]:
-    """Canonical changeovers [{t_from, t_to, near_before, near_after, set_break}]: the record in
-    match_config.json (written by `config.py sync-changeovers` from players.json, the detector)
-    when present, else players.json directly. `t_to` (the new near pair is in place) is THE time of
-    a changeover for every consumer. A config record that disagrees with players.json by more than
-    CHANGEOVER_TOL_S is reported (re-run sync-changeovers after re-running players.py)."""
-    rec = load(match).get("changeovers")
-    pj = players_json(match)
-    det = players_changeovers(pj) if pj else None
-    if rec is not None:
-        if det is not None and (len(det) != len(rec) or any(
-                abs(a["t_to"] - b["t_to"]) > CHANGEOVER_TOL_S for a, b in zip(det, rec))):
-            warn(f"config: match_config changeovers {[c['t_to'] for c in rec]} differ from "
-                 f"players.json {[c['t_to'] for c in det]}; run `pipeline/config.py sync-changeovers`")
-        return rec
-    return det or []
-
-
-def set_break_changeovers(cos: list[dict], unknown_is_break: bool) -> list[dict]:
-    """The changeovers of `cos` that are set breaks: `set_break` true always, unknown (None) only
-    with unknown_is_break, false never. (fuse's score path counts unknown as a break, its no-Astra
-    rally source does not: see meta/reviews/2026-12-17-tidy/PLAN.md, deferred P-6.)"""
-    if unknown_is_break:
-        return [c for c in cos if c.get("set_break") is not False]
-    return [c for c in cos if c.get("set_break")]
-
-
-def lineups(match: str) -> list[dict]:
-    """Who partners whom and which team is near, per stretch of the match:
-    [{"from_s", "to_s", "teams": {"A": [..], "B": [..]}, "near": "A"|"B"|None, "evidence"}].
-    Team A is always the pair with P1. Source, in order: match_config `lineups` (explicit override),
-    players.json line-ups with their boundaries moved to the canonical changeover ends, the
-    overview's starting teams for the whole match (no end information)."""
-    cfg = load(match)
-    if cfg.get("lineups"):
-        return [{"to_s": None, "near": None, "evidence": "match_config override", **x}
-                for x in cfg["lineups"]]
-    pj = players_json(match)
-    if pj and pj.get("lineups"):
-        cos = changeovers(match)
-        out = []
-        for i, lu in enumerate(pj["lineups"]):
-            t0 = 0.0 if i == 0 else lu["t0"]
-            if i:   # snap to the canonical changeover end nearest to the players.json boundary
-                c = min(cos, key=lambda c: abs(c["t_to"] - lu["t0"]), default=None)
-                if c is not None and abs(c["t_to"] - lu["t0"]) <= 60:
-                    t0 = c["t_to"]
-            out.append({"from_s": t0, "to_s": None, "teams": lu["teams"], "near": lu["near"],
-                        "evidence": f"players.json lineups (pairing score {lu.get('pairing_score')})"})
-        for a, b in zip(out, out[1:]):
-            a["to_s"] = b["from_s"]
-        return out
-    ov = overview(match)
-    teams = (ov or {}).get("teams") or {"A": ["P1", "P2"], "B": ["P3", "P4"]}
-    return [{"from_s": 0.0, "to_s": None, "teams": teams, "near": None,
-             "evidence": "Astra overview starting teams (no players.json)"}]
-
-
-def lineup_at(lus: list[dict], t: float) -> dict:
-    return [x for x in lus if t >= x["from_s"]][-1] if t >= lus[0]["from_s"] else lus[0]
-
-
-def team_in(teams: dict, player: str | None) -> str | None:
-    """The team of a line-up {"A": [pid, pid], "B": [...]} that holds player, or None."""
-    return next((k for k, ps in teams.items() if player in ps), None)
-
-
-def team_of(lus: list[dict], player: str, t: float) -> str:
-    return team_in(lineup_at(lus, t)["teams"], player) or "unknown"
-
-
-def straddles(lus: list[dict], t0: float, t1: float, cos: list[dict] | None = None) -> bool:
-    """True if [t0, t1] holds play under two different line-ups: a line-up boundary lies inside it
-    and the window starts before that changeover began (a window that starts while the players are
-    still changing ends holds no play under the old line-up). `cos` defaults to the boundaries
-    alone (no changeover intervals known)."""
-    for x in lus[1:]:
-        b = x["from_s"]
-        if not t0 < b < t1:
-            continue
-        co = next((c for c in (cos or []) if abs(c["t_to"] - b) < 1.0), None)
-        if co is not None and t0 >= co["t_from"]:
-            continue
-        return True
-    return False
-
-
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["show", "sync-changeovers"])
     add_match_arg(ap, help=None)
     a = ap.parse_args(argv)
     m = match_arg(a)
+    # The CLI shows and records line-up facts too. lineup_rules imports this module, so it is
+    # imported here, inside the CLI, and never at module level.
+    from lineup_rules import changeovers, lineups, players_changeovers
     if a.cmd == "show":
         print(json.dumps({"config": load(m), "warmup_end_s": warmup_end_s(m), "phases": phases(m),
                           "changeovers": changeovers(m), "lineups": lineups(m)}, indent=1))

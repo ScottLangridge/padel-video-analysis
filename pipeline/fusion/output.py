@@ -6,6 +6,8 @@ from collections import Counter
 from pathlib import Path
 
 import config as C
+import artefacts
+import lineup_rules
 import model
 import score_model as SM
 
@@ -36,7 +38,7 @@ def players(inp, ov, lineups):
         pid = d["id"]
         tp = trp.get(pid, {})
         out.append({
-            "id": pid, "team": C.team_in(first, pid), "name": f"Player {pid[1:]}",
+            "id": pid, "team": lineup_rules.team_in(first, pid), "name": f"Player {pid[1:]}",
             "colour": defaults[pid].colour, "appearance": d["descriptor"].split(".")[0],
             "handedness": None,
             "ext": {"appearance_full": d["descriptor"], "start_end": d.get("start_end"),
@@ -50,7 +52,7 @@ def players(inp, ov, lineups):
 def bounce_in(r, shot, hit, court):
     """First bounce after a hit: in the opponents' half (a serve: the diagonal service box)?"""
     x, y = court
-    team = C.team_in(r["teams"], hit["player"])
+    team = lineup_rules.team_in(r["teams"], hit["player"])
     side = r["sides"].get(team)
     if side not in ("near", "far") or not (-5 <= x <= 5 and -10 <= y <= 10):
         return None if side not in ("near", "far") else False
@@ -258,19 +260,19 @@ def match_document(inp, src, works, shots, events, segs, score_info, stats, ball
             "pipeline_version": VERSION,
             "generated_at": mtime_iso(used + sorted(CODE.glob("*.py")) + [CODE.parent / "fuse.py", Path(SM.__file__)]),
             "stages": [
-                {"name": "calibrate", "outputs": [C.artefact_rel(m, "calibration")], "produced": ["calibration"]},
-                {"name": "players", "outputs": [C.artefact_rel(m, "players")],
+                {"name": "calibrate", "outputs": [artefacts.artefact_rel(m, "calibration")], "produced": ["calibration"]},
+                {"name": "players", "outputs": [artefacts.artefact_rel(m, "players")],
                  "produced": ["tracks.players", "events[hit].court", "rallies.sides"],
                  "ran_at": ((tr.doc or {}).get("provenance") or {}).get("ran_at"),
                  "notes": f"tracked to {tr.t_end:.0f} s" if tr.ok and tr.t_end else "missing"},
-                {"name": "ball", "outputs": [C.artefact_rel(m, "ball")],
+                {"name": "ball", "outputs": [artefacts.artefact_rel(m, "ball")],
                  "produced": ["tracks.ball", "events[bounce|wall|net]"],
                  "notes": f"{ball_stats.get('windows', 0)} windows, {ball_stats.get('seconds', 0)} s"},
                 src.provenance_stage(m),
-                {"name": "astra_endings", "outputs": [C.artefact_rel(m, "endings")],
+                {"name": "astra_endings", "outputs": [artefacts.artefact_rel(m, "endings")],
                  "produced": ["rallies.winner_team (evidence)"],
                  "notes": f"{len(inp.endings)} rallies answered" if inp.endings else "not used"},
-                {"name": "fuse", "version": VERSION, "outputs": [C.artefact_rel(m, "match"), C.artefact_rel(m, "tracks")],
+                {"name": "fuse", "version": VERSION, "outputs": [artefacts.artefact_rel(m, "match"), artefacts.artefact_rel(m, "tracks")],
                  "produced": ["rallies.winner_team", "rallies.score_before", "rallies.sides", "rallies.teams",
                               "segments", "format.golden_point"],
                  "params": {"play_pad_s": PLAY_PAD, "hit_track_tol_s": HIT_TRACK_TOL, "side_margin_m": SIDE_MARGIN,

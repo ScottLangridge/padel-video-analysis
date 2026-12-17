@@ -18,7 +18,7 @@ than change one. Standard library only (fuse.py runs on the system Python).
                               the box as corners (ball_rally.py; needs numpy)
   box_near(pid, t)            the box of the nearest sample with one, within 5 samples (hits_audit.py)
 
-The file itself: config.players_json(match) (None when missing).
+The file itself: artefacts.players_json(match) (None when missing).
 """
 from __future__ import annotations
 

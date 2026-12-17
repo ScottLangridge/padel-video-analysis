@@ -26,7 +26,7 @@ from tools.ball import ROOT
 
 import ball_flight as bf
 import ball_config
-import config
+import match_cli
 from ball_cache import BallCache, find_video, load_calibration, load_person_boxes
 from ball_camera import Camera
 from ball_detect import SOURCE_FPS_DEFAULT, Cands, iter_frames, quality_prior
@@ -284,12 +284,12 @@ def check_sheet(match: str, n=40, seed=1, out=None):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["dataset", "train", "sheet"])
-    config.add_match_arg(ap, help="default: the only match (config.default_match)")
+    match_cli.add_match_arg(ap, help="default: the only match (config.default_match)")  # help text as before
     ap.add_argument("--rallies", nargs="*")
     ap.add_argument("--workers", type=int, default=4)
     ap.add_argument("--epochs", type=int, default=12)
     a = ap.parse_args(argv)
-    match = config.match_arg(a)
+    match = match_cli.match_arg(a)
     if a.cmd == "dataset":
         build_dataset(match, a.rallies, a.workers)
     elif a.cmd == "train":

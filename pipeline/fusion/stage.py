@@ -5,7 +5,7 @@ from __future__ import annotations
 from dataclasses import dataclass
 from pathlib import Path
 
-import config as C
+import artefacts
 import jsonio
 import model
 
@@ -87,8 +87,8 @@ def write(res: FuseResult, data_dir: Path | None = None, work_dir: Path | None =
     (or into the given directories). Refuses to write anything on a validation error. Returns the
     report text."""
     m = res.inp.match_id
-    data_dir = data_dir or C.data_dir(m)
-    work_dir = work_dir or C.work_dir(m)
+    data_dir = data_dir or artefacts.data_dir(m)
+    work_dir = work_dir or artefacts.work_dir(m)
     if link_proxy:
         ensure_proxy_link(res.inp, ROOT)
     issues = model.validate(res.match)

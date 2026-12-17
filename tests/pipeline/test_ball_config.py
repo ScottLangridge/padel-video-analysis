@@ -12,9 +12,9 @@ from unittest import mock
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
-sys.path.insert(0, str(ROOT))
+from _lib import ROOT  # noqa: E402  (also puts pipeline/ on sys.path)
+
+sys.path.insert(0, str(ROOT))   # tools/
 import ball_config  # noqa: E402
 import config  # noqa: E402
 from ball_camera import apply_masks  # noqa: E402

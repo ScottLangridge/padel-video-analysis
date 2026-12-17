@@ -33,13 +33,16 @@ import numpy as np
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import config as C  # noqa: E402
+import artefacts  # noqa: E402
+import lineup_rules  # noqa: E402
+import match_cli  # noqa: E402
 import jsonio  # noqa: E402
 import media  # noqa: E402
 import model  # noqa: E402
 from ball_flight import Chain  # noqa: E402
 from player_tracks import PlayerTracks  # noqa: E402
 
-ROOT = C.ROOT
+ROOT = artefacts.ROOT
 SCHEMA = "padel-shots/1"
 
 # Thresholds (metres, m/s, seconds). Every decision is a sum of log-odds terms, each a feature's
@@ -99,15 +102,15 @@ def r(x, n=3):
 
 # ============================================================================ inputs
 def team_of_hitter(lus, t, hitter):
-    """The hitter and partner from the line-up at t (lus: config.lineups, never empty); [hitter]
+    """The hitter and partner from the line-up at t (lus: lineup_rules.lineups, never empty); [hitter]
     alone when the hitter is in neither team."""
-    return list(next((ps for ps in C.lineup_at(lus, t)["teams"].values() if hitter in ps), [hitter]))
+    return list(next((ps for ps in lineup_rules.lineup_at(lus, t)["teams"].values() if hitter in ps), [hitter]))
 
 
 def load(match):
-    ball = json.loads(C.artefact(match, "ball").read_text())
-    players = json.loads(C.artefact(match, "players").read_text())
-    cal = json.loads(C.artefact(match, "calibration").read_text())
+    ball = json.loads(artefacts.artefact(match, "ball").read_text())
+    players = json.loads(artefacts.artefact(match, "players").read_text())
+    cal = json.loads(artefacts.artefact(match, "calibration").read_text())
     return ball, players, cal
 
 
@@ -375,7 +378,7 @@ def handedness(rows):
 def build(match):
     ball, pdoc, cal = load(match)
     P = PlayerTracks(pdoc)
-    lus = C.lineups(match)
+    lus = lineup_rules.lineups(match)
     by_rally = defaultdict(list)
     for f in ball["flights"]:
         by_rally[f["rally_id"]].append(f)
@@ -388,7 +391,7 @@ def build(match):
         fl.sort(key=lambda f: f["index"])
         for j, f in enumerate(fl):
             prev = fl[j - 1] if j > 0 and fl[j - 1]["index"] == f["index"] - 1 and not fl[j - 1].get("terminal") else None
-            lu = C.lineup_at(lus, f["t0"])
+            lu = lineup_rules.lineup_at(lus, f["t0"])
             pids = list(P.p)
             if f.get("hitter"):
                 team = next((tm for tm, ps in lu["teams"].items() if f["hitter"] in ps), None)
@@ -427,7 +430,7 @@ def build(match):
 
 def cmd_run(a):
     doc = build(a.match)
-    out = C.artefact(a.match, "shots")
+    out = artefacts.artefact(a.match, "shots")
     jsonio.write_json(out, doc, indent=None, separators=(",", ":"), newline=True)
     n = len(doc["shots"])
     acc = sum(1 for s in doc["shots"] if s["confidence"] >= CFG["accept_conf"] and s["type"] != "serve")
@@ -440,7 +443,7 @@ def cmd_run(a):
 
 # ============================================================================ evaluation
 def labels_path(match):
-    return C.data_dir(match) / "labels" / "shot_types.json"
+    return artefacts.data_dir(match) / "labels" / "shot_types.json"
 
 
 def norm_label(t):
@@ -458,7 +461,7 @@ def evaluate(match, doc=None, quiet=False, split=None):
     if not p.exists():
         return None
     labels = json.loads(p.read_text())["labels"]
-    doc = doc or json.loads(C.artefact(match, "shots").read_text())
+    doc = doc or json.loads(artefacts.artefact(match, "shots").read_text())
     by_id = {s["id"]: s for s in doc["shots"]}
     rows, missing, unclear = [], [], []
     for lab in labels:
@@ -529,13 +532,13 @@ def cmd_sheet(a):
     """Frame strips around each hit for labelling: the hitter's team (both players) and the ball's
     fitted contact point, source frames from -0.4 to +0.3 s around the refined hit time."""
     import cv2
-    doc = json.loads(C.artefact(a.match, "shots").read_text())
+    doc = json.loads(artefacts.artefact(a.match, "shots").read_text())
     by_id = {s["id"]: s for s in doc["shots"]}
     _, pdoc, _ = load(a.match)
     P = PlayerTracks(pdoc)
-    lus = C.lineups(a.match)
+    lus = lineup_rules.lineups(a.match)
     video = str(C.video(a.match))
-    outd = C.work_dir(a.match) / "shots_check"
+    outd = artefacts.work_dir(a.match) / "shots_check"
     outd.mkdir(parents=True, exist_ok=True)
     offs = [-0.36, -0.2, -0.1, -0.03, 0.04, 0.12, 0.26]
     W, H, FPS = video_geometry(a.match)
@@ -587,7 +590,7 @@ def video_geometry(match):
 
 
 def pose_dir(match):
-    return C.work_dir(match) / "shots" / "pose"
+    return artefacts.work_dir(match) / "shots" / "pose"
 
 
 def _pose_rally(args):
@@ -658,7 +661,7 @@ def cmd_pose(a):
     """Pose cache for every hit (resumable, one file per rally)."""
     from multiprocessing import Pool
     ball, pdoc, _ = load(a.match)
-    lus = C.lineups(a.match)
+    lus = lineup_rules.lineups(a.match)
     want = set(a.rallies.split(",")) if a.rallies else None
     jobs = defaultdict(list)
     for f in ball["flights"]:
@@ -686,12 +689,12 @@ def cmd_pose(a):
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", nargs="?", default="run", choices=["run", "eval", "sheet", "pose"])
-    C.add_match_arg(ap, help=None)
+    match_cli.add_match_arg(ap, help=None)
     ap.add_argument("--ids", default="")
     ap.add_argument("--rallies", default="")
     ap.add_argument("--workers", type=int, default=4)
     a = ap.parse_args(argv)
-    a.match = C.match_arg(a)
+    a.match = match_cli.match_arg(a)
     {"run": cmd_run, "eval": cmd_eval, "sheet": cmd_sheet, "pose": cmd_pose}[a.cmd](a)
     return 0
 

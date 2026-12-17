@@ -171,7 +171,7 @@ tracking, which this is not, and their pixel IoU gates do not fit the 6x scale c
    between the midpoints to the neighbouring boundaries. **Line-up boundaries are the changeover
    ends** (`t_to`), not the 10 s bins: the old line-up holds until the new near pair is in place.
    `pipeline/config.py sync-changeovers` records these changeovers in `match_config.json`; that
-   record is the one changeover time every stage uses (`config.changeovers`, `config.lineups`).
+   record is the one changeover time every stage uses (`lineup_rules.changeovers`, `lineup_rules.lineups`).
 6. **Naming** uses the Astra overview's own facts (`data/<match>/astra/overview.json`), so fusion
    with its hitter labels needs no mapping: each overview player has `start_end` (near/far) and
    `start_position` (left/right, camera view). The identity in that place during the 2 min after

@@ -36,6 +36,8 @@ from scipy import signal
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import config as C  # noqa: E402
+import artefacts  # noqa: E402
+import match_cli  # noqa: E402
 import model  # noqa: E402
 
 PROXY_W, PROXY_H = 640, 360    # the region is given in these coordinates (scaled to the video)
@@ -62,7 +64,7 @@ def court_region(match: str) -> tuple[np.ndarray, int]:
     ov = C.load(match).get("activity") or {}
     if ov.get("court_poly") and ov.get("net_y") is not None:
         return np.array(ov["court_poly"], np.int32), int(ov["net_y"])
-    cal_p = C.artefact(match, "calibration")
+    cal_p = artefacts.artefact(match, "calibration")
     if not cal_p.exists():
         raise SystemExit(f"activity: no {cal_p.relative_to(ROOT)}; calibrate first (run.py calibrate)")
     cal = json.loads(cal_p.read_text())
@@ -227,10 +229,10 @@ def summarise(df: pd.DataFrame, rallies_csv: Path) -> None:
 
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
-    C.add_match_arg(ap)
+    match_cli.add_match_arg(ap)
     ap.add_argument("--summary", action="store_true", help="only summarise existing CSV")
     args = ap.parse_args(argv)
-    match = C.match_arg(args)
+    match = match_cli.match_arg(args)
     out, rallies_csv = C.activity_paths(match)
     if not args.summary:
         media = C.media(match)

@@ -29,7 +29,7 @@ import os
 import sys
 
 sys.path.insert(0, os.path.dirname(os.path.abspath(__file__)))
-import config  # noqa: E402
+import match_cli  # noqa: E402
 from ball_export import export  # noqa: E402
 from ball_rally import hits_all, track_all  # noqa: E402
 
@@ -37,13 +37,13 @@ from ball_rally import hits_all, track_all  # noqa: E402
 def main(argv=None):
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", choices=["track", "hits", "export"])
-    config.add_match_arg(ap, help="default: the only match (config.default_match)")
+    match_cli.add_match_arg(ap, help="default: the only match (config.default_match)")  # help text as before
     ap.add_argument("--rallies", nargs="*", help="Astra rally ids (default: all)")
     ap.add_argument("--workers", type=int, default=6)
     ap.add_argument("--skip-verifier", action="store_true",
                     help="track without computing missing CNN scores (faster, physics-only fallback)")
     a = ap.parse_args(argv)
-    a.match = config.match_arg(a)
+    a.match = match_cli.match_arg(a)
     if a.cmd == "track":
         track_all(a.match, a.workers, a.rallies, verify=not a.skip_verifier)
     elif a.cmd == "hits":

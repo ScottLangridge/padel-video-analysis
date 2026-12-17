@@ -3,14 +3,15 @@ time that opens and closes each set (the score model's input structure)."""
 from __future__ import annotations
 
 import config as C
+import lineup_rules
 
 
 def score_path_set_breaks(cfg):
     """The set-break changeovers the score path uses: match_config `changeovers` only (no
     players.json fallback), with an unknown `set_break` (None) counted as a break. The no-Astra
-    rally source counts only `set_break: true` from config.changeovers; the difference is kept on
+    rally source counts only `set_break: true` from lineup_rules.changeovers; the difference is kept on
     purpose (meta/reviews/2026-12-17-tidy/PLAN.md, deferred P-6)."""
-    return C.set_break_changeovers(cfg.get("changeovers") or [], unknown_is_break=True)
+    return lineup_rules.set_break_changeovers(cfg.get("changeovers") or [], unknown_is_break=True)
 
 
 def set_breaks_in(cfg, ph):

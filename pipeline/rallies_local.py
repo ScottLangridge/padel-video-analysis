@@ -39,6 +39,8 @@ import pandas as pd
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import config as C  # noqa: E402
+import artefacts  # noqa: E402
+import match_cli  # noqa: E402
 import jsonio  # noqa: E402
 from player_tracks import PlayerTracks  # noqa: E402
 
@@ -103,7 +105,7 @@ def features(match: str) -> pd.DataFrame:
         raise SystemExit(f"rallies_local: no {act_p.relative_to(ROOT)} (run the activity stage)")
     act = pd.read_csv(act_p).set_index("t")
     n_sec = int(act.index.max()) + 1
-    pj = C.players_json(match)
+    pj = artefacts.players_json(match)
     if not pj:
         raise SystemExit(f"rallies_local: no work/{match}/players.json (run the players stage)")
     F = player_features(pj, n_sec)
@@ -155,7 +157,7 @@ def segment(p: np.ndarray, t_min: float = 0.0) -> list[tuple[int, int]]:
 
 
 def known_rallies(match: str) -> list[tuple[float, float]]:
-    m = json.loads(C.artefact(match, "match").read_text())
+    m = json.loads(artefacts.artefact(match, "match").read_text())
     return [(r["start_t"], r["end_t"]) for r in m["rallies"]]
 
 
@@ -168,7 +170,7 @@ def labels(match: str, n_sec: int) -> np.ndarray:
 
 def play_range(match: str, n_sec: int) -> tuple[int, int]:
     """Seconds of match play (overview warm-up end / match end, else the whole video)."""
-    ov = C.overview(match) or {}
+    ov = artefacts.overview(match) or {}
     a = C.warmup_end_s(match) or 0.0
     b = ov.get("match_end_s") or n_sec
     return int(np.ceil(a + 20)), int(min(n_sec, b - 10))
@@ -238,7 +240,7 @@ def compute(match: str) -> dict:
 
 def write(match: str, doc: dict) -> Path:
     """work/<m>/rallies_local.json (the stage output)."""
-    out = C.artefact(match, "rallies_local")
+    out = artefacts.artefact(match, "rallies_local")
     out.parent.mkdir(parents=True, exist_ok=True)
     jsonio.write_json(out, doc, indent=None, separators=(",", ":"), newline=True)
     rallies = doc["rallies"]
@@ -257,9 +259,9 @@ def run(match: str) -> dict:
 def main(argv=None) -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawDescriptionHelpFormatter)
     ap.add_argument("cmd", nargs="?", default="run", choices=["run", "train", "eval"])
-    C.add_match_arg(ap)
+    match_cli.add_match_arg(ap)
     a = ap.parse_args(argv)
-    m = C.match_arg(a)
+    m = match_cli.match_arg(a)
     if a.cmd == "train":
         train(m)
     elif a.cmd == "eval":

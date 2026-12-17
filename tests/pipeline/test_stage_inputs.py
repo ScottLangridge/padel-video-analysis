@@ -11,27 +11,27 @@ It also fails when a NOT_INPUTS entry is no longer imported, or is an input afte
 Run: python3 tests/pipeline/test_stage_inputs.py   (standard library only)
 """
 import ast
-import sys
 import unittest
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-PIPE = ROOT / "pipeline"
-sys.path.insert(0, str(PIPE))
+from _lib import PIPELINE as PIPE, REAL_MATCH, ROOT  # noqa: E402  (also puts pipeline/ on sys.path)
 import run as R  # noqa: E402
 
 # Imported by the stage's scripts but deliberately not stage inputs (not inputs at 8ba2148, and no
 # code moved into them from a listed input).
+# Split out of config.py, which was never a stage input (config.py's CLI imports lineup_rules).
+_CONFIG = {"config.py", "artefacts.py", "match_cli.py", "lineup_rules.py"}
 NOT_INPUTS = {
-    "activity": {"config.py", "geometry.py", "jsonio.py", "model.py", "overrides.py", "schema.py",
-                 "score.py", "validation.py"},
-    "rallies_local": {"config.py", "schema.py"},
-    "astra_merge": {"astra.py", "astra_annotate.py", "config.py", "media.py", "schema.py"},
-    "ball": {"ball_flight.py", "ball_verify.py", "config.py", "geometry.py", "model.py", "overrides.py",
-             "score.py", "validation.py"},
-    "shots": {"ball_flight.py", "config.py", "court.py", "geometry.py", "model.py", "overrides.py",
-              "schema.py", "score.py", "validation.py"},
-    "fuse": set(),
+    "activity": _CONFIG | {"geometry.py", "jsonio.py", "model.py", "overrides.py", "schema.py",
+                           "score.py", "validation.py"},
+    "rallies_local": _CONFIG | {"schema.py"},
+    "astra_merge": _CONFIG | {"astra.py", "astra_annotate.py", "media.py", "schema.py"},
+    "ball": _CONFIG | {"ball_flight.py", "ball_verify.py", "geometry.py", "model.py", "overrides.py",
+                       "score.py", "validation.py"},
+    "shots": _CONFIG | {"ball_flight.py", "court.py", "geometry.py", "model.py", "overrides.py",
+                        "schema.py", "score.py", "validation.py"},
+    # lineup_rules.py is a fuse input (MOVED_CODE: it holds fuse's set-break and team rules)
+    "fuse": _CONFIG - {"lineup_rules.py"},
 }
 
 
@@ -83,7 +83,7 @@ def rel(p: Path) -> str:
 class StageInputs(unittest.TestCase):
     def test_imports_are_inputs_or_listed(self):
         checked = set()
-        for st in R.stages("court7_2026-12-16"):
+        for st in R.stages(REAL_MATCH):
             scripts = [ROOT / i for i in st["inputs"]
                        if i.startswith("pipeline/") and i.endswith(".py") and "*" not in i]
             if not scripts:

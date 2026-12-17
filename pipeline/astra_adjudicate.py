@@ -32,7 +32,9 @@ import astra  # noqa: E402
 import astra_clips as K  # noqa: E402
 import astra_endings as E  # noqa: E402
 import astra_job as J  # noqa: E402
-import config as C  # noqa: E402
+import artefacts  # noqa: E402
+import lineup_rules  # noqa: E402
+import match_cli  # noqa: E402
 import jsonio  # noqa: E402
 from schema import PLAYER_IDS  # noqa: E402
 
@@ -82,7 +84,7 @@ class Match(E.Match):
         super().__init__(match)
         self.job_dir = self.scratch("adjudication")
         self.clips = K.PanelClips(match, self.source, self.job_dir)
-        self.fused = {r["id"]: r for r in json.loads(C.artefact(match, "match").read_text())["rallies"]}
+        self.fused = {r["id"]: r for r in json.loads(artefacts.artefact(match, "match").read_text())["rallies"]}
 
 
 def plan(m: Match) -> list[dict]:
@@ -90,7 +92,7 @@ def plan(m: Match) -> list[dict]:
     for bid, (fps, kind, segs) in QUESTIONS.items():
         endings = []
         for lab, rid, t0, t1 in segs:
-            lu = C.lineup_at(m.lus, (t0 + t1) / 2)
+            lu = lineup_rules.lineup_at(m.lus, (t0 + t1) / 2)
             near = lu["near"]
             far = J.opposite(near)
             n = int(round((t1 - t0) * fps))
@@ -164,7 +166,7 @@ def merge(m: Match, batches: list[dict]) -> dict:
             team = {"near": e["near_team"], "far": e["far_team"]}
             to_t = lambda t: round(e["t0"] + t - e["clip_t0"], 2) if t is not None and t >= 0 else None  # noqa: E731
             pts = [{"t_start": to_t(p["t_start"]), "t_end": to_t(p["t_end"]),
-                    "server": p["server"], "server_team": C.team_of(m.lus, p["server"], e["t0"]) if p["server"] != "unclear" else "unknown",
+                    "server": p["server"], "server_team": lineup_rules.team_of(m.lus, p["server"], e["t0"]) if p["server"] != "unclear" else "unknown",
                     "winner_team": team.get(p["winner_end"], "unknown"), "winner_end": p["winner_end"],
                     "how": p["how"], "confidence": p["confidence"]} for p in a["points"]]
             rec = {"segment": e["label"], "window_s": [e["t0"], e["t1"]], "batch": b["id"],
@@ -189,7 +191,7 @@ def merge(m: Match, batches: list[dict]) -> dict:
                "q3": "is_real_point yes/no/unclear",
                "confidence": "Astra's own 0-1"},
            "calls": calls, **out}
-    path = C.artefact(m.id, "adjudication")
+    path = artefacts.artefact(m.id, "adjudication")
     prev = json.loads(path.read_text()) if path.exists() else {}
     doc = {**prev, **doc}            # later rounds (round2, ...) are kept
     jsonio.write_json(path, doc)
@@ -221,7 +223,7 @@ def round2_targets(m: Match) -> list[dict]:
         return json.loads(p.read_text())
     rs = list(m.fused.values())
     ids = [r["id"] for r in rs]
-    r1 = json.loads(C.artefact(m.id, "adjudication").read_text())
+    r1 = json.loads(artefacts.artefact(m.id, "adjudication").read_text())
     done = set(r1.get("q1_set1_game2_winners", {})) | set(r1.get("q3_real_points", {}))
     why = {}
     for r in rs:
@@ -245,7 +247,7 @@ def plan_round2(m: Match) -> list[dict]:
         t1 = tg["end_t"] + R2_POST_S
         t0 = max(tg["start_t"] - 0.5, tg["end_t"] - R2_BACK_S)
         n = int(round((t1 - t0) * R2_FPS))
-        lu = C.lineup_at(m.lus, (t0 + t1) / 2)
+        lu = lineup_rules.lineup_at(m.lus, (t0 + t1) / 2)
         near = lu["near"]
         far = J.opposite(near)
         segs.append({"rally": tg["rally"].lower() + "_r2", "label": tg["rally"], "fusion_rally": tg["rally"],
@@ -295,7 +297,7 @@ def merge_round2(m: Match, batches: list[dict]) -> dict:
                "unclear_winner": sorted(k for k, x in rallies.items() if x["winner_team"] not in ("A", "B")),
                "tokens": {"input": sum(c["usage"]["input_tokens"] for c in calls.values()),
                           "output": sum(c["usage"]["output_tokens"] for c in calls.values())}}
-    path = C.artefact(m.id, "adjudication")
+    path = artefacts.artefact(m.id, "adjudication")
     doc = json.loads(path.read_text())
     doc["round2"] = {"made": dt.datetime.now().isoformat(timespec="seconds"),
                      "source": (f"pipeline/astra_adjudicate.py round 2 ({R2_VERSION}): whole-rally clips at "
@@ -393,11 +395,11 @@ def main() -> int:
     ap = argparse.ArgumentParser(description=__doc__, formatter_class=argparse.RawTextHelpFormatter)
     ap.add_argument("cmd", choices=["plan", "run", "merge"])
     ap.add_argument("--round", type=int, default=1)
-    C.add_match_arg(ap, help=None)
+    match_cli.add_match_arg(ap, help=None)
     ap.add_argument("--only")
     ap.add_argument("--dry-run", action="store_true")
     a = ap.parse_args()
-    m = Match(C.match_arg(a))
+    m = Match(match_cli.match_arg(a))
     rnd = ROUNDS[2] if a.round == 2 else ROUNDS[1]      # any other --round value means round 1
     batches = rnd.plan(m)
     if a.cmd == "plan":

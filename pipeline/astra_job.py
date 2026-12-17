@@ -28,6 +28,7 @@ from typing import Callable
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
 import config as C  # noqa: E402
+import artefacts  # noqa: E402
 
 MAX_FAILS_IN_A_ROW = 2   # non-quota failures or unusable answers in a row before a run stops (exit 4)
 
@@ -74,8 +75,8 @@ class AstraMatch:
     def __init__(self, match: str):
         self.id = match
         self.cfg = C.load(match)
-        self.data = C.data_dir(match) / "astra"
-        self.answers = C.work_dir(match) / "astra"
+        self.data = artefacts.data_dir(match) / "astra"
+        self.answers = artefacts.work_dir(match) / "astra"
         self.players_cfg = self.cfg.get("players") or {}
 
     def scratch(self, job: str) -> Path:
@@ -84,7 +85,7 @@ class AstraMatch:
     @property
     def source_video(self) -> Path:
         """The source video (match_config `video.source.path`)."""
-        return C.ROOT / self.cfg["video"]["source"]["path"]
+        return artefacts.ROOT / self.cfg["video"]["source"]["path"]
 
 
 class StatusLog:
