@@ -3,7 +3,7 @@
 // Exact values are checked on synthetic fixtures only; on the real match (whose values change with
 // every fuse run) only invariants, with rallies picked from the data.
 //   node tests/model/score.mjs        (needs python3 on PATH)
-import { readFileSync } from "node:fs";
+import { readFileSync, existsSync } from "node:fs";
 import { execFileSync } from "node:child_process";
 import { fileURLToPath } from "node:url";
 import path from "node:path";
@@ -14,7 +14,9 @@ import * as S from "../../web/js/score.js";
 const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const load = (id) => upgrade(JSON.parse(readFileSync(path.join(root, `data/${id}/match.json`), "utf8")));
 const REAL = "court7_2026-12-16";
-const real = load(REAL), syn = load("synthetic");
+// The real match is optional (data/ may hold only the synthetic one): its checks are skipped then.
+const real = existsSync(path.join(root, `data/${REAL}/match.json`)) ? load(REAL) : null, syn = load("synthetic");
+if (!real) console.log(`real match (${REAL}) not present: its checks are skipped`);
 
 let fails = 0, passes = 0;
 const check = (c, msg) => { if (c) passes++; else { fails++; console.error(`  FAIL ${msg}`); } };
@@ -102,7 +104,7 @@ console.log("phantom points");
 
 // --- fuse's score is reproduced exactly without corrections
 console.log("reproduces fuse");
-for (const [id, m] of [[REAL, real], ["synthetic", syn]]) {
+for (const [id, m] of [[REAL, real], ["synthetic", syn]].filter(([, x]) => x)) {
   const snap = S.pipelineSnapshot(m);
   const t = S.tally(S.buildPlan(snap.rallies, { format: m.format, setFinals: snap.setFinals }), snap.rallies);
   const bad = m.rallies.filter((r) => !eq(t.rallies.get(r.id)?.score_before ?? null, r.score_before ?? null));
@@ -111,7 +113,7 @@ for (const [id, m] of [[REAL, real], ["synthetic", syn]]) {
   const bm = buildModel({ ...m, tracks: null });
   check(bm.rallies.every((r, i) => eq(r.score_before ?? null, m.rallies[i].score_before ?? null) && eq(r.prov?.score_before ?? null, m.rallies[i].prov?.score_before ?? null)), `${id}: buildModel keeps the pipeline's score`);
 }
-{
+if (real) {
   const fs = real.ext.fuse.score.sets.map((s) => s.games);
   const snap = S.pipelineSnapshot(real);
   const t = S.tally(S.buildPlan(snap.rallies, { format: real.format, setFinals: snap.setFinals }), snap.rallies);
@@ -179,7 +181,7 @@ const gold = refit(syn, { golden_point: true }, { R019: null });
 
 // --- corrections on the real match: invariants only (fuse re-runs change its values)
 console.log("corrections: real match invariants");
-{
+if (real) {
   const orig = new Map(real.rallies.map((r) => [r.id, r]));
   const setOf = (r) => r.score_before?.sets?.length ?? null;
   const gameOf = (r) => (r.score_before ? `${setOf(r)}:${r.score_before.games.join("-")}` : null);
@@ -228,7 +230,7 @@ console.log("corrections: real match invariants");
 
 // --- Practice and warm-up rallies (SCHEMA.md §3.3) are never tallied
 console.log("phases");
-{
+if (real) {
   const unscored = real.rallies.filter((r) => !S.isScored(r));
   check(unscored.every((r) => r.score_before == null && r.winner_team == null), "unscored rallies have no score and no winner");
   check(real.rallies.filter((r) => !S.isScored(r)).every((r) => !isPoint(r)), "isPoint excludes unscored rallies");
@@ -237,13 +239,15 @@ console.log("phases");
 // --- Python / JS parity
 console.log("parity: python vs js");
 {
+  const cases = [];
   // real-match rallies picked from the data (fuse re-runs change which rally is what)
+  if (real) {
   const ids = real.rallies.map((r) => r.id);
   const firstSkip = real.rallies.find((r) => S.pipelineAct(r) === "skip")?.id ?? ids[0];
   const goldenPt = real.rallies.find((r) => isTeam(r.winner_team) && eq(r.score_before?.points, ["40", "40"])
     && S.goldenForSet(real.format, (r.score_before?.sets?.length ?? 0) + 1))?.id ?? ids[7];
   const firstPractice = real.rallies.find((r) => !S.isScored(r))?.id ?? null;
-  const cases = [
+  cases.push(
     { name: "real, no overrides", match: REAL, layers: [] },
     { name: "real, golden point flip", match: REAL, layers: [{ rallies: { [goldenPt]: { winner_team: "B" } } }] },
     { name: "real, game point flip", match: REAL, layers: [{ rallies: { [ids[11]]: { winner_team: "B" } } }] },
@@ -252,14 +256,17 @@ console.log("parity: python vs js");
     { name: "real, delete and add", match: REAL, layers: [{ rallies: { [ids[1]]: null, R900: { start_t: real.rallies[2].start_t - 1, end_t: real.rallies[2].start_t - 0.5, winner_team: "A" } } }] },
     ...(firstPractice ? [
       { name: "real, practice rally given a winner", match: REAL, layers: [{ rallies: { [firstPractice]: { winner_team: "A" } } }] },
-      { name: "real, match rally moved to practice", match: REAL, layers: [{ rallies: { [ids[11]]: { phase: "practice" } } }] }] : []),
+      { name: "real, match rally moved to practice", match: REAL, layers: [{ rallies: { [ids[11]]: { phase: "practice" } } }] }] : []));
+  }
+  const synCases = [
     { name: "synthetic, deuce flip", match: "synthetic", layers: [{ rallies: { R014: { winner_team: "B" } } }] },
     { name: "synthetic, revert to null", match: "synthetic", layers: [{ rallies: { R001: { winner_team: "A" } } }, { rallies: { R001: { winner_team: null } } }] },
   ];
   // seeded random flips over the whole real match
   let seed = 7;
   const rnd = () => ((seed = (seed * 1103515245 + 12345) % 2147483648) / 2147483648);
-  for (let c = 0; c < 6; c++) {
+  cases.push(...synCases);
+  for (let c = 0; real && c < 6; c++) {
     const rallies = {};
     for (const r of real.rallies) if (rnd() < 0.12) rallies[r.id] = { winner_team: rnd() < 0.15 ? null : rnd() < 0.5 ? "A" : "B" };
     cases.push({ name: `real, random flips ${c}`, match: REAL, layers: [{ rallies }] });

@@ -3,9 +3,7 @@
 //   H4  "points won on serve / on return" have one definition in every table
 //   M2  without shot data, shot stats are n/a (null), never 0
 // Plain node: node tests/analyses/points.mjs
-import { readFileSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
+import { check, done, isNum, loadMatch, hasMatch } from "./harness.mjs";
 import { buildModel, isPoint } from "../../web/js/model.js";
 import { analyses, run, runAll, invalidate } from "../../web/js/analyses/index.js";
 import { endingShot, rallies, shots } from "../../web/js/analyses/util.js";
@@ -15,16 +13,7 @@ import { matchSummary } from "../../web/js/insights/summary.js";
 import { describePlayer } from "../../web/js/insights/descriptive.js";
 import { winnerConfidence as confWinner } from "../../web/js/confidence.js";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const load = (id) => {
-  const dir = path.join(root, "data", id);
-  const raw = JSON.parse(readFileSync(path.join(dir, "match.json"), "utf8"));
-  const tracks = existsSync(path.join(dir, "tracks.json")) ? JSON.parse(readFileSync(path.join(dir, "tracks.json"), "utf8")).groups : null;
-  return { raw, tracks };
-};
-let failures = 0, passes = 0;
-function check(cond, msg) { if (cond) passes++; else { failures++; console.error(`  FAIL ${msg}`); } }
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
+const load = loadMatch;
 
 /** Paths in a result that mention one of the rally ids or shot ids (rally_id / shot_id / id fields). */
 function mentions(obj, rallyIds, shotIds, where = "", seen = new Set(), out = []) {
@@ -153,7 +142,7 @@ console.log("Review-queue fields: error_type and a hand-set last_hitter");
 
 // ---------------------------------------------------------------------------
 const REAL = "court7_2026-12-16";
-if (existsSync(path.join(root, "data", REAL, "match.json"))) {
+if (hasMatch(REAL)) {
   console.log(`real match (${REAL})`);
   const real = load(REAL);
   const M = buildModel({ ...real.raw, tracks: real.tracks });
@@ -199,5 +188,4 @@ if (existsSync(path.join(root, "data", REAL, "match.json"))) {
   check(isNum(all.movement.players.P1.distance.v), "no-astra: tracks still give movement");
 } else console.log("real match not present: skipped");
 
-console.log(`\n${passes} passed, ${failures} failed`);
-process.exit(failures ? 1 : 0);
+done();

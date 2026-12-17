@@ -12,11 +12,10 @@
 //   * a verified-only verdict (on rallies no one corrected: verified feeds confidence.js) is
 //     recomputed too, and equals the main thread's
 import { readFileSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { isDeepStrictEqual } from "node:util";
+import { root, check, done } from "./harness.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
 const store = new Map();
 globalThis.localStorage = { getItem: (k) => store.get(k) ?? null, setItem: (k, v) => store.set(k, String(v)), removeItem: (k) => store.delete(k) };
 globalThis.fetch = async (url) => {
@@ -36,8 +35,6 @@ const { report } = await import("../../web/js/insights/engine.js");
 const { applyResult } = await import("../../web/js/corrections.js");
 const { rescore } = await import("../../web/js/score.js");
 
-let failures = 0, passes = 0;
-function check(cond, msg) { if (cond) passes++; else { failures++; console.error(`  FAIL ${msg}`); } }
 
 /** Open a match through the worker logic; returns { match, analyses, sent } (sent: messages to the worker). */
 async function openViaWorker(id) {
@@ -123,5 +120,4 @@ if (existsSync(path.join(root, "data", real, "match.json"))) {
   await suite(real, { local: rid ? { schema: "padel-overrides/1", match_id: real, rallies: { [rid]: { not_a_point: true } } } : null });
 } else console.log(`(no ${real}: real-data checks skipped)`);
 
-console.log(`${passes} passed, ${failures} failed`);
-process.exit(failures ? 1 : 0);
+done({ blankLine: false });

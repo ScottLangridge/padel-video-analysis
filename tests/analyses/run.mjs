@@ -3,24 +3,13 @@
 // Loads data/synthetic through web/js/model.js (buildModel), runs every analysis,
 // checks values are sane, then repeats on degraded copies (no tracks, nulls,
 // unknown players, empty match) and asserts nothing throws.
-import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
+import { check, done, isNum, near, loadMatch, degrade } from "./harness.mjs";
 import { marked, MARK } from "../../web/js/analyses/comparison.js";
 import { buildModel } from "../../web/js/model.js";
 import { analyses, byId, run } from "../../web/js/analyses/index.js";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const raw = JSON.parse(readFileSync(path.join(root, "data/synthetic/match.json"), "utf8"));
-const tracks = JSON.parse(readFileSync(path.join(root, "data/synthetic/tracks.json"), "utf8"));
+const { raw, tracks } = loadMatch("synthetic");
 
-let failures = 0, passes = 0;
-function check(cond, msg) {
-  if (cond) passes++;
-  else { failures++; console.error(`  FAIL ${msg}`); }
-}
-const near = (a, b, eps = 1e-6) => Math.abs(a - b) <= eps;
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 
 /** Walk a result and assert there is no NaN / Infinity in any `v` field. */
 function noBadNumbers(obj, where, seen = new Set()) {
@@ -47,7 +36,7 @@ function runEvery(match, label) {
 
 // ---------------------------------------------------------------------------
 console.log("synthetic match");
-const match = buildModel({ ...raw, tracks: tracks.groups });
+const match = buildModel({ ...raw, tracks: tracks });
 check(analyses.every((a) => a.id && a.title && a.description && typeof a.compute === "function"), "plugin shape");
 check(new Set(analyses.map((a) => a.id)).size === analyses.length, "unique ids");
 const R = runEvery(match, "synthetic");
@@ -153,22 +142,7 @@ check(!run(match, "comparison").error, "comparison via run()");
 
 // ---------------------------------------------------------------------------
 console.log("degraded: no tracks, null bounces/positions, unknown players, missing summaries");
-const deg = structuredClone(raw);
-deg.tracks = null; deg.sidecars = {};
-deg.events.forEach((ev, i) => {
-  if (i % 3 === 0) ev.court = null;
-  if (i % 5 === 0) ev.px = null;
-  if (ev.type === "hit" && i % 7 === 0) ev.player = null;
-  if (ev.type === "hit" && i % 11 === 0) ev.player = "P9";
-  if (i % 13 === 0) ev.t = null;
-});
-deg.rallies.forEach((r, i) => {
-  if (i % 2) r.sides = null;
-  if (i % 3 === 0) { r.winner_team = null; r.server = null; r.serving_team = null; r.last_hitter = null; }
-  if (i % 4 === 0) r.end_reason = "unknown";
-  if (i % 9 === 0) r.score_before = null;
-});
-deg.shots.forEach((s, i) => { if (i % 4 === 0) s.outcome = null; if (i % 6 === 0) s.type = "unknown"; });
+const deg = degrade(raw, { nullPx: true });
 const D = runEvery(buildModel(deg), "degraded");
 check(D.zones && D.zones.available === false, "zones unavailable without tracks");
 check(Object.values(D.zones?.players ?? {}).every((p) => p.share.net.v === null), "zone shares n/a");
@@ -177,7 +151,7 @@ check(D.partners?.teams.A.spacing.v === null, "spacing n/a");
 check(Object.values(D.heatmap?.players ?? {}).every((p) => p === null), "heatmaps n/a");
 
 console.log("degraded: tracks with gaps and NaNs");
-const tr = structuredClone(tracks.groups);
+const tr = structuredClone(tracks);
 for (const sp of tr.players.spans) {
   delete sp.data.P4;
   for (const c of Object.values(sp.data.P1 ?? {})) for (let i = 0; i < c.length; i += 3) c[i] = null;
@@ -205,7 +179,7 @@ console.log("rotating partners (rally.teams): line-ups, slices, partnerships, co
   const rot = structuredClone(raw);
   const half = Math.floor(rot.rallies.length / 2);
   rot.rallies.forEach((r, i) => { if (i >= half) r.teams = { A: ["P4", "P1"], B: ["P2", "P3"] }; });
-  const M = buildModel({ ...rot, tracks: tracks.groups });
+  const M = buildModel({ ...rot, tracks: tracks });
   const L = lineups(M);
   check(rotates(M) && L.length === 2, `two line-ups (${L.length})`);
   check(L[1].teams.A.join() === "P1,P4" && L[1].teams.B.join() === "P2,P3", "line-up pairs sorted by id");
@@ -261,5 +235,4 @@ try {
   check(views.every((v) => v.id && v.title && typeof v.mount === "function"), "view shape");
 } catch (err) { check(false, `views registry import: ${err.message}`); }
 
-console.log(`\n${passes} passed, ${failures} failed`);
-process.exit(failures ? 1 : 0);
+done();

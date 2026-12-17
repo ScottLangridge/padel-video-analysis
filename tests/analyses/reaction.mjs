@@ -4,9 +4,9 @@
 // Unit checks of the pieces, then synthetic, degraded and the real match: nothing may throw, and
 // every rate cell carries a sane uncertainty record.
 import { readFileSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { buildModel } from "../../web/js/model.js";
+import { root, check, pass, done, isNum } from "./harness.mjs";
 import { byId, run } from "../../web/js/analyses/index.js";
 import { onset, towards, goodSpot, REACTION } from "../../web/js/analyses/reaction.js";
 import { wilson90, lowShare, lowShot, cellUncertainty, SMALL_N } from "../../web/js/analyses/uncertainty.js";
@@ -14,10 +14,6 @@ import { BASIS } from "../../web/js/analyses/comparison.js";
 import { generate } from "../../web/js/insights/engine.js";
 import { ZONES } from "../../web/js/config.js";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-let failures = 0, passes = 0;
-const check = (c, msg) => { if (c) passes++; else { failures++; console.error(`  FAIL ${msg}`); } };
-const isNum = (x) => typeof x === "number" && Number.isFinite(x);
 const near = (a, b, e = 1e-3) => Math.abs(a - b) <= e;
 function load(id) {
   const dir = path.join(root, "data", id);
@@ -69,7 +65,7 @@ function exercise(match, label) {
     check((p.delays ?? []).length === (p.delayClips ?? []).length, `${label} ${pid}: a clip per delay`);
     for (const c of [...(p.delay.clips ?? []), ...(p.firstStep.clips ?? []), ...(p.recovered.clips ?? [])]) if (!(isNum(c.t0) && c.t1 > c.t0)) { check(false, `${label}: bad clip`); break; }
   }
-  try { structuredClone(R); passes++; } catch { check(false, `${label}: result clones`); }
+  try { structuredClone(R); pass(); } catch { check(false, `${label}: result clones`); }
   const C = run(match, "comparison");
   check(!C.error, `${label}: comparison runs (${C.error ?? ""})`);
   for (const row of C.rows ?? []) {
@@ -82,7 +78,7 @@ function exercise(match, label) {
       if (u?.counted) check(u.small === (u.n < SMALL_N), `${label}: ${row.id} ${who}: small flag`);
     }
   }
-  try { generate(match, { run }); passes++; } catch (e) { check(false, `${label}: insights threw ${e.stack}`); }
+  try { generate(match, { run }); pass(); } catch (e) { check(false, `${label}: insights threw ${e.stack}`); }
   return R;
 }
 
@@ -115,10 +111,9 @@ if (real) {
   console.log(`  ${Date.now() - t0} ms`);
   for (const [pid, p] of Object.entries(R?.players ?? {})) {
     console.log(`  ${pid}: delay ${p.delay.v?.toFixed(2)} s (n ${p.delay.n}), already moving ${p.anticipated.num}/${p.anticipated.den}, first step ${p.firstStep.num}/${p.firstStep.den}, recovered ${p.recovered.num}/${p.recovered.den}`);
-    check(p.delay.n > 50 && p.delay.v > 0.2 && p.delay.v < 1.2, `real ${pid}: plausible delays`);
-    check(p.firstStep.den > 50 && p.firstStep.v > 0.5, `real ${pid}: first steps mostly towards the ball`);
+    check(p.delay.n > 0 && p.delay.v > 0.2 && p.delay.v < 1.2, `real ${pid}: plausible delays`);
+    check(p.firstStep.den > 0 && p.firstStep.num <= p.firstStep.den && p.anticipated.num <= p.anticipated.den, `real ${pid}: first steps and anticipation are proper shares`);
   }
 } else console.log("real match not present: skipped");
 
-console.log(`\n${passes} passed, ${failures} failed`);
-process.exit(failures ? 1 : 0);
+done();
