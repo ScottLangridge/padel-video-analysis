@@ -1,20 +1,15 @@
 // Deep links (ui/urlstate.js) and CSV export (ui/csv.js). Plain node, no DOM:
 //   node tests/viewer/share.mjs
-import { readFileSync, existsSync } from "node:fs";
-import { fileURLToPath } from "node:url";
-import path from "node:path";
 import { buildModel } from "../../web/js/model.js";
 import { parseUrlState, buildUrl, momentUrl, URL_KEYS } from "../../web/js/ui/urlstate.js";
 import { csvField, toCSV, ralliesCSV, shotsCSV, playerStatsCSV, csvName } from "../../web/js/ui/csv.js";
 import { run } from "../../web/js/analyses/index.js";
+import { REAL_MATCH, check, done, hasMatch, loadMatch, readMatch } from "../lib/harness.mjs";
 
 globalThis.requestAnimationFrame = () => 0;
 globalThis.cancelAnimationFrame = () => {};
 const { Player } = await import("../../web/js/viewer/player.js");
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-let failures = 0, passes = 0;
-const check = (c, msg) => { if (c) passes++; else { failures++; console.error(`  FAIL ${msg}`); } };
 
 console.log("URL state: parse / build round trip");
 {
@@ -42,7 +37,7 @@ console.log("URL state: parse / build round trip");
 
 console.log("URL state: a named playlist survives the player and the link");
 {
-  const raw = JSON.parse(readFileSync(path.join(root, "data/synthetic/match.json"), "utf8"));
+  const raw = readMatch("synthetic");
   const match = buildModel(raw);
   const s = { condensed: true, filters: { winner: "all", server: "all", endReason: "all", minShots: 0 }, padBefore: 1, padAfter: 1, rate: 1 };
   const state = { get: (k) => s[k], set(k, v) { s[k] = v; }, on() {}, emit() {} };
@@ -67,11 +62,8 @@ console.log("CSV");
   check(csvField(null) === "" && csvField(NaN) === "" && csvField(0.123456) === "0.1235" && csvField(-3.87) === "-3.87", "numbers");
   check(csvField("=HYPERLINK(1)") === "'=HYPERLINK(1)" && csvField("+1") === "'+1", "formula injection neutralised");
   check(toCSV([{ a: 1, b: "x" }], [{ id: "a" }, { id: "b", label: "B col" }]) === "a,B col\r\n1,x\r\n", "toCSV");
-  const real = "court7_2026-12-16", dir = path.join(root, "data", real);
-  const id = existsSync(path.join(dir, "match.json")) ? real : "synthetic";
-  const d = path.join(root, "data", id);
-  const raw = JSON.parse(readFileSync(path.join(d, "match.json"), "utf8"));
-  const tracks = existsSync(path.join(d, "tracks.json")) ? JSON.parse(readFileSync(path.join(d, "tracks.json"), "utf8")).groups : null;
+  const id = hasMatch(REAL_MATCH) ? REAL_MATCH : "synthetic";
+  const { raw, tracks } = loadMatch(id);
   const match = buildModel({ ...raw, tracks });
   const rows = (t) => t.trim().split("\r\n");
   const rc = rows(ralliesCSV(match));
@@ -87,5 +79,4 @@ console.log("CSV");
   check(rows(playerStatsCSV(match, { error: "x" })).length === 1, "no comparison -> header only");
 }
 
-console.log(`\n${passes} passed, ${failures} failed`);
-process.exit(failures ? 1 : 0);
+done();

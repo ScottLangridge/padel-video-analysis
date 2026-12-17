@@ -8,6 +8,14 @@ work/
 node_modules/
 __pycache__/
 .venv/
+# Model weights stay out of git (YOLO weights live in work/models/), except the small ball verifier
+# weights that ball_verify.py needs at runtime
 *.pt
+!pipeline/models/*.pt
 *.onnx
 meta/scratch/
+
+# Agent worktrees (Claude Code)
+.claude/
+# Temporary match folders of running tests (TEMP_PREFIX in tests/lib/harness.mjs, tests/pipeline/_lib.py)
+data/zz-test-*/

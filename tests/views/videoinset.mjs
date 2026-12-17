@@ -3,9 +3,8 @@
 //   node tests/views/videoinset.mjs
 import { syncStep, clampPos, SYNC } from "../../web/js/views/videoinset.js";
 import { cropRect } from "../../web/js/views/framegrab.js";
+import { check, done } from "../lib/harness.mjs";
 
-let fails = 0, n = 0;
-const check = (c, msg) => { n++; if (!c) { fails++; console.error(`  FAIL ${msg}`); } };
 
 // Paused: pause the inset and show the same frame.
 let s = syncStep({ mainT: 100, mainPaused: true, rate: 1, pipT: 100.5, pipPaused: false, pipSeeking: false });
@@ -62,5 +61,4 @@ check(clampPos({ x: 2, y: -1 }).x === 1 && clampPos({ x: 2, y: -1 }).y === 0 && 
   check(Math.abs(d.x + d.w / 2 - 960) < 1e-9, "no contact point: centred");
 }
 
-console.log(`${n - fails} passed, ${fails} failed`);
-process.exit(fails ? 1 : 0);
+done({ blankLine: false });

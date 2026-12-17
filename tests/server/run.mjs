@@ -4,21 +4,18 @@
 // security and HTTP behaviours from the 2026-12-17 review (M8, L1, /api/matches).
 import { spawn } from "node:child_process";
 import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import http from "node:http";
 import net from "node:net";
 import path from "node:path";
+import { TEMP_PREFIX, check, done, root } from "../lib/harness.mjs";
 
-const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
-const ID = `zz-servertest-${process.pid}`;
-const ID2 = `zz-servertest-${process.pid}-nomatch`;
+const ID = `${TEMP_PREFIX}server-${process.pid}`;
+const ID2 = `${TEMP_PREFIX}server-${process.pid}-nomatch`;
 const dir = path.join(root, "data", ID), dir2 = path.join(root, "data", ID2);
 mkdirSync(dir, { recursive: true }); mkdirSync(dir2, { recursive: true });
 writeFileSync(path.join(dir, "match.json"), JSON.stringify({ id: ID, title: "Server test", rallies: [] }));
 writeFileSync(path.join(dir2, "calibration.json"), "{}");
 
-let failures = 0, passes = 0;
-const check = (c, msg) => { if (c) passes++; else { failures++; console.error(`  FAIL ${msg}`); } };
 
 const port = await new Promise((res) => { const s = net.createServer().listen(0, "127.0.0.1", () => { const p = s.address().port; s.close(() => res(p)); }); });
 const srv = spawn(process.execPath, [path.join(root, "src/server.js")], { env: { ...process.env, PORT: String(port), HOST: "" }, stdio: ["ignore", "pipe", "inherit"] });
@@ -115,5 +112,4 @@ try {
   srv.kill();
   rmSync(dir, { recursive: true, force: true }); rmSync(dir2, { recursive: true, force: true });
 }
-console.log(`${passes} passed, ${failures} failed`);
-process.exit(failures ? 1 : 0);
+done({ blankLine: false });

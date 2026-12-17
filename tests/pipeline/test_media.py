@@ -7,14 +7,12 @@ Run: .venv/bin/python tests/pipeline/test_media.py
 """
 import io
 import subprocess
-import sys
 from pathlib import Path
 from types import SimpleNamespace
 
 import numpy as np
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+import _lib  # noqa: F401  (puts pipeline/ on sys.path)
 import media  # noqa: E402
 
 V = "/v/source.mp4"

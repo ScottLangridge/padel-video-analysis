@@ -13,8 +13,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+from _lib import skip_part  # also puts pipeline/ on sys.path
 import astra  # noqa: E402
 
 
@@ -59,7 +58,7 @@ def make_clip(path: Path, size: str, extra: list[str] = ()) -> None:
 
 def test_clip_aspect():
     if not (shutil.which("ffmpeg") and shutil.which("ffprobe")):
-        print("skip test_clip_aspect: no ffmpeg/ffprobe")
+        skip_part("test_clip_aspect: no ffmpeg/ffprobe")
         return
     with tempfile.TemporaryDirectory() as tmp:
         t = Path(tmp)

@@ -3,6 +3,7 @@
 #   VIRTUAL_ENV=.venv uv pip install -r requirements.txt
 --extra-index-url https://download.pytorch.org/whl/cpu
 torch==2.16.0+cpu
+# torchvision: not imported directly; ultralytics needs it (pinned here for the CPU wheel index)
 torchvision==0.29.2+cpu
 numpy==2.5.5
 opencv-python-headless==5.1.0
@@ -10,6 +11,9 @@ ultralytics==8.4.244
 scipy==1.18.1
 pandas==3.1.2
 soundfile==0.14.0
+# librosa: not imported by the code today (kept by decision); it also pulls in scikit-learn
 librosa==1.0.1
-# OpenVINO runtime: pipeline/players.py runs its YOLO export ~10x faster than torch on this CPU
+# scikit-learn: rallies_local.py train/eval (lazy import); pinned explicitly so it does not depend on librosa
+scikit-learn==1.10.0
+# OpenVINO runtime: pipeline/player_tracking/detect.py runs its YOLO export ~10x faster than torch on this CPU
 openvino==2026.5.1

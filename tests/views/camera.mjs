@@ -1,13 +1,11 @@
 // Rally Replay camera maths (web/js/views/camera3d.js).
 //   node tests/views/camera.mjs
 import { readFileSync } from "node:fs";
-import { fileURLToPath } from "node:url";
 import path from "node:path";
 import { makeCamera, orbitEye, projectSegment, projectPolygon, viewFromCalibration, clampPitch, NEAR, MAX_PITCH } from "../../web/js/views/camera3d.js";
 import { rodrigues, pxFromCourt3d } from "../../web/js/geometry.js";
+import { check, done, root } from "../lib/harness.mjs";
 
-let fails = 0, n = 0;
-const check = (c, msg) => { n++; if (!c) { fails++; console.error(`  FAIL ${msg}`); } };
 const near = (a, b, tol = 1e-6) => Math.abs(a - b) <= tol;
 const DEG = Math.PI / 180;
 
@@ -84,7 +82,6 @@ function rvecOf(R) {
 }
 // The real calibration: the preset's eye is the calibrated camera centre.
 {
-  const root = path.resolve(path.dirname(fileURLToPath(import.meta.url)), "../..");
   const fx = JSON.parse(readFileSync(path.join(root, "tests/geometry/fixture.json"), "utf8"));
   for (const [name, c] of Object.entries(fx.cases)) {
     const cal = c.calibration;
@@ -100,5 +97,4 @@ function rvecOf(R) {
     check(a && b && Math.hypot(a[0] - b[0], a[1] - b[1]) < 0.08 * cal.image_size[0], `${name}: court centre within 8% of the frame of the video's`);
   }
 }
-console.log(`camera3d: ${n - fails} passed, ${fails} failed`);
-process.exit(fails ? 1 : 0);
+done({ blankLine: false, label: "camera3d" });

@@ -34,3 +34,4 @@ delete ball.image_run;
 delete ball.image_conf;
 assert.equal(at(10.02).t, 10);
 assert.equal(at(10.04).conf, .4);
+console.log("ball overlay ok");

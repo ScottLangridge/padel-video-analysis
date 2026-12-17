@@ -9,11 +9,9 @@ Run: .venv/bin/python tests/pipeline/test_astra_job.py
 import contextlib
 import io
 import sys
-from pathlib import Path
 from types import SimpleNamespace
 
-ROOT = Path(__file__).resolve().parents[2]
-sys.path.insert(0, str(ROOT / "pipeline"))
+from _lib import ROOT  # also puts pipeline/ on sys.path
 import astra  # noqa: E402
 import astra_adjudicate as D  # noqa: E402
 import astra_annotate as A  # noqa: E402
