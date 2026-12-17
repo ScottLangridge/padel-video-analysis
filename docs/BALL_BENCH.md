@@ -85,3 +85,80 @@ Measured with the overlay, match and tracks at `b4faaf5`.
 | Validation random stills | 4 / 14 | 100% | 1 | 3 |
 | Development easy outside verifier training | 47 | 97.9% | 29 | 35 |
 | Validation easy outside verifier training | 87 | 98.9% | 47 | 63 |
+
+## Random blind set (ball_random.json)
+
+`data/<match>/labels/ball_random.json`, built by `pipeline/ball_labels.py` without any tracker
+output (no ball.json, tracks.json or ball caches as inputs; the sheets never show the marker).
+
+**Sampling.** Rallies already used by `ball_stills.json` or `ball_validation.json` are excluded.
+The live window of a rally is serve_t (start_t without a serve) to end_t. NumPy default_rng
+(seed 20261217) shuffles the rallies, and the first rallies covering 40% of live seconds form the
+**tune** split; the rest form **test**. Each split draws proxy frames k uniformly without
+replacement from ceil(25 t0)..floor(25 end_t) (350 tune, 550 test); t = k/25. The test split
+stays blind: tune it on `tune` only.
+
+**Proposals.** From proxy frames k-1, k, k+1 only: blobs of max(G, R) brighter than both
+neighbours, the same for yellowness min(G, R) - B, and small top-hat blobs that moved. Scores use
+the blob contrast, reduced for crowded motion and for blobs thicker than 6 px (so a long streak
+is not penalised), and ×0.4 inside a player box padded by 10% (players stage,
+`work/<m>/players.json`, interpolated to t). Proposals on one body are at least 10 px apart. The
+top 10 are shown. On the 244 positioned validation stills, a shown proposal lies within 10 proxy
+px of the label in 70.9% (top 1), 93.9% (top 5) and 95.9% (top 10) of frames, and 97.1% within
+14 px (some old labels sit off a streak's centre).
+
+**Protocol.** Each sheet is `sheets/<id>_over.png` (frame k at proxy scale, 80 px grid, numbered
+proposals) and `sheets/<id>_crops.png` (64×64 px crops of k-1 | k | k+1 at ×2). Labellers write
+`answers/<batch>.json` entries `{id, answer, proposal, approx, confidence, note}`; `answer` is
+`proposal` (number N = index N-1 in `proposals.json`), `none` (our ball not visible; another
+court's ball does not count), `ambiguous`, or `unlisted` with a rough `approx` in proxy px.
+`ball_labels.py refine` renders `refine/<id>.png` for each unlisted answer (80×80 px around
+approx, ×5, k-1 | k | k+1, ticks every 2 px at pixel centres); answers go to
+`answers/refine_<batch>.json` as `{id, answer: point|none|ambiguous, xy, note}`.
+
+**Zoom pass over "none".** First-pass labellers missed tiny far-court balls (2–4 proxy px near
+the far baseline and back glass) in the 1280×720 overview, so the samples merged as `none` get a
+second blind look. `ball_labels.py zoom [--ids ...] [--status none] [--split tune|test|all]` reads
+the merged statuses in `ball_random.json` and, from the saved frames only, writes
+`zoom/<id>_far.png` (proxy x 300..980, y 0..330: far glass, far baseline at y ≈ 175, net at
+y ≈ 230–265 and the air above; y starts at 0 because lob labels reach y 7; ×1.5, 1060×1062 px, 1.13 MP)
+and `zoom/<id>_near.png` (y 320..720, full width, ×1, 1320×872 px, 1.15 MP). Each sheet shows frame k
+above a motion map: max(G, R) of k minus the larger of k-1 and k+1, clipped at 0, stretched to
+its 99.95th percentile (at least 12 levels) and drawn orange-to-yellow over a dimmed grey copy of
+k. Edge ticks are proxy px every 20, labelled every 40, at pixel centres. Answers use the refine
+format in `answers/refine_<batch>.json` (`point` with `xy` in proxy px).
+
+**Merge rules.** A labeller is the entry's `labeller` field, otherwise the answer file name up to
+its first "." (`b03.json` and a rerun `b03.rerun1.json` are one labeller). Files are read
+oldest first by modification time, so the newest file wins per (labeller, id); the newest refine
+file wins per id. A proposal answer gives the proposal centroid, and a refined `point` gives
+`xy`. An `unlisted` answer without a refinement stays `unlabelled`. A refine entry for a sample
+whose first-pass answers are all `none` is a zoom-pass answer: `point` makes it `ball` with
+`how: "zoom"`, `ambiguous` makes it `ambiguous`, and `none` keeps it `none`; its label reads
+`zoom:...`. It never overrides a first-pass `proposal`, `unlisted` or `ambiguous` answer, and a
+none-versus-ball disagreement stays `ambiguous`. With two or more labellers,
+the sample becomes `ambiguous` (and is listed under `agreement.disagreed_ids`) when one says
+ball and another none, when positions are more than 6 proxy px apart, or when only some say
+ambiguous. Agreeing positions are averaged. u, v are source px (proxy × 1.5). Statuses are
+`ball`, `none`, `ambiguous` and `unlabelled`.
+
+**Metric** (`--random`, per split). On `ball` samples, the marker is within 24 source px
+(primary) or 12 px; a missing marker is a miss. A marker more than 24 px away (wrong place) is
+counted separately from a missing marker. On `none` samples, the false marker rate is the share
+with a marker drawn. Every rate has a Wilson 95% interval. The match and practice phases are
+reported separately, along with the ambiguous and unlabelled counts, which are not scored.
+
+```sh
+.venv/bin/python pipeline/ball_labels.py sample
+.venv/bin/python pipeline/ball_labels.py sheets --split tune
+.venv/bin/python pipeline/ball_labels.py refine            # after the answers
+.venv/bin/python pipeline/ball_labels.py merge
+.venv/bin/python pipeline/ball_labels.py zoom                # second pass over "none", then merge again
+node scripts/ball-bench.mjs data/court7_2026-12-16 --random [--errors]
+node scripts/ball-bench.mjs data/court7_2026-12-16 --random --split test   # final check only
+```
+
+| Split | Ball | ≤24 px | ≤12 px | None | False marker |
+|---|---:|---:|---:|---:|---:|
+| Tune | (pending) | | | | |
+| Test | (pending) | | | | |
