@@ -11,42 +11,19 @@
 // px/px3 go through the model's lens-aware projection, so straight court lines come out
 // curved like the picture: draw long lines as densified polylines (see densify()).
 
-import { eventsBetween, sampleTrack, trackSamples, pxFromCourt, pxFromCourt3d } from "../model.js";
+import { eventsBetween, sampleTrack, pxFromCourt, pxFromCourt3d } from "../model.js";
 import { COURT, BALL_COLOURS } from "../config.js";
 import { alpha, stackLabels } from "../ui/dom.js";
-import { isConfident, ballWindow } from "../ballpath.js";
+import { ballWindow } from "../ballpath.js";
 import { shortName } from "../ui/names.js";
+import { ballTrail, trailSeen, trailMarker } from "../balltrail.js";
+
+// Kept here for the bench scripts and tests that import it from the overlay.
+export { ballTrail };
 
 const BALL = BALL_COLOURS.ball;
 let FONT = "sans-serif";      // set from the CSS --font-ui variable by Overlay
 const { in: IN, out: OUT, unknown: UNKNOWN } = BALL_COLOURS;
-
-// Keep gaps explicit. sampleTrack fills a missing endpoint from its neighbour,
-// which would freeze the ball or interpolate between unrelated trajectories.
-export function ballTrail(match, t, start) {
-  const step = 1 / match.tracks?.ball?.rate_hz;
-  const pts = [];
-  if (!Number.isFinite(step)) return pts;
-  const eps = 1e-7;
-  let prev;
-  for (const s of trackSamples(match, "ball", "ball", Math.max(t - 1, start) - eps, t + step + eps)) {
-    if (!Number.isFinite(s.u) || !Number.isFinite(s.v)) { prev = null; continue; }
-    const run = s.image_run ?? s.flight;
-    const join = !!prev && s.t - prev.t <= step + eps && run === prev.run;
-    const pt = { t: s.t, u: s.u, v: s.v, conf: s.image_conf ?? s.conf, run, join };
-    if (s.t > t + eps) {
-      if (join && prev.t < t - eps) {
-        const w = (t - prev.t) / (s.t - prev.t);
-        pts.push({ ...pt, t, u: prev.u + (s.u - prev.u) * w, v: prev.v + (s.v - prev.v) * w,
-                   conf: Math.min(prev.conf ?? 1, pt.conf ?? 1) });
-      }
-      break;
-    }
-    pts.push(pt);
-    prev = pt;
-  }
-  return pts;
-}
 
 export const LAYERS = [
   {
@@ -117,7 +94,7 @@ export const LAYERS = [
       g.lineCap = "butt";
       // Samples below conf 0.5 are uncertain estimates (docs/BALL.md):
       // drawn dashed and paler, and the ball as a ring, so the picture never claims a sighting.
-      const seen = (s) => isConfident({ conf: Number.isFinite(s.conf) ? s.conf : null });
+      const seen = trailSeen;
       for (let i = 1; i < pts.length; i++) {
         const a = pts[i - 1], b = pts[i];
         if (!b.join) continue;
@@ -129,8 +106,8 @@ export const LAYERS = [
         g.beginPath(); g.moveTo(a.u, a.v); g.lineTo(b.u, b.v); g.stroke();
       }
       g.setLineDash([]);
-      const cur = pts[pts.length - 1];
-      if (Math.abs(f.t - cur.t) < 1e-7) {
+      const cur = trailMarker(pts, f.t);
+      if (cur) {
         const { u, v } = cur;
         if (seen(cur)) {
           g.fillStyle = BALL;
