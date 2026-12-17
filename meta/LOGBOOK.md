@@ -3,3 +3,4 @@
 ## 2026-12-17 (overnight build, orchestrated by Claude Opus 5.5)
 
 - 00:30 Kickoff. Decisions from the user Q&A: footage is `assets/Court7_*.mp4` (90 min, 1080p50, fixed court camera, gitignored). Stats for all 4 players plus comparison tables, no special "me". Hybrid pipeline: local CPU CV (no GPU) for dense tracking, Astra (via `codex exec`) used sparingly for what only video understanding can do. Test small, then scale; use low res/fps where possible.
+- 00:45 User note: the prototype is reference-only. Nothing from it (code, data, decisions) is taken for granted; designing from scratch.

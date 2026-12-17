@@ -40,7 +40,7 @@ web/ (static app, served by src/server.js; vanilla JS ES modules, no build step)
 - **Astra (scarce)**: only what needs *video* understanding: per-rally semantic annotation (rally start/end, server, sequence of hits with hitter, bounce/outcome, out direction, point winner), plus spot validation of CV tracks. Batched, low-res, low-fps, structured JSON.
 
 ## Phases
-0. Setup: env, proxies, research, prototype review  ← in progress
+0. Setup: env, proxies, research, prototype review (prototype = reference only, never seed or assumption)  ← in progress
 1. Data model + schema doc + calibration + activity-based rally candidates
 2. Astra experiments (tiny): measure cost/accuracy on 1–2 rallies, settle the prompt + sampling recipe
 3. CV tracking: players (full match), ball (best effort)

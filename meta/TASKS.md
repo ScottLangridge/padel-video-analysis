@@ -4,7 +4,7 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 
 ## Phase 0: Setup
 - [~] Astra capability research → meta/ASTRA.md
-- [~] Prototype analysis → meta/PROTOTYPE_NOTES.md
+- [x] Prototype analysis → meta/PROTOTYPE_NOTES.md (different 59 min video; same court/camera; reference only)
 - [~] Proxies, CV env, activity signal → meta/ENVIRONMENT.md
 - [x] Repo skeleton, .gitignore, meta/
 
@@ -18,6 +18,10 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [ ] Settle the prompt + JSON schema + chunking recipe → meta/ASTRA.md
 
 ## Phase 3: CV tracking
+- [ ] Court mask (exclude neighbouring courts) from calibration
+- [ ] Auto-estimate audio/video offset (do not hard-code)
+- [ ] Ground-truth set: ~3 rallies densely labelled (Astra + Claude frame checks) to MEASURE accuracy of every stage
+- [ ] Auto end-change detection (teams swap sides)
 - [ ] Player tracking full match → court coords, identity by team/side/colour
 - [ ] Ball candidate tracking (best effort)
 
