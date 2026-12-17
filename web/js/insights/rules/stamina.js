@@ -22,7 +22,7 @@ const staminaMovement = {
       if (!(n >= this.minN) || !(f.perRally.v > 0) || !(l.perRally.v > 0)) continue;
       const rel = (l.perRally.v - f.perRally.v) / f.perRally.v;
       if (Math.abs(rel) < 0.15) continue;
-      const sp = f.topSpeed.v && l.topSpeed.v ? ` Top speed (95th percentile) ${num1(f.topSpeed.v)} → ${num1(l.topSpeed.v)} m/s; sprints per point ${num1(f.sprintsPerRally.v)} → ${num1(l.sprintsPerRally.v)}.` : "";
+      const sp = f.topSpeed.v && l.topSpeed.v ? ` Top speed (median of the 5 fastest rally peaks) ${num1(f.topSpeed.v)} → ${num1(l.topSpeed.v)} m/s; sprints per point ${num1(f.sprintsPerRally.v)} → ${num1(l.sprintsPerRally.v)}.` : "";
       const rot = rotates(match) ? " Partners and roles changed between sets, which explains part of it." : "";
       out.push({
         polarity: rel < 0 ? "weakness" : "strength", players: [pid],

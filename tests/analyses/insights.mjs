@@ -10,8 +10,10 @@ import path from "node:path";
 import { buildModel } from "../../web/js/model.js";
 import { byId, run } from "../../web/js/analyses/index.js";
 import { classifyScore } from "../../web/js/analyses/pressure.js";
-import { smoothSpeeds, sprintsOf, quantile } from "../../web/js/analyses/movement.js";
+import { windowSpeeds, cleanRuns, sprintsOf, topSpeedOf, quantile } from "../../web/js/analyses/movement.js";
 import { formationOf } from "../../web/js/analyses/moments.js";
+import { returnOf, returnDepth } from "../../web/js/analyses/returns.js";
+import { correlation } from "../../web/js/analyses/coordination.js";
 import { generate, admissible, score } from "../../web/js/insights/engine.js";
 import { rules } from "../../web/js/insights/rules/index.js";
 import { wilson, separated, excludes, MIN_N, FLOOR_N } from "../../web/js/insights/util.js";
@@ -28,7 +30,7 @@ const load = (id) => {
 let failures = 0, passes = 0;
 function check(cond, msg) { if (cond) passes++; else { failures++; console.error(`  FAIL ${msg}`); } }
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
-const NEW = ["formations", "net-gaining", "chains", "pressure", "error-map", "movement"];
+const NEW = ["formations", "net-gaining", "chains", "pressure", "error-map", "movement", "returns", "coordination"];
 
 function noBad(obj, where, seen = new Set()) {
   if (!obj || typeof obj !== "object" || seen.has(obj)) return;
@@ -85,11 +87,42 @@ console.log("stats helpers");
   check(formationOf("net", "net") === "bothNet" && formationOf("back", "net") === "split" && formationOf("mid", "back") === "other" && formationOf(null, "net") === null, "formationOf");
   check(quantile([1, 2, 3, 4, 5], 0.5) === 3 && quantile([], 0.5) === null, "quantile");
   const run5 = Array.from({ length: 20 }, (_, i) => ({ t: i * 0.2, x: 0, y: i < 10 ? -8 : -8 + (i - 9) * 0.8 }));   // still, then 4 m/s
-  const sp = smoothSpeeds(run5, { maxGap: 1, maxSpeed: 8, k: 3 });
-  check(sp.length > 10 && Math.max(...sp.map((s) => s.v)) > 3.5 && sp[0].v < 0.1, "smoothSpeeds sees the run");
-  check(sprintsOf(sp, { sprintSpeed: 2.5, sprintMin: 0.6 }, 0.2).length === 1, "one sprint");
+  const sp = windowSpeeds(run5, { maxGap: 1, maxSpeed: 8 });
+  check(sp.length > 10 && Math.abs(Math.max(...sp.map((s) => s.v)) - 4) < 0.05 && sp[0].v < 0.1, "windowSpeeds sees the run at full speed (no smoothing loss)");
+  check(sprintsOf(sp, { sprintSpeed: 3, sprintMin: 0.6 }).length === 1, "one sprint");
+  check(sprintsOf(sp, { sprintSpeed: 4.5, sprintMin: 0.6 }).length === 0, "no sprint above the true speed");
   const jump = [{ t: 0, x: 0, y: 0 }, { t: 0.2, x: 0, y: 5 }, { t: 0.4, x: 0, y: 5 }];
-  check(smoothSpeeds(jump, { maxGap: 1, maxSpeed: 8, k: 3 }).length === 0, "tracking jumps are not speed");
+  check(windowSpeeds(jump, { maxGap: 1, maxSpeed: 8 }).length === 0, "tracking jumps are not speed");
+  // An identity switch of 1.4 m (7 m/s over one step, under maxSpeed) between still samples is cut out.
+  const swap = Array.from({ length: 12 }, (_, i) => ({ t: i * 0.2, x: i < 6 ? 0 : 1.4, y: -8 }));
+  check(windowSpeeds(swap, { maxGap: 1, maxSpeed: 8 }).every((s) => s.v < 0.5), "isolated jump step rejected");
+  // A one-sample spike is removed by the median filter.
+  const spike = Array.from({ length: 12 }, (_, i) => ({ t: i * 0.2, x: i === 5 ? 0.9 : 0, y: -8 }));
+  check(windowSpeeds(spike, { maxGap: 1, maxSpeed: 8 }).every((s) => s.v < 0.1), "one-sample spike filtered");
+  // Jitter of the real tracks (sigma ~0.04 m per axis) on a still player stays near the noise floor.
+  let seed = 7; const rnd = () => { seed = (seed * 16807) % 2147483647; return seed / 2147483647 - 0.5; };
+  const still = Array.from({ length: 500 }, (_, i) => ({ t: i * 0.2, x: rnd() * 0.14, y: -8 + rnd() * 0.14 }));
+  check(quantile(windowSpeeds(still, { maxGap: 1, maxSpeed: 8 }).map((s) => s.v), 0.95) < 0.6, "jitter stays below the sprint threshold");
+  check(cleanRuns([{ t: 0, x: 0, y: 0 }, { t: 2, x: 0, y: 0 }], { maxGap: 1, maxSpeed: 8 }).length === 0, "gaps split runs");
+  const peaks = [5, 4, 3, 9, 2, 1, 1, 1, 1, 1, 1].map((v) => ({ v }));
+  check(topSpeedOf(peaks, { topN: 5, minRallies: 10 }).v === 4 && topSpeedOf(peaks.slice(0, 5), { topN: 5, minRallies: 10 }).v === null, "top speed = median of the 5 best peaks (one glitch does not set it)");
+}
+
+console.log("returns and coordination helpers");
+{
+  const sv = { type: "serve", player: "P1", team: "A" };
+  const ret = { type: "forehand", player: "P3", team: "B", contact_court: [-3, 8] };
+  const third = { type: "volley", player: "P2", team: "A", contact_court: [1, -3] };
+  const o = returnOf({ shots: [{ ...sv, outcome: "fault" }, sv, ret, third] });
+  check(o && o.ret === ret && o.serve === sv && o.next === third, "returnOf: the shot after the last serve");
+  check(returnOf({ shots: [sv] }) === null && returnOf(null) === null, "returnOf: no return");
+  check(returnDepth(o)?.m === 3 && returnDepth(o).source === "next", "depth from the next contact");
+  check(returnDepth({ ret: { ...ret, bounce: { court: [0, -8.5] } }, next: third })?.source === "bounce", "depth from the bounce first");
+  check(returnDepth({ ret: { ...ret, bounce: { court: [0, 6] } }, next: null }) === null, "a bounce on the returner's own half is not a landing");
+  check(returnDepth({ ret, next: { ...third, team: "B" } }) === null, "the returner's partner is not the next contact");
+  const xs = Array.from({ length: 20 }, (_, i) => i);
+  check(Math.abs(correlation(xs, xs.map((x) => 2 * x + 1)) - 1) < 1e-9 && Math.abs(correlation(xs, xs.map((x) => -x)) + 1) < 1e-9, "correlation ±1");
+  check(correlation([1, 2], [1, 2]) === null && correlation(xs, xs.map(() => 3)) === null, "correlation: too few / no variance -> null");
 }
 
 console.log("pressure: score classification");
@@ -163,6 +196,25 @@ const { R } = exercise(M, "synthetic");
   }
 }
 
+{
+  const RT = R.returns;
+  for (const [pid, p] of Object.entries(RT.players)) {
+    check(p.sides.deuce.returns.v + p.sides.ad.returns.v <= p.returns.v, `${pid} returns: sides partition`);
+    check(Object.values(p.depthZones).reduce((a, z) => a + z.num, 0) === p.depth.num, `${pid} returns: depth zones add up`);
+    check(p.errors.num <= p.returns.v && p.inPct.num + p.errors.num <= p.returns.v + 0, `${pid} returns: errors and ins within returns`);
+    check(p.pointsWon.num + p.pointsLost.num === p.pointsWon.den, `${pid} returns: won + lost = decided`);
+  }
+  check(RT.returns.length === Object.values(RT.players).reduce((a, p) => a + p.returns.v, 0) + RT.returns.filter((e) => !RT.players[e.player]).length, "every return attributed or unknown");
+  const CO = R.coordination;
+  check(CO.available, "coordination available with tracks");
+  for (const [id, P] of Object.entries(CO.pairs)) {
+    check(P.players.length === 2 && id === [...P.players].sort().join("+"), `${id}: pair id`);
+    check(P.gapShare.v === null || (P.gapShare.v >= 0 && P.gapShare.v <= 1), `${id}: gap share in [0,1]`);
+    for (const k of ["corrX", "corrY"]) check(P[k].v === null || Math.abs(P[k].v) <= 1 + 1e-9, `${id}: ${k} in [-1,1]`);
+    check(P.lateral.v === null || (P.lateral.v >= 0 && P.lateral.v <= 10.5), `${id}: lateral spacing on court`);
+  }
+}
+
 console.log("synthetic with every score confident: pressure counts all points");
 {
   const raw = structuredClone(syn.raw);
@@ -218,6 +270,12 @@ if (existsSync(path.join(root, "data", REAL, "match.json"))) {
   check((rep?.findings.length ?? 0) >= 5, "real match yields findings");
   check(rep?.notes.some((n) => n.rule === "pressure-points"), "real match: low-confidence scores reported");
   check(Date.now() - t0 < 5000, "real match report under 5 s");
+  const MV = run(RM, "movement");
+  for (const [pid, p] of Object.entries(MV.players)) check(p.topSpeed.v > 3 && p.topSpeed.v < 7, `real ${pid}: top speed in the plausible padel range (${p.topSpeed.v?.toFixed(2)} m/s)`);
+  const CO = run(RM, "coordination");
+  check(Object.keys(CO.pairs).length === 4, "real: four pairings (partners rotate in set 3)");
+  const RT = run(RM, "returns");
+  check(Object.values(RT.players).every((p) => p.returns.v > 20 && p.depth.num > 20), "real: returns and depths per player");
 } else console.log("real match not present: skipped");
 
 console.log(`\n${passes} passed, ${failures} failed`);

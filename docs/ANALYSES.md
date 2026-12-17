@@ -95,11 +95,11 @@ Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has 
 | `hits` | Hits per player (serves included) and team, a breakdown by shot type, and each player's share of the team's hits. |
 | `outcomes` | Rally shots only (no serves): % in, out left/right/back (from the hitter's view), net, winners, point-ending errors, and an **unforced-error proxy**: the incoming ball was not a smash/víbora/bandeja and arrived ≥ `unforced.minTime` s after the previous hit. Also forced errors, errors that can't be classified, double faults, and the winner/error ratio. |
 | `serves` | Per server and team: serves, service lets, 1st/2nd serve in %, faults (a let is not a fault), double faults, serve winners, points won on serve (overall, on 1st, on 2nd: by the `attempt` of the deciding serve), and return points won (team). Attempts come from the shot's `attempt` (SCHEMA.md §6): a let keeps the attempt it replays, so a let on the second serve is still a second serve. Every serve has a fault reason (if a fault), a contact and a bounce, both raw and normalised (server at the near end), a box: the box it had to land in, from the server's half (deuce = receiver's right / ad), with `wrongBox` when it landed in the other one, a direction (T / body / wide by the bounce's distance from the centre line) and a depth. Per server and box: % in, direction %, deep %, a 1σ ellipse and the RMS spread. |
-| `returns` | Return of serve per player: count, % in, and points won when that player returned. |
+| `returns` | Return of serve per player and team, overall and per serve side (`sides.deuce` / `sides.ad`, the box the serve had to land in: `serves.js servingBox`): returns, % in, errors (out / net, or the return ended the point as the returner's error), points won and lost when returning, **depth** in metres from the net (the return's bounce when the ball tracker has one, else where the serving pair hit the next shot, `depthFromBounce` counts the former), depth classes by `ZONES` (net = the serving pair volleyed it inside 4.5 m, mid, back = deep) and points won by depth class (`wonByDepth`). `returns[]` lists every return. |
 | `rallies` | One row per rally (duration, length in shots without faulted or let serves (`rally.rally_length`; a double fault is 0), server, winner, end reason, score), histograms by shots and by seconds with win % per bucket for each team, the longest rallies, and a summary. |
 | `momentum` | Running point differential (A − B) after each decided rally, points won, the biggest lead per team, the longest run and the number of lead changes. |
 | `zones` | Seconds and share of tracked play time in each depth zone (net / no-man's land / back, from `ZONES`), per player and team. Boundaries: net < 4.5 m, no-man's land 4.5–7 m, back ≥ 7 m (behind the service line); see "Court-zone time" below. |
-| `movement` | Distance run during play (total, per rally, per minute), average distance from the net, average lateral position in the player's own view, the average position mirrored to the near end, **top speed** (95th percentile of the speed after a 3-sample moving average, tracking jumps and gaps excluded), **sprints** (runs ≥ 2.5 m/s lasting ≥ 0.6 s, as clips) and the same per set (`bySet`). Tunables: `ANALYSIS.movement` (`smooth`, `topPct`, `sprintSpeed`, `sprintMin`). |
+| `movement` | Distance run during play (total, per rally, per minute), average distance from the net, average lateral position in the player's own view, the average position mirrored to the near end, **top speed** (median of the 5 fastest per-rally peaks of the 0.4 s speed from raw positions; clips = those 5 moments; see "Top speed" below), **sprints** (≥ 3 m/s for ≥ 0.6 s, as clips) and the same per set (`bySet`). Tunables: `ANALYSIS.movement` (`lag`, `topN`, `minRallies`, `jumpDelta`, `sprintSpeed`, `sprintMin`). |
 | `partners` | Per team: partner spacing (mean, median, lateral, depth gap), plus the time and share spent in each formation: both at net, both back, split, other. Formation clips are the runs of ≥ 1 s. |
 | `heatmap` | Seconds per `heatmap.cell` m cell for each player: as filmed, split by the end the team occupied, and mirrored to one end. Samples outside the floor count in the nearest edge cell, so totals match `zones`. |
 | `contact` | Where rally shots were hit from (the zone of the contact point), per player and team. |
@@ -111,6 +111,7 @@ Then add `lobsView()` to `views` in `web/js/views/registry.js`. `common.js` has 
 | `chains` | Shot-outcome chains per player and shot type: points won by the hitter's pair, shots that ended the point (winner / error), and the opponents' reply (error, winner against, kept in play). `rally` = all non-serve shots. Faulted and let serves are skipped. |
 | `pressure` | Points won on game points (serving), break points faced and on return, deuce (golden point: the deciding point counts as both), and tie-break set points, against the other points, per player and pair. Rallies whose `score_before` confidence is below `CONFIDENCE.score` are skipped and counted (`skipped`, `used`). |
 | `error-map` | Every point-ending error (net, out, unknown kind) with the contact position (raw and mirrored to the near end), zone, lane, kind and shot type; per player by zone (with the error rate: errors / rally shots from that zone), kind, type and lane. |
+| `coordination` | Partner coordination per pairing of the moment (`rally.teams`): lateral spacing (mean, median), **moving together**: correlation of the partners' sideways (`corrX`) and up/back (`corrY`) movement over 1 s steps, and `depthSync` = how often a move up or back by one partner (≥ 1 m in 1 s) is matched by the other moving the same way (≥ 0.5 m; clips = moments they moved apart; `moves` = a conservative count of independent moves for statistics), **middle gap**: share of play with the partners ≥ `gapMin` = 6 m apart laterally (`gapShare`, runs ≥ 1 s as clips, `gapRallies` = rallies with such a run), points won with the gap open or closed when the point-ending shot was hit (`gapOpenWon`, `gapClosedWon`), and the opponents' winners that landed in the middle lane of the pair's half (`middleWinnersAgainst`, only where the landing point is known). Tunables: `ANALYSIS.coordination` (`gapMin`, `lag`, `minRun`, `moveMin`, `followMin`). |
 
 ### Court-zone time: why the net zone ends at 4.5 m
 
@@ -125,6 +126,38 @@ partner stands at a median 4.0 m at the serve), so a 3 m cut counted most net pl
 segments): P1 net 8 % / mid 11 % / back 81 %, P2 17 / 31 / 52, P3 19 / 27 / 53, P4 19 / 29 / 52.
 That is low for padel, but it is what the footage shows: P1 plays almost entirely from the back and
 the others spend about a third of play around the service line.
+
+### Top speed: raw 0.4 s displacements, not a percentile of smoothed speed
+
+The first version reported the 95th percentile of the speed after a 3-sample moving average:
+1.5–2.3 m/s on court7_2026-12-16, low for padel. Checked on the real tracks (5 Hz):
+
+* **Smoothing was not the main cause.** Raw 0.2 s, raw 0.4 s and smoothed speeds differ by only
+  5–10 % at any percentile (p95 P2: 2.50 / 2.41 / 2.33 m/s). The tracks are not over-smoothed: the
+  median |2nd difference| is 0.05–0.06 m, close to the measured raw jitter (0.069 m when still).
+* **The statistic was.** Players stand or walk most of the time, so the p95 of all play is a
+  "brisk movement" speed. The fastest moments are real: the top events are smooth 1–1.4 m per 0.2 s
+  ramps (runs to the net for a drop shot), not jumps.
+* **Noise floor.** Jitter of σ ≈ 0.04 m per axis adds ~0.3 m/s to a 0.2 s step but ~0.15 m/s to a
+  0.4 s window, so the 0.4 s window (lag 2) is used. A median-of-3 filter per axis removes one-sample
+  spikes without flattening a ramp (a moving average does); a step faster than both neighbours by
+  more than 3 m/s (`jumpDelta`: an identity switch or a box jump that persists) splits the run, as
+  do gaps and steps above `tracks.maxSpeed`.
+* **Method.** Peak 0.4 s speed per rally; top speed = the median of the 5 highest peaks, so up to
+  two glitches cannot set it (needs ≥ 10 rallies with speeds). Result: P1 4.7, P2 5.7, P3 3.9,
+  P4 4.2 m/s (old: 1.9 / 2.3 / 1.5 / 1.9).
+* **Sprints** are now ≥ 3 m/s for ≥ 0.6 s on the 0.4 s speed (was ≥ 2.5 m/s on the smoothed
+  speed): 27 / 91 / 14 / 26 per player.
+* **Distance** still sums raw 0.2 s steps; jitter inflates it by about 5–10 % (summing the
+  median-filtered 0.4 s displacements gives 1774 m vs 1937 m for P1).
+
+### Partner coordination on court7_2026-12-16
+
+The partners' sideways movement is uncorrelated (`corrX` −0.17 to −0.01) and the up/back
+correlation is weak (0.03–0.13): each player mostly covers their own side. `depthSync` separates
+the pairings: P1+P2 25 %, P3+P4 22 %, P2+P3 20 %, P1+P4 14 %. The middle gap (≥ 6 m) is open 5–14 %
+of play. No winner against has a known landing point (the ball tracker covers few bounces), so
+"winners through the middle" is reported as a data note.
 
 ## Catalogue: views
 

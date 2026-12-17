@@ -8,6 +8,8 @@ import serve from "./serve.js";
 import partnerships from "./partnerships.js";
 import pressure from "./pressure.js";
 import stamina from "./stamina.js";
+import returns from "./returns.js";
+import coordination from "./coordination.js";
 
-export const rules = [...partnerships, ...serve, ...formations, ...net, ...shots, ...errors, ...pressure, ...stamina];
+export const rules = [...partnerships, ...serve, ...formations, ...net, ...shots, ...errors, ...pressure, ...stamina, ...returns, ...coordination];
 export const rulesById = Object.fromEntries(rules.map((r) => [r.id, r]));
