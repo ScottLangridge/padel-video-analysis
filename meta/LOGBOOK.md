@@ -121,3 +121,9 @@
   flagged. games fully accounted for 23/30.
 - tests/model/score.mjs (score agent's) has 2 data-snapshot checks that assumed fuse's previous
   output (4 phantom points; R135 label after a manual R134 winner): now fail by design.
+- Adversarial review (subagent): fixed the Explorer taking the incoming flight for ~11 % of
+  shots (now the flight starting nearest the hit that runs past it; test: none of 1323 real
+  shots gets an incoming flight), replay rally flip-back on short gaps (N / P / picker now step
+  rallies and the shown rally sticks through its pre/post-roll), shots without a contact
+  position unreachable ("No position" zone chip), out bounces in the depth tile, one rule for a
+  missing conf in overlay and replay, `phaseOf` on null shots.

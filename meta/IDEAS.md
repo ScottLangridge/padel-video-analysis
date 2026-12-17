@@ -15,8 +15,15 @@ Status: [ ] idea · [~] in progress · [x] shipped · [-] rejected (why)
 - [~] **Fatigue/trend over match** (shipped: set 1 vs last set running and error rate in Insights): per-set trends (speed, error rate, rally length).
 
 ## Views
-- [ ] **Rally replay 2D/3D**: animated top-down (or simple three-axis 3D) replay of the ball path with height, players, bounce marks; scrub synced to the video.
-- [ ] **Shot explorer**: filter shots (player, type, zone, outcome), see all trajectories overlaid on the court, play them in sequence.
+- [x] **Rally replay 2D/3D** (shipped: Rally replay tab, canvas 3D with presets incl. the video camera's own view, physics-filled ball dashed, synced to the video): animated top-down (or simple three-axis 3D) replay of the ball path with height, players, bounce marks; scrub synced to the video.
+  - [ ] Picture-in-picture of the video inside the replay (the `<video>` lives in the Viewer pane; needs a shared stage or a second muted element on the same clock).
+  - [ ] 0.25× slow motion: the speed list is the Viewer's `SPEEDS` (0.5–2×); add 0.25 there.
+  - [ ] Ball speed readout and per-flight speed / spin estimate from the fitted chain (`flights[].chain` in ball.json is not exported to tracks.json yet).
+  - [ ] Player pose / racket from the boxes (bbox height as a crouch proxy) instead of fixed capsules.
+- [x] **Shot explorer** (shipped: Shot explorer tab; hitter, phase, contact zone, type, outcome filters; flights with height colouring; % in, depth, net clearance; play one / play all): filter shots (player, type, zone, outcome), see all trajectories overlaid on the court, play them in sequence.
+  - [ ] Merge with the older Shots (placement) tab, or link the two: they overlap.
+  - [ ] Filter by bounce zone (where it landed) and by rally result; lasso a court region to filter.
+  - [ ] Speed and net clearance distributions per player (histograms) next to the tiles.
 - [ ] **Serve view** (exists): add per-serve video thumbnails / "play all".
 - [ ] **Compare players**: radar chart + side-by-side table (exists in part).
 - [x] **Highlights reel** (shipped: Highlights tab, also best points, winners per player, comebacks; one-click condensed reel): auto playlist of the longest rallies, winners, best points (rally length × winner).

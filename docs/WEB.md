@@ -58,6 +58,8 @@ also need a loopback client address, a loopback `Host`, an `Origin` (if sent) eq
 `Content-Type: application/json`, and a JSON object of at most 4 MB. Writes to one match are
 serialised under an in-process lock and use a unique temp file, so PATCHes never lose updates.
 Tests: `node tests/server/run.mjs` (server), `node tests/viewer/run.mjs` (playlist logic),
+`node tests/views/camera.mjs` (replay camera maths against `geometry.js`), `node tests/views/run.mjs`
+(replay rendering and Shot Explorer records on synthetic, degraded and real data),
 `node tests/viewer/share.mjs` (URL state round trip, a named playlist through the Player and back,
 CSV).
 
@@ -135,6 +137,10 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
 * **Line-ups.** Partners can rotate (`rally.teams`, SCHEMA.md §5). When they do, team labels
   in rally contexts (ribbon, card, scoreboard, tooltip, Rallies table) are the pair's names, the
   roster lists the line-ups per set, and stats use partnership columns (ANALYSES.md).
+* **Ball trail honesty.** The trail layer draws samples with `conf < 0.5` (physics fill,
+  docs/BALL.md) dashed and paler and the ball as a ring instead of a glowing dot, and it does not
+  join two flights at a hit. The track's `u, v` agree with the lens-aware `pxFromCourt3d` of its
+  `x, y, z` (median 0.5 px on the real match), so the trail uses them directly.
 * **Ball coverage.** The ball tracker may cover only some rallies (`viewer/balltrack.js
   hasBallTrack`, cached per rally). Without it the stage shows a small "No ball track" chip
   (when the ball layers are on), the rally card says so, and the minimap's ball (interpolated
@@ -162,7 +168,71 @@ app.js ── loadMatch(id) (model.js) ── createStore() (ui/store.js)
 | `web/js/viewer/keyboard.js` | global shortcuts |
 | `web/js/viewer/viewer.js` | Viewer tab: assembles the parts above plus the side panels |
 | `web/js/ui/*.js` | `dom` (h/svg/format helpers), `emitter`, `store`, `filters`, `scoreboard`, `players` (rename), `results` (correct a rally result), `names` (short names), `tooltip`, `toast` (with an optional action), `help`, `urlstate` (deep links), `share` (clipboard, file download), `csv` (CSV tables) |
+| `web/js/ballpath.js` | pure: ball samples, runs (break at gaps and flight changes), confidence pieces (`CONFIDENT` = 0.5), net crossing, a shot's own flight |
+| `web/js/views/camera3d.js` | pure: orbit perspective camera, near-plane clipping, the orbit view of the calibrated video camera |
+| `web/js/views/replay.js`, `replayscene.js` | Rally Replay view; scene data and the canvas renderer |
+| `web/js/views/explorer.js`, `shotdata.js` | Shot Explorer view; per-shot records (flight, phase, contact zone, depth, net height), filter, summary |
 | `web/js/views/*`, `web/js/analyses/*` | analysis views and pure stat functions (separate doc/owner) |
+
+## Rally Replay and Shot Explorer
+
+**Rally Replay** (`?view=replay`) is an animated 3D replay of the rally at the video's playhead,
+drawn on a canvas with a hand-rolled perspective camera (`camera3d.js`; no 3D library).
+
+* **Scene**: the court and lines from `COURT`, translucent glass (back walls, 3 m and 2 m side
+  glass) and mesh (posts every 2 m), the net with its tape; players as capsules in their colours
+  at their tracked positions (5 Hz, interpolated) with name labels, the hitter's feet pulse at a
+  hit; the ball as a sphere with a floor shadow and a drop line, its last 1.4 s as a tube whose
+  width follows depth and fades with age, and (with "Whole path") the rest of the rally faint.
+  Contacts from the rally's events: bounces on the floor (green in, red out, grey unknown),
+  glass/fence contacts in the plane of the wall they hit (blue), net contacts on the net
+  (orange), `out` events as a red cross; each pops with a ripple when it happens.
+* **Honesty**: samples with `conf < 0.5` are the tracker's physics fill between detections
+  (docs/BALL.md); a track without `conf` counts as seen, with the chip saying "confidence
+  unknown". Filled samples are dashed and paler, the ball is drawn ringed and the corner chip says
+  "Ball inferred (physics)". The scrubber's yellow strip shows seen (solid) vs filled (pale) vs
+  no position (empty), and the note under the legend gives the rally's seen share. The path is
+  broken at gaps and at every flight change (each flight is fitted on its own).
+* **Sync**: the replay has no clock. It draws the time of the Player's `frame` event, so
+  play / pause / speed are the video's (`ctx.player.toggle`, `state.rate`); the scrubber
+  (rally window ± 1 s, hits on top in player colours, contacts below) seeks the video; the rally
+  shown is the one in play; between rallies the one shown stays while the video is within 2.5 s of
+  it (a pre-roll can overlap the previous rally's post-roll). The rally picker and ◀ ▶ / N / P
+  step through the match's rallies one by one (`seekRally`), not through the Viewer's playlist
+  clips, which merge rallies with short gaps. Opening the tab when the video is outside
+  every rally seeks to the next rally.
+* **Camera**: presets Video camera (the calibrated camera's centre, axis and vertical field of
+  view, roll dropped; only with `calibration.camera`), Broadcast (behind and above the near
+  baseline, the default), Side and Top-down, with a short tween between them. Drag to orbit,
+  shift-drag or right-drag to pan, wheel to zoom, double-click to go back to the preset.
+* **Keys** (only while the tab is open; the Viewer's shortcuts are off then): Space / K play-pause,
+  N / P next / previous rally, ← / → ±2 s, , / . ±1 frame (pauses), ↑ / ↓ speed, 1–4 presets.
+
+**Shot Explorer** (`?view=explorer`) filters the shots and draws every matching ball flight on a
+top-down court.
+
+* **Filters** (chips, multi-select): hitter, phase (serve = every serve attempt; return = the
+  first shot after the deciding serve; rally = the rest), zone of contact (the depth zone of the
+  hitter's position at the hit, `ZONES`; "No position" when the hit has none), shot type, outcome group (as the Shots view: in play,
+  winner, out / fault, net, unknown).
+* **Flights**: the ball samples of the shot's own flight (the tracker's `flight` that starts
+  nearest the stored hit time and goes on at least 0.2 s past it, so never the incoming ball;
+  without a flight column, hit to next hit), up to the first bounce
+  ("After the bounce" adds the rest, faint). Coloured by hitter, or by height (0–5 m ramp). Seen
+  segments are solid, physics-filled ones paler. A shot without a flight is a dashed straight
+  line from the contact to the bounce. Bounce points: green in, red out, grey unknown. "Hitter at
+  near end" rotates far-end shots by 180° so every shot travels up the court.
+* **Interaction**: hover a flight (nearest within 8 px) or a row of the list for the details card
+  (rally, phase, contact zone, outcome, bounce depth, height and clearance over the net, share
+  seen); click plays that shot (hit − 1 s .. bounce + 1 s; without a bounce the first contact,
+  else the next hit, + 1 s) in the Viewer; "Play all" plays the filtered set as a playlist. The
+  list shows the first 300 shots by time.
+* **Summary tiles**: count (and how many have a flight); % in = in or winner among the shots with a
+  known outcome; average depth = distance of the first bounce from the net, over bounces in the
+  opponents' half that are not called out; over the net = average height where the flight crosses y = 0 before its first
+  bounce and its clearance over the tape (0.88–0.92 m), with how many crossings lie between two
+  seen samples.
+* Cost on the real match (1323 shots): building the records takes ~0.2 s once per match (cached).
 
 ## Adding a view
 
@@ -221,7 +291,8 @@ layer gets a checkbox in the Overlay panel automatically, and `key` (if any) tog
 | Esc | close the help sheet; clear a view's clip playlist |
 | ? | show the shortcut sheet |
 
-Shortcuts are ignored while typing in a text field. Transport keys only act on the Viewer tab.
+Shortcuts are ignored while typing in a text field. Transport keys only act on the Viewer tab;
+the Rally Replay tab has its own (see above).
 
 ## Performance
 
