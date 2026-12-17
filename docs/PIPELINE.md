@@ -57,7 +57,7 @@ reported; name it with `--stage`), and always behind the cost confirmation. Chea
 their own script as an input, so a code change reruns them. `players`, `ball` and `calibrate` do
 not: players and ball have finer caches (per 60 s chunk or per rally) and a re-calibration would
 invalidate both; rerun them on purpose with `--stage`. CV stages use `.venv/bin/python` (CPU
-torch, OpenCV, OpenVINO); `model.py`, `fuse.py` and `run.py` need only the standard library.
+torch, OpenCV, OpenVINO); `model.py`, `fuse.py` (with its `fusion/` package) and `run.py` need only the standard library.
 `GET /api/status?match=<id>` (src/server.js) serves `run.py status --json --match <id>`: stage
 states, output files, coverage, Astra usage (summed over the cached answers), calibration.
 
@@ -76,7 +76,7 @@ states, output files, coverage, Astra usage (summed over the cached answers), ca
 | 8 | ball | `pipeline/ball.py track`, then `export` | source video, calibration, annotations (rally windows + hits), person boxes | `work/<m>/ball/rallies/*.json`, `work/<m>/ball.json` | ~2-4 h full match |
 | 8b | shots | `pipeline/shots.py pose`, then `run` | ball.json, players.json, calibration, source frames (pose) | `work/<m>/shots.json` (per-hit features, type, confidence), pose cache `work/<m>/shots/pose/*.json` | pose ~1-2 h on a loaded 8-thread CPU (cached per rally); rules seconds |
 | 9 | astra_endings | `pipeline/astra_endings.py plan` / `build` / `run` / `merge` | annotations, source video, calibration | `data/<m>/astra/endings.json` (per-rally ending: last hitter, end type, winner, confidence) | Astra credits |
-| 10 | fuse | `pipeline/fuse.py` (+ `score_model.py`) | annotations, overview, chunks, endings, adjudication (or `rallies_local.json` without Astra), calibration, match_config, players.json, ball.json, shots.json | `data/<m>/match.json`, `tracks.json`, `work/<m>/fuse_report.md` | ~5-10 s |
+| 10 | fuse | `pipeline/fuse.py` (the `pipeline/fusion/` package, + `score_model.py`) | annotations, overview, chunks, endings, adjudication (or `rallies_local.json` without Astra), calibration, match_config, players.json, ball.json, shots.json | `data/<m>/match.json`, `tracks.json`, `work/<m>/fuse_report.md` | ~5-10 s |
 
 Details per stage: docs/CALIBRATION.md, docs/PLAYERS.md, docs/BALL.md, meta/ASTRA.md. Proxy encode
 settings and timings: meta/ENVIRONMENT.md.
@@ -249,7 +249,7 @@ set `warmup_end_s` in match_config.json to drop windows before it.
    `shot.prov.phantom_score` = P(no racket contact near Astra's time), a logistic over four terms
    (`shot.ext.phantom.terms`): Astra's confidence (log(1.02 - c)), the ball flight's quality, the
    seconds to Astra's rally end, and "more than 0.4 s after the endings pass's last hit". The
-   weights come from `hits_audit.py fit` (PHANTOM_MODEL in fuse.py; leave-one-out AUC 0.82), with
+   weights come from `hits_audit.py fit` (PHANTOM_MODEL in fusion/rallies.py; leave-one-out AUC 0.82), with
    the intercept moved to the uniform phantom rate (10 %), so the scores sum to the expected
    number of phantoms (mean 0.07 over 1093 hits). The score alone drops nothing: no threshold
    drops more phantoms than real hits on the audit (in-sample, >= 0.3: 6 phantoms, 5 real). Use

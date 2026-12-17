@@ -9,7 +9,7 @@ Reference implementations:
 
 | File | Role |
 |---|---|
-| `pipeline/model.py` | dataclasses, `load_match`, `save_match`, `validate`, `apply_overrides`, `normalise`, and the **canonical projection** (`court_from_px`, `px_from_court`, `px_from_court3d`, `court_from_px_at_height`) |
+| `pipeline/model.py` | dataclasses, `load_match`, `save_match`, `validate`, `apply_overrides`, `normalise`, and the **canonical projection** (`court_from_px`, `px_from_court`, `px_from_court3d`, `court_from_px_at_height`); the facade over `schema.py` (constants), `geometry.py` (projection), `overrides.py` (overrides, `normalise`) and `validation.py` |
 | `web/js/model.js` | `loadMatch()`: fetch + sidecars + overrides + `normalise` + hydration + indexes |
 | `web/js/geometry.js` | the JS port of the projection in `model.py` (`tests/geometry` checks they agree within 0.5 px) |
 | `web/js/config.js` | court geometry constants, zone boundaries, colours |
