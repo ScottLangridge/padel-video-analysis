@@ -1,7 +1,7 @@
 # Ball tracking
 
 `pipeline/ball.py` (stage `ball`) tracks the ball through every Astra rally. It finds ball
-candidates in every source frame (50 fps, full resolution), then fits each **flight** (from one
+candidates in every source frame (full frame rate and resolution; court7: 50 fps), then fits each **flight** (from one
 racket hit to the next) as a piecewise 3D ballistic path through the calibrated camera. The path
 has floor bounces, glass/fence rebounds and net contacts. The output is a 25 Hz track, the contact
 events (bounce with in/out, wall with which wall, net, hit) and an outcome guess per flight. The
@@ -65,7 +65,10 @@ velocity is capped to allow bounces and racket contacts. There is a separate res
 for reacquiring the ball, without connecting unrelated observations across the screen.
 No hitter assignment or additional Astra request is needed to follow the visible trajectory.
 
-Gaps of up to 16 frame intervals at 50 fps can be bridged. When the observed displacement
+Gaps of up to 16 frame intervals at 50 fps (320 ms) can be bridged. The decoder was tuned in
+50 fps frame units (`ball_image.TUNED_FPS`); the source video's own fps (match_config
+`video.source.fps`, else ffprobe: `ball_cache.source_fps`) converts its frames into them, so a
+25 or 60 fps source keeps the same time limits. No ball code assumes 50 fps for the video. When the observed displacement
 agrees with the entering and exiting velocities, the algorithm estimates a contact time
 between them or uses a constant-acceleration arc for straight motion. Otherwise it uses
 linear interpolation. An edge with four consistent observations may continue at most

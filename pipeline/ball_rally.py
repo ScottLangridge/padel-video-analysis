@@ -22,7 +22,8 @@ import numpy as np
 import ball_flight as bf
 import ball_config
 import jsonio
-from ball_cache import BallCache, find_video, load_calibration, load_person_boxes, load_rallies, players_path, window_tag
+from ball_cache import (BallCache, find_video, load_calibration, load_person_boxes, load_rallies, players_path,
+                        source_fps, window_tag)
 from ball_camera import Camera
 from ball_detect import detect_all, load_window_cands
 from ball_params import P
@@ -160,7 +161,7 @@ def track_rally(rally: dict, cam: Camera, players: PlayerTracks, match: str, pad
     cache = cache or BallCache(match)
     dtm = bf.P2["hit_dt_max"]
     t0, t1 = round(rally["start_s"] - pad, 2), round(rally["end_s"] + pad, 2)
-    C = load_window_cands(cache, t0, t1, cam)
+    C = load_window_cands(cache, t0, t1, cam, source_fps(match))
     if C is None:
         return None
     C.mark_people(load_person_boxes(match, t0, t1))
@@ -287,7 +288,7 @@ def _flight_record(fitter, best, allr, chain, hit, side, terminal, players, i, e
         "outcome": outcome, "first_bounce_in": first_in, "obs_share": round(n_in / max(1, nfr), 3),
         "inliers": [int(W.fr[j]) for j in inl],
         "inlier_vs": [round(float(W.vs[j]), 2) for j in inl],
-        "ray_s": round(bf.ray_aligned_s(fitter.cam, chain), 2),
+        "ray_s": round(bf.ray_aligned_s(fitter.cam, chain, fps=fitter.C.fps), 2),
         "energy_gain": round(bf.energy_gain(chain), 2),
         "evidence": None if evidence is None else [None if not np.isfinite(e) else round(e, 1) for e in evidence],
     }
@@ -451,7 +452,7 @@ def _hits_job(args):
         rec = json.load(fh)
     if "error" in rec:
         return rid, 0
-    C = load_window_cands(cache, rec["t0"], rec["t1"], _W["cam"])
+    C = load_window_cands(cache, rec["t0"], rec["t1"], _W["cam"], rec["fps"])
     C.mark_people(load_person_boxes(match, rec["t0"], rec["t1"]))
     W = bf.WindowCands(C.fr, C.uv, C.n, C.q, C.inp.astype(float), C.fps, C.vs)
     fitter = bf.Fitter(_W["cam"], W)

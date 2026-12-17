@@ -1035,7 +1035,7 @@ def energy_gain(chain: "Chain") -> float:
     return g
 
 
-def ray_aligned_s(cam, chain: "Chain", min_speed=4.0, max_img_px=1.0, fps=50.0) -> float:
+def ray_aligned_s(cam, chain: "Chain", *, fps: float, min_speed=4.0, max_img_px=1.0) -> float:
     """Seconds of the path that move fast in 3D (> min_speed m/s) but barely in the image
     (< max_img_px px per frame): motion along the camera ray. A real ball does that only for an
     instant; a long stretch is a degenerate fit that explains a still blob (or nothing) by a ball

@@ -212,7 +212,7 @@ def overlay_samples(match: str, rec: dict, cam: Camera, sm: dict) -> str | None:
         X = cam.ground(uv)
         return (np.abs(X[:, 0]) > ball_image.SIDE_X) & (cam.depth(X) > 0)
 
-    image = ball_image.image_samples(rows, frames, cam.size[1] / ball_image.DECODER_REF_HEIGHT, fps,
+    image = ball_image.image_samples(rows, frames, cam.size[1] / ball_image.DECODER_REF_HEIGHT, fps=fps,
                                      size=cam.size, side=side)
     image["t"] = frames / fps
     skipped = ball_sync.align(match, image, rec)

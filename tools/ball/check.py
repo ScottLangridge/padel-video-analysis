@@ -21,7 +21,7 @@ from artefacts import ROOT  # noqa: E402
 import match_cli  # noqa: E402
 from ball_cache import BallCache, find_video, load_calibration  # noqa: E402
 from ball_camera import Camera  # noqa: E402
-from ball_detect import SOURCE_FPS_DEFAULT, iter_frames  # noqa: E402
+from ball_detect import iter_frames  # noqa: E402
 from ball_export import _event_conf, flight_events, rally_samples  # noqa: E402
 
 
@@ -39,9 +39,10 @@ def window_frames(video: str, t0: float, t1: float, labels) -> dict:
     return out
 
 
-def crop_sheet(video: str, items: list, out_path: str, half=90, zoom=2, cols=6, fps=SOURCE_FPS_DEFAULT):
+def crop_sheet(video: str, items: list, out_path: str, half=90, zoom=2, cols=6, *, fps: float):
     """Contact sheet of crops. items: dicts with t, win (t0, t1) of the candidate window the time
-    belongs to, c (centre px), marks [(u, v, bgr)], label."""
+    belongs to, c (centre px), marks [(u, v, bgr)], label. fps: the video's frame rate (the
+    rally record's `fps`, or ball_cache.source_fps)."""
     tiles = []
     frames = {}
     for w in sorted(set(it["win"] for it in items)):
@@ -117,8 +118,9 @@ def check_rally(match: str, rid: str, out_dir: str, n=12, seed=0, rec_dir=None) 
                            label=lab if d == 0 else f"{d:+.2f}"))
     os.makedirs(out_dir, exist_ok=True)
     video = find_video(match)
-    outs = [crop_sheet(video, items, os.path.join(out_dir, f"check_{rid}_s.jpg"), half=60, zoom=2, cols=6),
-            crop_sheet(video, ev, os.path.join(out_dir, f"check_{rid}_e.jpg"), half=50, zoom=2, cols=6)]
+    fps = rec["fps"]
+    outs = [crop_sheet(video, items, os.path.join(out_dir, f"check_{rid}_s.jpg"), half=60, zoom=2, cols=6, fps=fps),
+            crop_sheet(video, ev, os.path.join(out_dir, f"check_{rid}_e.jpg"), half=50, zoom=2, cols=6, fps=fps)]
     return [o for o in outs if o]
 
 

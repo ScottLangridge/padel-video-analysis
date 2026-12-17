@@ -12,6 +12,8 @@ import ball_export
 from ball_cache import BallCache, window_tag
 from ball_image import image_samples, contact, _hold, _join, _interpolate
 
+FPS = 50.0   # synthetic fixtures are counted in 50 fps source frames
+
 
 class BallImage(unittest.TestCase):
     def test_short_occlusion_and_distractors(self):
@@ -19,7 +21,7 @@ class BallImage(unittest.TestCase):
         true = np.column_stack((f, 80 + f*7, 66 + f*3, .95 * np.ones_like(f)))
         candidates = np.vstack((np.delete(true, [8, 9, 10], axis=0),
                                 [8, 800, 400, .999], [12, 320, 700, .999]))
-        out = image_samples(candidates[::-1], f)
+        out = image_samples(candidates[::-1], f, fps=FPS)
         np.testing.assert_allclose(out["u"], true[:, 1])
         np.testing.assert_allclose(out["v"], true[:, 2])
         self.assertLess(out["image_conf"][9], out["image_conf"][6])
@@ -40,7 +42,7 @@ class BallImage(unittest.TestCase):
     def test_restart(self):
         f = np.arange(20)
         run = np.column_stack((f, 50+f*7, 400+f*4, .98*np.ones_like(f)))
-        out = image_samples(np.vstack((run, run+[50, 800, 0, 0])), np.arange(70))
+        out = image_samples(np.vstack((run, run+[50, 800, 0, 0])), np.arange(70), fps=FPS)
         self.assertTrue(np.isnan(out["u"][24:46]).all())
         self.assertNotEqual(out["image_run"][12], out["image_run"][56])
 
@@ -72,12 +74,12 @@ class BallImage(unittest.TestCase):
         # Slow ball merging with a racket: the marker stays near the last sighting for 3 frames.
         f = np.arange(20)
         run = np.column_stack((f, 400 + f, 300 - f, .98*np.ones_like(f)))
-        out = image_samples(run, np.arange(30))
+        out = image_samples(run, np.arange(30), fps=FPS)
         self.assertTrue(np.isfinite(out["u"][20:23]).all())
         self.assertTrue(np.isnan(out["u"][23:]).all())
         np.testing.assert_allclose(out["u"][20:23], [420, 421, 422])
         self.assertLess(out["image_conf"][20], .5)
-        out = image_samples(run, np.arange(30), hold=False)
+        out = image_samples(run, np.arange(30), hold=False, fps=FPS)
         self.assertTrue(np.isnan(out["u"][20:]).all())
 
     def test_hold_reach_is_bounded(self):
@@ -113,17 +115,17 @@ class BallImage(unittest.TestCase):
         long = np.column_stack((f[40:60], 1600 + 9*np.arange(20), 600 - 4*np.arange(20), .95*np.ones(20)))
         side = lambda uv: uv[:, 0] > 1500
         rows = np.vstack((ours, brief, long))
-        out = image_samples(rows, f, side=side)
+        out = image_samples(rows, f, side=side, fps=FPS)
         self.assertTrue(np.isnan(out["u"][30:37]).all())   # 37..39: hold of the long run
         self.assertTrue(np.isfinite(out["u"][42:58]).all())
         self.assertTrue(np.isfinite(out["u"][2:18]).all())
-        out = image_samples(rows, f)
+        out = image_samples(rows, f, fps=FPS)
         self.assertTrue(np.isfinite(out["u"][32:38]).all())
 
     def test_no_marker_outside_the_image(self):
         f = np.arange(20)
         run = np.column_stack((f, 500 + f*2, 60 - f*6, .98*np.ones_like(f)))
-        out = image_samples(run, f, size=(1920, 1080))
+        out = image_samples(run, f, size=(1920, 1080), fps=FPS)
         self.assertTrue(np.isfinite(out["v"][:10]).all())
         self.assertTrue(np.isnan(out["v"][f > 10]).all())
 
@@ -131,7 +133,7 @@ class BallImage(unittest.TestCase):
         f = np.arange(30)
         for rows in [np.empty((0,4)), np.array([[0,10,20,1.]]),
                      np.column_stack((f, 50+f, 100+f, .1*np.ones_like(f)))]:
-            out = image_samples(rows, f)
+            out = image_samples(rows, f, fps=FPS)
             self.assertTrue(np.isnan(out["u"]).all())
 
 

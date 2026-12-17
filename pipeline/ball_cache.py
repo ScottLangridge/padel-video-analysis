@@ -22,6 +22,7 @@ import numpy as np
 
 import config
 import artefacts
+import media
 
 
 def window_tag(t0: float, t1: float) -> str:
@@ -108,6 +109,17 @@ def find_video(match: str) -> str:
     if not p.exists():
         raise SystemExit(f"[ball] video of {match} not found: {p}")
     return str(p)
+
+
+def source_fps(match: str) -> float:
+    """Frame rate of the match's source video, the clock every candidate frame index counts in:
+    match_config `video.source.fps` (written by `run.py new` from ffprobe), else probed from the
+    video itself. There is no default: a guessed rate would mis-time every candidate."""
+    src = (config.load(match).get("video") or {}).get("source") or {}
+    if src.get("fps"):
+        return float(src["fps"])
+    num, den = media.probe_csv(find_video(match), "stream=r_frame_rate")[0].split("/")
+    return float(num) / float(den)
 
 
 def load_person_boxes(match: str, t0: float, t1: float, paths=None) -> np.ndarray | None:
