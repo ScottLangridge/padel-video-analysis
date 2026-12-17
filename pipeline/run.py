@@ -66,15 +66,21 @@ API_PRICE = {"in": 8e-6, "cached": 0.4e-6, "out": 40e-6}   # $/token, gpt-6.3-as
 # still makes the stage stale (the tidy-up split ball.py, model.py, players.py and the readers).
 # Not a full dependency list: ball_flight.py, ball_verify.py, its weights and players.json were never
 # ball inputs, and still are not (meta/reviews/2026-12-17-tidy/PLAN.md, deferred P-17).
+# tests/pipeline/test_stage_inputs.py checks every module a stage's scripts import is either here
+# or in its list of deliberate non-inputs, so a future split cannot silently drop an input.
 MOVED_CODE = {
     "rallies_local": ["pipeline/player_tracks.py", "pipeline/jsonio.py"],
+    # other() came from astra_merge.py; the atomic writes replace its inline ones
+    "astra_merge": ["pipeline/astra_job.py", "pipeline/jsonio.py"],
     "ball": ["pipeline/ball_camera.py", "pipeline/ball_cache.py", "pipeline/ball_detect.py",
              "pipeline/ball_seeds.py", "pipeline/ball_rally.py", "pipeline/ball_export.py",
              "pipeline/ball_params.py", "pipeline/ball_config.py", "pipeline/court.py", "pipeline/schema.py", "pipeline/media.py",
              "pipeline/player_tracks.py", "pipeline/jsonio.py"],
     "shots": ["pipeline/media.py", "pipeline/player_tracks.py", "pipeline/jsonio.py"],
     "fuse": ["pipeline/schema.py", "pipeline/geometry.py", "pipeline/overrides.py", "pipeline/validation.py",
-             "pipeline/player_tracks.py", "pipeline/end_types.py", "pipeline/jsonio.py"],
+             "pipeline/player_tracks.py", "pipeline/end_types.py", "pipeline/jsonio.py",
+             # set_break_changeovers (from fuse.py) and team_in (fuse's inline team lookup)
+             "pipeline/config.py"],
 }
 
 
@@ -124,7 +130,7 @@ def stages(m: str) -> list[dict]:
          "todo": [PY, "pipeline/astra_annotate.py", "todo", "--match", m],
          "pay": [[PY, "pipeline/astra_annotate.py", "run", "--match", m]], "post": []},
         {"name": "astra_merge", "kind": "needs_astra",
-         "inputs": [f"{w}/astra/chunk_*.json", a("chunks"), "pipeline/astra_merge.py"],
+         "inputs": [f"{w}/astra/chunk_*.json", a("chunks"), "pipeline/astra_merge.py", *MOVED_CODE["astra_merge"]],
          "outputs": [ann], "cmds": [[PY, "pipeline/astra_merge.py", "all", "--match", m]]},
         {"name": "ball", "kind": "needs_astra",
          "inputs": [src, md["p720"], a("calibration"), ann, "pipeline/ball.py",
