@@ -21,6 +21,8 @@ import { END_REASONS } from "../corrections.js";
 import { setResult, revertToPipeline } from "../ui/results.js";
 import { rallyLineup } from "../analyses/lineups.js";
 import { hasBallTrack } from "./balltrack.js";
+import { momentUrl } from "../ui/urlstate.js";
+import { copyLink } from "../ui/share.js";
 
 export class Viewer {
   constructor(el, { match, player, state, video }) {
@@ -48,7 +50,9 @@ export class Viewer {
       h("div.v-main", this.playerCol, h("section.ribbon-wrap", { "aria-label": "Rallies" }, ribbonEl, filtersEl)),
       h("aside.v-side",
         h("section.panel.mm-panel", { "aria-label": "Court" }, this.minimapEl),
-        h("section.panel.rc-panel", h("h3", "On court"), this.rallyEl),
+        h("section.panel.rc-panel", h("h3", "On court",
+          h("button.link.copy-moment", { type: "button", title: "Copy a link that opens this match at this moment (and the playlist playing)",
+            on: { click: () => this.copyMoment() } }, "Copy link to this moment")), this.rallyEl),
         h("section.panel", h("h3", "Overlay"), this.layersEl),
         h("section.panel", h("h3", "Players"), h("p.hint", "Click a name to rename."), this.rosterEl),
         h("section.panel", h("h3", "Condensed playback"), this.settingsEl)),
@@ -256,6 +260,13 @@ export class Viewer {
     }
     this.banner.hidden = !parts.length;
     this.banner.replaceChildren(...parts);
+  }
+
+  /** Copy a deep link to the moment on screen (ui/urlstate.js). */
+  copyMoment() {
+    const p = this.player;
+    copyLink(momentUrl(location.href, { match: this.state.get("matchId"), view: "viewer", t: p.t,
+      rally: p.rallyNow()?.id, playlist: p.custom?.id }), "Link to this moment");
   }
 
   setHidden(hidden) { this.hidden = hidden; }

@@ -6,7 +6,7 @@ import { run } from "../analyses/index.js";
 import { setsLabel } from "../analyses/lineups.js";
 import {
   h, s, clear, fmtStat, fracText, playerName, playerColour, playerTag, teamName, teamColour, playable, chips, section, empty,
-  tip, NA, legend, play,
+  tip, NA, legend, play, exportBar,
 } from "./common.js";
 
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
@@ -38,6 +38,7 @@ export default function statsView() {
         (v) => { state.group = v; render(ctx); }),
       h("label.pv-check", h("input", { type: "checkbox", checked: state.hideEmpty || null,
         on: { change: (e) => { state.hideEmpty = e.target.checked; render(ctx); } } }), "Hide rows with no data"),
+      exportBar(ctx, ["stats", "rallies", "shots"], { comparison: cmp }),
     ));
 
 

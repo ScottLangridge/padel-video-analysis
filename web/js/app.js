@@ -4,6 +4,8 @@
 // URL parameters:
 //   ?match=<id>      which data/<id>/match.json to load (default: first from /api/matches)
 //   ?view=<id>       open a tab
+//   ?t=<s>           seek to this match time; ?rally=<id> to this rally (when there is no t)
+//   ?playlist=<id>   install a named playlist (a Highlights reel), paused (ui/urlstate.js)
 //   ?video=<url>     play another video file (dev aid; e.g. a proxy with another name)
 //   ?video_offset=<s> match time of that file's first frame (dev aid: a short excerpt for QA)
 
@@ -16,6 +18,7 @@ import { renderScoreboard } from "./ui/scoreboard.js";
 import { Player } from "./viewer/player.js";
 import { Viewer } from "./viewer/viewer.js";
 import { bindKeys } from "./viewer/keyboard.js";
+import { parseUrlState, buildUrl } from "./ui/urlstate.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("app");
@@ -90,7 +93,7 @@ async function main() {
   const scoreEl = h("div.scoreboard", { "aria-label": "Score" });
   const picker = h("select.match-picker", {
     "aria-label": "Match",
-    on: { change: (e) => { const u = new URL(location.href); u.searchParams.set("match", e.target.value); location.href = u; } },
+    on: { change: (e) => { location.href = buildUrl(location.href, { match: e.target.value, t: null, rally: null, playlist: null }); } },
   }, matches.map((m) => h("option", { value: m.id, selected: m.id === id }, m.title ?? m.id)));
   const header = h("header.app-head",
     h("div.brand", { title: "Padel Video Coach" }, h("span.brand-mark", { "aria-hidden": "true" }), h("span", "Padel Video Coach")),
@@ -146,6 +149,7 @@ async function main() {
   showView(params.get("view") ?? "viewer");
 
   bindKeys({ player, state, viewer, isViewerActive: () => active?.id === "viewer" });
+  await restoreMoment(match, player, parseUrlState(location.search));
 
   // Video last: the UI is usable before the (big) proxy starts loading.
   const proxy = match.video.proxy?.path ?? null;
@@ -153,6 +157,30 @@ async function main() {
 
   // Handy in the console.
   Object.assign(window, { padel: { match, player, state, ctx, viewer } });
+}
+
+/**
+ * Deep link: install ?playlist (paused), then seek to ?t, else to ?rally. Afterwards the URL
+ * keeps only match / view, plus playlist while that named playlist is installed: the Viewer's
+ * "Copy link to this moment" button makes a full link.
+ */
+async function restoreMoment(match, player, st) {
+  if (st.playlist) {
+    try {
+      const [{ run }, { playlistLabel }] = await Promise.all([import("./analyses/index.js"), import("./analyses/highlights.js")]);
+      const pl = run(match, "highlights")?.byId?.[st.playlist];
+      if (pl?.rallyIds?.length) player.playlist(pl.rallyIds, { label: playlistLabel(match, pl), id: pl.id, autoplay: false });
+      else toast(`Playlist "${st.playlist}" is empty or not in this match`, { kind: "warn" });
+    } catch (err) { console.error(err); }
+  }
+  if (st.t != null) player.seek(st.t);
+  else if (st.rally) {
+    if (match.index.rallies.get(st.rally)) player.seekRally(st.rally);
+    else toast(`Rally "${st.rally}" is not in this match`, { kind: "warn" });
+  }
+  const sync = () => history.replaceState(null, "", buildUrl(location.href, { t: null, rally: null, playlist: player.custom?.id ?? null }));
+  sync();
+  player.on("playlist", sync);
 }
 
 main().catch((err) => { console.error(err); fatal("Something broke while starting", String(err.message ?? err)); });

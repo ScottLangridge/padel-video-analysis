@@ -83,7 +83,7 @@ export class Player extends Emitter {
    * Play a custom list of clips (from a view). `items` is either rally ids
    * (["R003", "R017"]) or segments ([{t0, t1, rally_id?}]).
    */
-  playlist(items, { label = "Custom playlist", autoplay = true } = {}) {
+  playlist(items, { label = "Custom playlist", autoplay = true, id = null } = {}) {
     if (!items?.length) { this.clearPlaylist(); return false; }
     const byId = this.match.index.rallies;
     const clips = typeof items[0] === "string"
@@ -95,7 +95,7 @@ export class Player extends Emitter {
       return false;
     }
     this.clips = clips;
-    this.custom = { label };
+    this.custom = { label, id };   // id: a named playlist (deep links: ?playlist=<id>)
     this.empty = null;
     this.ended = false;
     this._skipTarget = null;

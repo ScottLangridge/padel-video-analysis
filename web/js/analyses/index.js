@@ -21,10 +21,11 @@ import chains from "./chains.js";
 import pressure from "./pressure.js";
 import errorMap from "./errors.js";
 import coordination from "./coordination.js";
+import highlights from "./highlights.js";
 import { lineups, sliceMatch } from "./lineups.js";
 
 export const analyses = [hits, outcomes, serves, returns, rallies, momentum, zones, movement, partners, heatmap, contact, placement, comparison, partnerships,
-  formations, netGaining, chains, pressure, errorMap, coordination];
+  formations, netGaining, chains, pressure, errorMap, coordination, highlights];
 export const byId = Object.fromEntries(analyses.map((a) => [a.id, a]));
 
 const cache = new WeakMap();   // match object -> Map(key -> result)

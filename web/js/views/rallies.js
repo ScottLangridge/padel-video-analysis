@@ -4,7 +4,7 @@ import { run } from "../analyses/index.js";
 import { END_REASON_LABELS } from "../config.js";
 import {
   h, s, clear, chips, section, empty, tip, play, playable, teamName, teamColour, playerTag, teamTag,
-  fmtTime, fmtNum, cmp, listen, legend, fmtStat,
+  fmtTime, fmtNum, cmp, listen, legend, fmtStat, exportBar,
 } from "./common.js";
 import { rallyTeamLabel } from "../analyses/lineups.js";
 import { isTentative, isCorrected, winnerConfidence, confText, scoreSure } from "../confidence.js";
@@ -85,7 +85,7 @@ export default function ralliesView() {
     t.append(tb);
     const playAll = h("button.pv-btn", { type: "button", disabled: !rows.length || null }, `Play these ${rows.length} rallies`);
     playAll.addEventListener("click", () => play(ctx, rows.map((r) => r.clip).filter(Boolean), "Filtered rallies"));
-    root.append(section("All rallies", filters, h("div.pv-toolbar", playAll, h("span.pv-note", "Click a column to sort, a row to play.")), h("div.pv-table-wrap", t)));
+    root.append(section("All rallies", filters, h("div.pv-toolbar", playAll, h("span.pv-note", "Click a column to sort, a row to play."), exportBar(ctx, ["rallies", "shots"])), h("div.pv-table-wrap", t)));
   }
 
   return {

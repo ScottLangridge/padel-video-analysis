@@ -7,6 +7,8 @@
 
 import { COURT, ZONES, TEAM_COLOURS, PLAYER_COLOURS } from "../config.js";
 import { fmtTime as shellFmtTime } from "../ui/dom.js";
+import { download } from "../ui/share.js";
+import { ralliesCSV, shotsCSV, playerStatsCSV, csvName } from "../ui/csv.js";
 
 // ---------------------------------------------------------------------------
 // DOM
@@ -197,6 +199,24 @@ export function chips(label, options, value, onChange, { multi = false } = {}) {
   }
   render();
   return wrap;
+}
+
+/**
+ * "Download CSV: ..." buttons. kinds: "stats" (needs the comparison result), "rallies", "shots".
+ */
+export function exportBar(ctx, kinds, { comparison } = {}) {
+  const { match } = ctx;
+  const make = {
+    stats: ["Player stats", () => playerStatsCSV(match, comparison), "player_stats"],
+    rallies: ["Rallies", () => ralliesCSV(match), "rallies"],
+    shots: ["Shots", () => shotsCSV(match), "shots"],
+  };
+  return h("div.pv-export", h("span.pv-export-label", "Download CSV:"), kinds.filter((k) => make[k]).map((k) => {
+    const [label, fn, what] = make[k];
+    const b = h("button.pv-btn.pv-btn-sm", { type: "button", title: `Download ${label.toLowerCase()} as CSV`, dataset: { export: k } }, label);
+    b.addEventListener("click", () => download(csvName(match, what), fn()));
+    return b;
+  }));
 }
 
 export function section(title, ...children) {

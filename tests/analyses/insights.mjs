@@ -14,6 +14,7 @@ import { windowSpeeds, cleanRuns, sprintsOf, topSpeedOf, quantile } from "../../
 import { formationOf } from "../../web/js/analyses/moments.js";
 import { returnOf, returnDepth } from "../../web/js/analyses/returns.js";
 import { correlation } from "../../web/js/analyses/coordination.js";
+import { comebackIn, bestScore, gamesOf } from "../../web/js/analyses/highlights.js";
 import { generate, admissible, score } from "../../web/js/insights/engine.js";
 import { rules } from "../../web/js/insights/rules/index.js";
 import { wilson, separated, excludes, MIN_N, FLOOR_N } from "../../web/js/insights/util.js";
@@ -30,7 +31,7 @@ const load = (id) => {
 let failures = 0, passes = 0;
 function check(cond, msg) { if (cond) passes++; else { failures++; console.error(`  FAIL ${msg}`); } }
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
-const NEW = ["formations", "net-gaining", "chains", "pressure", "error-map", "movement", "returns", "coordination"];
+const NEW = ["formations", "net-gaining", "chains", "pressure", "error-map", "movement", "returns", "coordination", "highlights"];
 
 function noBad(obj, where, seen = new Set()) {
   if (!obj || typeof obj !== "object" || seen.has(obj)) return;
@@ -125,6 +126,24 @@ console.log("returns and coordination helpers");
   check(correlation([1, 2], [1, 2]) === null && correlation(xs, xs.map(() => 3)) === null, "correlation: too few / no variance -> null");
 }
 
+console.log("highlights helpers");
+{
+  const R = (w, i) => ({ id: `R${i}`, winner_team: w });
+  const game = (ws) => ({ key: "1|2-2", rallies: ws.split("").map((w, i) => R(w === "-" ? null : w, i)) });
+  const c = comebackIn(game("BBBAAAAA"), 2, { golden: false });
+  check(c && c.team === "A" && c.deficit === 3 && c.rallies.length === 5, "0-40 to game: comeback from 3 down");
+  check(comebackIn(game("ABAB-AA")) === null, "never 2 down: no comeback");
+  check(comebackIn(game("BBAAAA"))?.rallies[0].id === "R2", "the reel starts at the low point");
+  check(comebackIn(game("BBBBBAAAAAA")) === null, "a deficit above 3 in a normal game means mixed games: skipped");
+  check(comebackIn({ key: "1|6-6", rallies: game("BBBBAAAAAAA").rallies }, 2)?.deficit === 4, "tie-breaks can be 4 down");
+  check(comebackIn(game("BBAAAAAA"), 2, { golden: true }) === null, "more than 7 points with golden point: skipped");
+  const shots = (n, hitters) => Array.from({ length: n }, (_, i) => ({ type: i ? ["forehand", "volley", "lob", "smash"][i % 4] : "serve", player: `P${(i % hitters) + 1}` }));
+  const a = bestScore({ winner_team: "A", rally_length: 20, shots: shots(20, 4), prov: { winner_team: { source: "manual" } } }, 20);
+  const b = bestScore({ winner_team: "A", rally_length: 20, shots: shots(20, 2).map((x) => ({ ...x, type: x.type === "serve" ? "serve" : "unknown" })), prov: { winner_team: { confidence: 0.4 } } }, 20);
+  check(Math.abs(a.score - 1) < 1e-9 && b.score < a.score && b.variety >= 0.25, `best score: length × confidence × variety (${a.score.toFixed(2)} > ${b.score.toFixed(2)})`);
+  check(gamesOf({ rallies: [{ start_t: 1, score_before: { games: [0, 0] } }, { start_t: 2, score_before: { games: [0, 0] } }, { start_t: 3, score_before: { games: [1, 0] } }, { start_t: 4 }] }).length === 2, "games grouped by score");
+}
+
 console.log("pressure: score classification");
 {
   const c = (points, srv, fmt) => classifyScore({ points }, srv, fmt);
@@ -205,6 +224,14 @@ const { R } = exercise(M, "synthetic");
     check(p.pointsWon.num + p.pointsLost.num === p.pointsWon.den, `${pid} returns: won + lost = decided`);
   }
   check(RT.returns.length === Object.values(RT.players).reduce((a, p) => a + p.returns.v, 0) + RT.returns.filter((e) => !RT.players[e.player]).length, "every return attributed or unknown");
+  const HL = R.highlights;
+  check(["longest", "most-hits", "best", "comebacks"].every((id) => HL.byId[id]), "highlight reels present");
+  for (const pl of HL.playlists) {
+    check(pl.rallyIds.every((id) => M.index.rallies.has(id)), `${pl.id}: rallies exist`);
+    check(new Set(pl.rallyIds).size === pl.rallyIds.length, `${pl.id}: no rally twice`);
+    check(pl.rallyIds.length <= (["longest", "most-hits", "best"].includes(pl.id) ? 10 : Infinity), `${pl.id}: top 10`);
+  }
+  for (const p of M.players) check(HL.byId[`winners-${p.id}`].items.length === M.rallies.filter((r) => r.end_reason === "winner" && r.last_hitter === p.id).length, `${p.id}: every winner in the reel`);
   const CO = R.coordination;
   check(CO.available, "coordination available with tracks");
   for (const [id, P] of Object.entries(CO.pairs)) {
