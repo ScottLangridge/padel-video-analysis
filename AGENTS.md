@@ -2,6 +2,7 @@
 
 Analyses a fixed-camera padel match video: condensed playback, rally timeline, ball/player overlays, per-player stats, dedicated views.
 
+**Session history:** `meta/sessions/` (detailed session reports + condensed transcripts; latest: 2026-12-17).
 **Start here:** `meta/PLAN.md` (architecture + phases), `meta/TASKS.md`, `meta/LOGBOOK.md`.
 **GPT 6.3 Astra (video model):** read `meta/ASTRA.md` before any Astra call. Log every call in `meta/ASTRA_USAGE.md`.
 **Environment:** `meta/ENVIRONMENT.md` (venv, proxies, CPU speeds).
