@@ -94,7 +94,7 @@ def plan(m: Match) -> list[dict]:
         for lab, rid, t0, t1 in segs:
             lu = lineup_rules.lineup_at(m.lus, (t0 + t1) / 2)
             near = lu["near"]
-            far = J.opposite(near)
+            far = lineup_rules.far_team_of(near)
             n = int(round((t1 - t0) * fps))
             endings.append({"rally": lab.lower(), "label": lab, "fusion_rally": rid, "t0": t0,
                             "t1": round(t0 + n / fps, 3), "frames": n, "clip_t0": None,   # set by layout
@@ -249,7 +249,7 @@ def plan_round2(m: Match) -> list[dict]:
         n = int(round((t1 - t0) * R2_FPS))
         lu = lineup_rules.lineup_at(m.lus, (t0 + t1) / 2)
         near = lu["near"]
-        far = J.opposite(near)
+        far = lineup_rules.far_team_of(near)
         segs.append({"rally": tg["rally"].lower() + "_r2", "label": tg["rally"], "fusion_rally": tg["rally"],
                      "t0": round(t0, 3), "t1": round(t0 + n / R2_FPS, 3), "frames": n,
                      "cut": t0 > tg["start_t"] - 0.5, "near_team": near, "far_team": far,

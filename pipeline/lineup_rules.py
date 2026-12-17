@@ -121,3 +121,20 @@ def straddles(lus: list[dict], t0: float, t1: float, cos: list[dict] | None = No
             continue
         return True
     return False
+
+
+def opponent_or_none(team: str | None) -> str | None:
+    """The other team of "A" / "B"; None for anything else (fuse)."""
+    return {"A": "B", "B": "A"}.get(team)
+
+
+def opponent_or_unknown(team: str | None) -> str:
+    """The other team of "A" / "B"; "unknown" for anything else (Astra annotate and merge: the
+    value goes into chunk plans and merged annotations)."""
+    return {"A": "B", "B": "A"}.get(team, "unknown")
+
+
+def far_team_of(near: str | None) -> str:
+    """The far team of a near team: "B" for "A", else "A" (never unknown). The Astra endings and
+    adjudication plans have always used this rule; the far team goes into plan files and prompts."""
+    return "B" if near == "A" else "A"

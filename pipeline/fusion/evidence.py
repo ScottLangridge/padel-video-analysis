@@ -4,7 +4,7 @@ from __future__ import annotations
 
 import lineup_rules
 
-from .common import BALL_MIN_CONF, ERROR_REASONS, FLIGHT_NEAR_TOL, POINT_ENDING_OUTCOMES, other, r3
+from .common import BALL_MIN_CONF, ERROR_REASONS, FLIGHT_NEAR_TOL, POINT_ENDING_OUTCOMES, r3
 
 # outcome of the rally's last flight -> does the last hitter win? (docs/BALL.md flights[].outcome)
 FLIGHT_HITTER_WINS = {"in": True, "net": False, "out_back": False, "out_left": False,
@@ -43,9 +43,9 @@ def rule_winner(lineup, last_hitter, end_reason, serving_team):
     if end_reason == "winner":
         return lt
     if end_reason in ERROR_REASONS or (end_reason or "").startswith("out"):
-        return other(lt)
+        return lineup_rules.opponent_or_none(lt)
     if end_reason == "double_fault":
-        return other(serving_team)
+        return lineup_rules.opponent_or_none(serving_team)
     return None
 
 
@@ -71,7 +71,7 @@ def ball_ending(inp, w):
         return None
     # stated confidence from the fit: quality, and the margin over the next contact sequence
     c = min(BALL_ENDING_MAX_CONF, 0.5 + 0.35 * f["quality"] * min(1.0, (f.get("margin") or 0) / BALL_ENDING_MARGIN_FULL))
-    return (team if wins else other(team)), c, f"last flight {f['id']}: {f['outcome']} (quality {f['quality']:.2f})"
+    return (team if wins else lineup_rules.opponent_or_none(team)), c, f"last flight {f['id']}: {f['outcome']} (quality {f['quality']:.2f})"
 
 
 def evidence(works, inp, stats):

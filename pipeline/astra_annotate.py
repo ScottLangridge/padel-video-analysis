@@ -47,7 +47,7 @@ import artefacts  # noqa: E402
 import lineup_rules  # noqa: E402
 import match_cli  # noqa: E402
 import jsonio  # noqa: E402
-from astra_job import other  # noqa: E402
+
 
 MAX_CHUNK = 180.0      # s; exec payload cap is ~200 s at fps 1, res 240, + audio
 MAX_LAST = 190.0       # s; a segment tail up to this long stays one chunk (no tiny last chunk)
@@ -142,7 +142,7 @@ def run_overview(m: Match, dry_run: bool = False) -> int:
             last = [q for q in prev["answer"]["periods"] if q["near_team"] in ("A", "B")]
             near = last[-1]["near_team"] if last else None
             near_line = (f"At the start of this clip team {near} is probably on the NEAR end and team "
-                         f"{other(near)} on the far end (from the previous part; check)." if near else
+                         f"{lineup_rules.opponent_or_unknown(near)} on the far end (from the previous part; check)." if near else
                          "Which team is on the near end at the start of this clip is not known: tell from the clothing.")
             prompt = next_t.read_text().format(part=k, parts=len(parts), offset_s=a, step_s=step,
                                                players_block=block, near_line=near_line)
@@ -197,7 +197,7 @@ def plan(m: Match) -> list[dict]:
                 raise J.PlanError(f"plan: chunk {start:.1f}-{end:.1f} s straddles a line-up change or "
                                   f"changeover; the overview play segments disagree with players.json")
             chunks.append({"id": f"c{len(chunks) + 1:02d}", "start_s": round(start, 2),
-                           "dur_s": round(end - start, 2), "near_team": near, "far_team": other(near)})
+                           "dur_s": round(end - start, 2), "near_team": near, "far_team": lineup_rules.opponent_or_unknown(near)})
             if end >= b:
                 break
             start = end - OVERLAP
@@ -224,8 +224,8 @@ def prompt_players(m: Match, c: dict, version: str) -> dict:
                 "near": teams.get(c["near_team"], []), "far": teams.get(c["far_team"], [])}
     lu = lineup_rules.lineup_at(lineup_rules.lineups(m.id), c["start_s"] + c["dur_s"] / 2)
     near = lu["near"] or c["near_team"]
-    return {"near_team": near, "far_team": other(near),
-            "near": lu["teams"][near], "far": lu["teams"][other(near)]}
+    return {"near_team": near, "far_team": lineup_rules.opponent_or_unknown(near),
+            "near": lu["teams"][near], "far": lu["teams"][lineup_rules.opponent_or_unknown(near)]}
 
 
 def render_prompt(m: Match, c: dict, version: str, template: str) -> str:

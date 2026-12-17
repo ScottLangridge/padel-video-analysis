@@ -42,7 +42,7 @@ import artefacts  # noqa: E402
 import lineup_rules  # noqa: E402
 import match_cli  # noqa: E402
 import jsonio  # noqa: E402
-from astra_job import other  # noqa: E402
+
 
 OVERVIEW_STEP = 12.5     # s between overview frames (fps 0.08): pad play segments by one step
 
@@ -145,7 +145,7 @@ def answer_relabel(m: annotate.Match, c: dict, version: str, lus: list[dict]) ->
     mid = c["start_s"] + c["dur_s"] / 2
     lu = lineup_rules.lineup_at(lus, mid)
     near = lu["near"] or c["near_team"]
-    real = {"near": list(lu["teams"].get(near, [])), "far": list(lu["teams"].get(other(near), []))}
+    real = {"near": list(lu["teams"].get(near, [])), "far": list(lu["teams"].get(lineup_rules.opponent_or_unknown(near), []))}
     players, issues = {}, []
     for end in ("near", "far"):
         said, there = pp[end], real[end]
@@ -160,7 +160,7 @@ def answer_relabel(m: annotate.Match, c: dict, version: str, lus: list[dict]) ->
             issues.append(f"{end}: prompt listed {said}, line-up has {there}: ids not mapped")
     if lineup_rules.straddles(lus, c["start_s"], c["start_s"] + c["dur_s"], lineup_rules.changeovers(m.id)):
         issues.append("chunk straddles a line-up change: ids after the change are unreliable")
-    teams = {pp["near_team"]: near, pp["far_team"]: other(near)}
+    teams = {pp["near_team"]: near, pp["far_team"]: lineup_rules.opponent_or_unknown(near)}
     return {"players": {k: v for k, v in players.items() if k != v}, "teams": teams, "near_team": near,
             "issues": issues}
 
@@ -549,7 +549,7 @@ def merge_annotations(m: annotate.Match, write: bool = True, previous: dict | No
     for rid, r in zip(ids, rallies):
         flags = []
         near = r["near_team"]
-        end_of = {near: "near", other(near): "far"}
+        end_of = {near: "near", lineup_rules.opponent_or_unknown(near): "far"}
         hits = []
         for h in sorted(r["hits"], key=lambda h: h["t"]):
             team = lineup_rules.team_of(lus, h["player"], r["start_s"])
@@ -570,7 +570,7 @@ def merge_annotations(m: annotate.Match, write: bool = True, previous: dict | No
             reason = f"out_{direction}" if direction else "unknown"
             if not direction:
                 flags.append("out_wall_unresolved")
-        expected = (other(lh_team) if r["end_reason"] in ERRORS
+        expected = (lineup_rules.opponent_or_unknown(lh_team) if r["end_reason"] in ERRORS
                     else lh_team if r["end_reason"] == "winner" else None)
         if expected and expected != "unknown" and r["winner_team"] != expected:
             flags.append("winner_inconsistent_with_end_reason")

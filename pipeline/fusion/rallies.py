@@ -11,7 +11,7 @@ import lineup_rules
 import model
 
 from .common import (BALL_MIN_CONF, ERROR_REASONS, FLIGHT_NEAR_TOL, FLIGHT_SAME_TOL, POINT_ENDING_OUTCOMES,
-                     median, other, r3)
+                     median, r3)
 from .state import RallyWork
 
 POST_POINT_S = 1.5      # s kept after the contact that ended a point (rally end trimming)
@@ -75,7 +75,7 @@ def overview_sides(ov, t, astra_near):
         for c in ov.get("changeovers", []):
             if t >= c["t_s"]:
                 near = c["near_team_after"]
-    return {near: "near", other(near): "far"}
+    return {near: "near", lineup_rules.opponent_or_none(near): "far"}
 
 
 def _lineup_at_strict(lineups, t):

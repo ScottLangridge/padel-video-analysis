@@ -18,10 +18,6 @@ FLIGHT_SAME_TOL = 0.01  # s: the refined hit time needs the flight of exactly th
 FLIGHT_KEY_DIGITS = 2   # phantom scoring and shots.json join flights to hits on round(t, 2)
 
 
-def other(t):
-    return {"A": "B", "B": "A"}.get(t)
-
-
 def r3(x):
     return None if x is None else round(float(x), 3)
 

@@ -72,13 +72,15 @@ API_PRICE = {"in": 8e-6, "cached": 0.4e-6, "out": 40e-6}   # $/token, gpt-6.3-as
 # or in its list of deliberate non-inputs, so a future split cannot silently drop an input.
 MOVED_CODE = {
     "rallies_local": ["pipeline/player_tracks.py", "pipeline/jsonio.py"],
-    # other() came from astra_merge.py; the atomic writes replace its inline ones
-    "astra_merge": ["pipeline/astra_job.py", "pipeline/jsonio.py"],
+    # other() came from astra_merge.py (now lineup_rules.opponent_or_unknown); astra_job's CLI error
+    # handling and jsonio's atomic writes replace its inline ones
+    "astra_merge": ["pipeline/astra_job.py", "pipeline/lineup_rules.py", "pipeline/jsonio.py"],
     "ball": ["pipeline/ball_camera.py", "pipeline/ball_cache.py", "pipeline/ball_detect.py",
              "pipeline/ball_seeds.py", "pipeline/ball_rally.py", "pipeline/ball_export.py",
              "pipeline/ball_params.py", "pipeline/ball_config.py", "pipeline/court.py", "pipeline/schema.py", "pipeline/media.py",
              "pipeline/player_tracks.py", "pipeline/jsonio.py"],
-    "shots": ["pipeline/media.py", "pipeline/player_tracks.py", "pipeline/jsonio.py"],
+    "shots": ["pipeline/media.py", "pipeline/player_tracks.py", "pipeline/jsonio.py",
+              "pipeline/lineup_rules.py"],   # team_in replaces shots.py's inline team lookups
     "fuse": ["pipeline/schema.py", "pipeline/geometry.py", "pipeline/overrides.py", "pipeline/validation.py",
              "pipeline/player_tracks.py", "pipeline/end_types.py", "pipeline/jsonio.py",
              # set_break_changeovers (from fuse.py) and team_in (fuse's inline team lookup)

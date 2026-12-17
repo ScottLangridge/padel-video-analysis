@@ -53,18 +53,6 @@ def cli_errors(main: Callable[..., int]) -> Callable[..., int]:
     return wrapped
 
 
-def other(team: str) -> str:
-    """The opposing team letter; "unknown" for anything but "A"/"B"."""
-    return {"A": "B", "B": "A"}.get(team, "unknown")
-
-
-def opposite(near: str) -> str:
-    """The far team of a near team: "B" for "A", else "A". Unlike other() there is no "unknown"
-    case; the endings and adjudication plans have always used this rule (deliberately preserved:
-    the far team goes into plan files and prompts)."""
-    return "B" if near == "A" else "A"
-
-
 class AstraMatch:
     """Per-match paths and facts shared by the Astra jobs (data/<m>/match_config.json via
     pipeline/config.py).

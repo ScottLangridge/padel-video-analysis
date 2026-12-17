@@ -166,7 +166,7 @@ def cmd_sheets(a):
         t_ball = f["t0"] if f else None
         hitter = h.get("player")
         lu = lineup_rules.lineup_at(lus, t)
-        team = next((tm for tm, ps in lu["teams"].items() if hitter in ps), None)
+        team = lineup_rules.team_in(lu["teams"], hitter)
         mates = [hitter] + [q for q in lu["teams"].get(team, []) if q != hitter]
         t0 = t + OFFS[0] - 0.02
         idx = [int(round((t + o - t0) * FPS)) for o in OFFS]

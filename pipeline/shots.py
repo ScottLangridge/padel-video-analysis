@@ -104,7 +104,9 @@ def r(x, n=3):
 def team_of_hitter(lus, t, hitter):
     """The hitter and partner from the line-up at t (lus: lineup_rules.lineups, never empty); [hitter]
     alone when the hitter is in neither team."""
-    return list(next((ps for ps in lineup_rules.lineup_at(lus, t)["teams"].values() if hitter in ps), [hitter]))
+    teams = lineup_rules.lineup_at(lus, t)["teams"]
+    team = lineup_rules.team_in(teams, hitter)
+    return list(teams[team]) if team is not None else [hitter]
 
 
 def load(match):
@@ -394,7 +396,7 @@ def build(match):
             lu = lineup_rules.lineup_at(lus, f["t0"])
             pids = list(P.p)
             if f.get("hitter"):
-                team = next((tm for tm, ps in lu["teams"].items() if f["hitter"] in ps), None)
+                team = lineup_rules.team_in(lu["teams"], f["hitter"])
                 pids = lu["teams"][team] if team else pids
             feat = flight_features(f, prev, early, P, cal, pids)
             rows.append({"id": f["id"], "rally_id": rid, "index": f["index"], "t_astra": f["t_astra"],

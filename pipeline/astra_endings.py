@@ -107,7 +107,7 @@ class Match(J.AstraMatch):
         """{"near": [ids], "far": [ids], "near_team", "far_team"} at the rally."""
         lu = lineup_rules.lineup_at(self.lus, rally["start_s"])
         near = rally.get("near_team") or lu["near"]
-        far = J.opposite(near)
+        far = lineup_rules.far_team_of(near)
         return {"near_team": near, "far_team": far, "near": lu["teams"][near], "far": lu["teams"][far]}
 
 
@@ -353,7 +353,7 @@ def merge(m: Match) -> dict:
             # consistency of the answer with itself: end_type vs winner vs last hitter
             hw = HITTER_WINS.get(a["end_type"])
             implied = None if hw is None or hitter_team == "unknown" else (
-                hitter_team if hw else J.opposite(hitter_team))
+                hitter_team if hw else lineup_rules.far_team_of(hitter_team))
             to_match = lambda t: round(e["t0"] + t - e["clip_t0"], 2) if t is not None and t >= 0 else None  # noqa: E731
             put(e["rally"], {
                 "batch": b["id"], "raw_ref": r["key"], "status": "ok", "label": e["label"],

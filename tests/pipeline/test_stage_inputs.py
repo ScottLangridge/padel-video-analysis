@@ -25,12 +25,12 @@ NOT_INPUTS = {
     "activity": _CONFIG | {"geometry.py", "jsonio.py", "model.py", "overrides.py", "schema.py",
                            "score.py", "validation.py"},
     "rallies_local": _CONFIG | {"schema.py"},
-    "astra_merge": _CONFIG | {"astra.py", "astra_annotate.py", "media.py", "schema.py"},
+    "astra_merge": _CONFIG - {"lineup_rules.py"} | {"astra.py", "astra_annotate.py", "media.py", "schema.py"},
     "ball": _CONFIG | {"ball_flight.py", "ball_verify.py", "geometry.py", "model.py", "overrides.py",
                        "score.py", "validation.py"},
-    "shots": _CONFIG | {"ball_flight.py", "court.py", "geometry.py", "model.py", "overrides.py",
+    "shots": _CONFIG - {"lineup_rules.py"} | {"ball_flight.py", "court.py", "geometry.py", "model.py", "overrides.py",
                         "schema.py", "score.py", "validation.py"},
-    # lineup_rules.py is a fuse input (MOVED_CODE: it holds fuse's set-break and team rules)
+    # lineup_rules.py is an input of fuse, astra_merge and shots (MOVED_CODE: it holds their team rules)
     "fuse": _CONFIG - {"lineup_rules.py"},
 }
 
