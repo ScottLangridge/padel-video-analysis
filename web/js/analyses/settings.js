@@ -38,6 +38,32 @@ export const DEFAULTS = {
   // formation shares (server and returner pass through no-man's land on every point).
   formation: { settle: 1.5 },
   clip: { pre: 1.5, post: 1.0 },   // seconds of video around a shot when it is played as a clip
+  // Movement intensity (movement.js). Speeds come from raw 5 Hz positions: a median-of-3 filter
+  // per axis, runs split at gaps, tracking jumps (> jumpDelta m in one step) and isolated jump
+  // steps, then the displacement over `lag` samples (0.4 s at 5 Hz). Top speed is the median of
+  // the player's `topN` fastest per-rally peaks (at least `minRallies` rallies); a sprint is
+  // >= sprintSpeed m/s for >= sprintMin s. docs/ANALYSES.md "Top speed".
+  movement: { lag: 2, topN: 5, minRallies: 10, jumpDelta: 3.0, sprintSpeed: 3.0, sprintMin: 0.6 },
+  // Net-gaining after lobs (netgain.js). window: seconds after the lob; advance: metres the
+  // lobber must move toward the net to count as following the lob in (the lobbers' median start
+  // is ~8 m from the net, so "reaching the net zone" in 2.5 s almost never happens and would not
+  // separate players); a rally shot whose ball rises above lobHeight m within flightMax s is a lob.
+  netGain: { window: 2.5, step: 0.2, advance: 2.0, lobHeight: 4.0, flightMax: 1.6, excludeTypes: ["serve", "smash"] },
+  // Reaction and recovery (reaction.js).
+  reaction: {
+    speed: 1.2,          // m/s: "moving"
+    window: 1.5,         // s after the hit at most (or until the next hit)
+    minWindow: 0.6,      // s: shorter windows (a volley exchange) cannot be judged
+    firstStep: 0.4,      // s of movement judged for direction
+    minStep: 0.2,        // m: smaller first steps have no direction
+    minTarget: 1.0,      // m: a target closer than this gives no direction
+    sideX: 2.5,          // m: centre of a side (court half-width / 2)
+    lateralTol: 1.5,     // m from the side centre
+    clipPre: 1.5, clipPost: 2.0,
+  },
+  // Partner coordination (coordination.js): middle gap >= gapMin m (runs >= minRun s), movement
+  // over `lag` samples, a move up/back >= moveMin m followed by the partner >= followMin m.
+  coordination: { gapMin: 6.0, lag: 5, minRun: 1.0, moveMin: 1.0, followMin: 0.5 },
 };
 
 function deepMerge(a, b) {

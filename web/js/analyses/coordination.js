@@ -37,7 +37,7 @@ export default {
   description: "Per pair: lateral spacing, moving together (correlation of the partners' sideways and forward/back movement over 1 s, and how often one partner's move up or back is followed by the other), share of play with a big middle gap (lateral distance >= 6 m), points won with that gap open or closed at the point-ending shot, and opponents' winners through the middle lane.",
   compute(match, opts, ctx) {
     const s = settings(opts);
-    const c = { gapMin: 6.0, lag: 5, minRun: 1.0, moveMin: 1.0, followMin: 0.5, ...(s.coordination ?? {}) };
+    const c = { ...s.coordination };   // tunables: settings.js DEFAULTS.coordination
     const laneEdge = s.court.width / 6;
     const acc = new Map();   // pair id -> accumulator
     const get = (pair) => {

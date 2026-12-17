@@ -1,18 +1,16 @@
 // Distance covered and average court position per player, from tracks during play, plus
 // intensity: top speed (median of the fastest per-rally peaks of the raw 0.4 s speed), sprints, and the same
 // per set (for stamina trends).
-import { settings } from "./settings.js";
+import { settings, DEFAULTS } from "./settings.js";
 import { courtHalf } from "../config.js";
 import { perPlayer, playerPlaySamples, ratio, mean, isNum, dist, hasTracks, rallyById, countStat } from "./util.js";
 import { perTeam } from "./common/teams.js";
 import { setOf } from "./lineups.js";
 
-// Intensity tunables (override with ANALYSIS.movement in config.js or opts.movement).
-// Speeds come from raw 5 Hz positions: a median-of-3 filter per axis (removes one-sample
-// spikes without flattening a sprint ramp), runs split at gaps, tracking jumps and isolated
-// jump steps, then the displacement over `lag` samples (0.4 s at 5 Hz). Top speed is the
-// median of the player's `topN` fastest per-rally peaks. docs/ANALYSES.md "Top speed".
-const INTENSITY = { lag: 2, topN: 5, minRallies: 10, jumpDelta: 3.0, sprintSpeed: 3.0, sprintMin: 0.6 };
+// Intensity tunables: settings.js DEFAULTS.movement (override with ANALYSIS.movement in config.js
+// or opts.movement). The median-of-3 filter removes one-sample spikes without flattening a
+// sprint ramp. docs/ANALYSES.md "Top speed".
+const INTENSITY = DEFAULTS.movement;
 
 /** q-quantile of numbers (linear interpolation), or null. */
 export function quantile(arr, q) {
@@ -134,7 +132,7 @@ export default {
   compute(match, opts) {
     const s = settings(opts);
     const { maxSpeed, maxGap } = s.tracks;
-    const it = { ...INTENSITY, ...(s.movement ?? {}) };
+    const it = { ...s.movement };
     const players = perPlayer(match, (pid) => {
       const data = playerPlaySamples(match, pid, s);
       const na = { distance: { v: null }, perRally: { v: null }, perMinute: { v: null },
