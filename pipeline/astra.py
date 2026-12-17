@@ -316,7 +316,8 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
         view_start: float = 0.0, view_end: float | None = None, effort: str = "low",
         purpose: str = "", tag: str | None = None, keep_rollout: bool = False,
         dry_run: bool = False, source: Path | None = None, meta: dict | None = None,
-        max_attempts: int = MAX_ATTEMPTS) -> dict:
+        max_attempts: int = MAX_ATTEMPTS, clip: Path | None = None,
+        payload_est: float | None = None) -> dict:
     """Ask Astra one question about match[start, start+dur). Returns a result dict.
 
     result keys: status ("ok" | "incomplete_delivery" | "malformed"), answer (parsed JSON, None
@@ -326,13 +327,20 @@ def ask(match: str, task: str, schema: dict, *, start: float, dur: float, fps: f
     be checked against a re-plan.
     keep_rollout=True drops --ephemeral so ~/.codex/sessions keeps the rollout, and adds the
     per-request token counts to result["requests"] (useful to measure fixed overhead).
+    clip: a ready-made clip (e.g. a concatenation of rally endings) used as-is instead of cutting
+    one from `source`; `start` is then only recorded as offset_s and the clip is its own source.
+    payload_est: the caller's measured base64 size of the sweep (e.g. summed local PNG frames of a
+    masked clip, which compress far better than payload_bytes() assumes); checked against the cap.
     """
     audio = "audio" in modalities
-    source = Path(source) if source else default_source(match)
-    clip = build_clip(match, start, dur, source=source, height=clip_height, audio=audio)
+    if clip is not None:
+        clip = source = Path(clip)
+    else:
+        source = Path(source) if source else default_source(match)
+        clip = build_clip(match, start, dur, source=source, height=clip_height, audio=audio)
     view = {"start": view_start, "end": view_end if view_end is not None else dur,
             "fps": fps, "res": res, "modalities": list(modalities)}
-    est = payload_bytes(view["end"] - view["start"], fps, res, audio)
+    est = payload_est if payload_est is not None else payload_bytes(view["end"] - view["start"], fps, res, audio)
     if est > EXEC_OUTPUT_CAP:
         raise ValueError(f"~{est / 1e6:.0f} MB of frames/audio exceeds the exec output cap "
                          f"({EXEC_OUTPUT_CAP / 1e6:.0f} MB): shorten the window or lower fps/res")

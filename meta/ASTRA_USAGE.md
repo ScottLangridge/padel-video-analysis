@@ -48,3 +48,24 @@ Credits refresh every 5h. Log every `codex exec` call here.
 | 2026-12-17 03:20 | chunk c26 (v2) | 164s @ 4561s, view 0-164s, res 240, fps 1, frames+audio | in 49,048 (cached 12,457) / out 2,740 (reasoning 113) | ok (verdict: see ASTRA.md) |
 | 2026-12-17 03:23 | chunk c16 (v2) | 180s @ 2950s, view 0-180s, res 240, fps 1, frames+audio | in 51,112 (cached 12,459) / out 2,687 (reasoning 65) | ok (verdict: see ASTRA.md) |
 | 2026-12-17 03:20 | SUMMARY of the full-match run (rows 01:55–03:20 above) | 2 overview + 3 pilot v1 + 31 chunk v2 (c16 re-asked: first answer lost frames after page 1) | in 1,757,146 (cached 499,749) / out 90,971 | yes: data/court7_2026-12-16/astra/annotations.json; pilot v1 answers superseded by v2 but kept in cache |
+| 2026-12-17 04:25 | endings e01 (v1, 9 rallies) | 42s @ 0s, view 0-42s, res 240, fps 4, frames | in 61,495 (cached 12,611) / out 1,236 (reasoning 27) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:31 | endings e02 (v2, 10 rallies) | 40.5s @ 0s, view 0-40.5s, res 240, fps 4, frames | in 60,617 (cached 12,754) / out 1,434 (reasoning 40) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:33 | endings e03 (v2, 10 rallies) | 44s @ 0s, view 0-44s, res 240, fps 4, frames | in 64,085 (cached 12,756) / out 1,412 (reasoning 18) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:35 | endings e04 (v2, 10 rallies) | 40.25s @ 0s, view 0-40.25s, res 240, fps 4, frames | in 61,330 (cached 12,757) / out 1,431 (reasoning 42) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:37 | endings e05 (v2, 10 rallies) | 40.5s @ 0s, view 0-40.5s, res 240, fps 4, frames | in 60,518 (cached 12,755) / out 1,463 (reasoning 70) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:38 | endings e06 (v2, 9 rallies) | 42s @ 0s, view 0-42s, res 240, fps 4, frames | in 61,921 (cached 12,724) / out 1,323 (reasoning 68) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:40 | endings e07 (v2, 10 rallies) | 40.5s @ 0s, view 0-40.5s, res 240, fps 4, frames | in 60,748 (cached 12,756) / out 1,508 (reasoning 52) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:42 | endings e08 (v2, 10 rallies) | 42.5s @ 0s, view 0-42.5s, res 240, fps 4, frames | in 62,123 (cached 12,755) / out 1,405 (reasoning 41) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:45 | endings e09 (v2, 10 rallies) | 43.25s @ 0s, view 0-43.25s, res 240, fps 4, frames | in 62,970 (cached 12,756) / out 1,431 (reasoning 33) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:48 | endings e10 (v2, 10 rallies) | 42.5s @ 0s, view 0-42.5s, res 240, fps 4, frames | in 62,266 (cached 12,757) / out 1,480 (reasoning 104) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:51 | endings e11 (v2, 10 rallies) | 42s @ 0s, view 0-42s, res 240, fps 4, frames | in 62,034 (cached 12,756) / out 1,466 (reasoning 68) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:54 | endings e12 (v2, 10 rallies) | 41.75s @ 0s, view 0-41.75s, res 240, fps 4, frames | in 62,024 (cached 22,484) / out 1,438 (reasoning 49) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 04:57 | endings e13 (v2, 10 rallies) | 40.5s @ 0s, view 0-40.5s, res 240, fps 4, frames | in 60,685 (cached 12,756) / out 1,434 (reasoning 51) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 05:00 | endings e14 (v2, 10 rallies) | 44s @ 0s, view 0-44s, res 240, fps 4, frames | in 63,761 (cached 12,755) / out 1,429 (reasoning 23) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 05:02 | endings e15 (v2, 9 rallies) | 41.25s @ 0s, view 0-41.25s, res 240, fps 4, frames | in 61,140 (cached 12,724) / out 1,314 (reasoning 26) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 05:05 | endings e16 (v2, 10 rallies) | 43.5s @ 0s, view 0-43.5s, res 240, fps 4, frames | in 63,478 (cached 22,483) / out 1,411 (reasoning 38) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 05:08 | endings e17 (v2, 10 rallies) | 43.25s @ 0s, view 0-43.25s, res 240, fps 4, frames | in 63,187 (cached 12,756) / out 1,473 (reasoning 68) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 05:09 | endings e18 (v2, 10 rallies) | 42.75s @ 0s, view 0-42.75s, res 240, fps 4, frames | in 62,918 (cached 12,755) / out 1,381 (reasoning 22) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 05:11 | endings e19 (v2, 10 rallies) | 43.75s @ 0s, view 0-43.75s, res 240, fps 4, frames | in 64,276 (cached 12,756) / out 1,395 (reasoning 44) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 05:13 | endings e20 (v2, 8 rallies) | 31.75s @ 0s, view 0-31.75s, res 240, fps 4, frames | in 53,204 (cached 12,695) / out 1,216 (reasoning 25) | ok (verdict: see ASTRA.md) |
+| 2026-12-17 05:13 | SUMMARY of the rally-endings pass (rows 04:25–05:13 above) | 20 calls (e01 v1 validation + e02–e20 v2), 195 rally endings, 4 fps, 838x240 two-panel source clips, frames only | in 1,234,780 (cached 274,301) / out 28,080 | yes: data/court7_2026-12-16/astra/endings.json; 33 windows started after the point ended (re-plan those) |

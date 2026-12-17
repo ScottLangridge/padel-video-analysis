@@ -1,0 +1,30 @@
+{
+ "type": "object",
+ "additionalProperties": false,
+ "required": ["endings", "frames_complete", "notes"],
+ "properties": {
+  "endings": {
+   "type": "array",
+   "items": {
+    "type": "object",
+    "additionalProperties": false,
+    "required": ["label", "last_hitter", "last_hitter_end", "t_last_hit", "t_end", "end_type", "error_kind", "winner_end", "ended_in_clip", "evidence", "confidence"],
+    "properties": {
+     "label": {"type": "string"},
+     "last_hitter": {"type": "string", "enum": ["P1", "P2", "P3", "P4", "unclear"]},
+     "last_hitter_end": {"type": "string", "enum": ["near", "far", "unclear"]},
+     "t_last_hit": {"type": "number"},
+     "t_end": {"type": "number"},
+     "end_type": {"type": "string", "enum": ["winner_bounce_in_then_unreturned", "double_bounce_missed", "out_before_bounce_back", "out_side_left", "out_side_right", "net", "double_fault", "forced_error", "unforced_error", "let", "unclear"]},
+     "error_kind": {"type": "string", "enum": ["forced", "unforced", "not_an_error", "unclear"]},
+     "winner_end": {"type": "string", "enum": ["near", "far", "unclear"]},
+     "ended_in_clip": {"type": "boolean"},
+     "evidence": {"type": "string"},
+     "confidence": {"type": "number"}
+    }
+   }
+  },
+  "frames_complete": {"type": "boolean"},
+  "notes": {"type": "string"}
+ }
+}

@@ -254,3 +254,26 @@ Code: `pipeline/astra_annotate.py` (plan + resumable run loop), `pipeline/astra_
 ### Next time
 - Ask the overview to describe **each pair at every changeover** (who partners whom), not only which pair is near.
 - For winners, a second cheap pass could help: per rally, the 3 s after the last hit at fps 4–5 (res 240, ~15–20 frames, many rallies batched into one clip), asking only "where did the last ball go and who won". Game-scoring consistency is a good free metric to tell whether such a pass helps.
+
+## Rally-endings pass (2026-12-17): point winners from the source video
+
+Code: `pipeline/astra_endings.py` (plan, build, run, merge, stills; resumable). Prompts: `data/court7_2026-12-16/astra/prompts/endings_template_v{1,2}.txt` + `endings_schema_v{1,2}.json`. Output: `data/court7_2026-12-16/astra/endings.json`.
+
+### Recipe
+1. **Window per rally** from annotations.json: [last hit − 1.0 s, max(end_s, last hit + 1.0) + 1.5 s], ≤ 5.5 s, on the 0.25 s grid (e01 used +2.0 s / ≤ 6 s). Mean 4.3 s.
+2. **Clip from the SOURCE video (1080p50), 4 fps, 838x240, two panels per frame:** left = the whole view at 426x240; right = the far half (net to far glass, rectangle projected from the calibrated camera) at 408x168, about 2.7x the left panel's scale. At a single 568x320 panel, far players were ~15 px tall and the far ball ~1.5 px. A matte from the camera (union of projected hulls of floor, walls and a lob corridor) blacks out the neighbouring courts and makes the PNG frames ~25 % smaller. A big "R123" label is drawn in the black corner. One black frame separates endings. The clip is encoded at exactly 4 fps, so `video_view` fps 4 returns every frame once.
+3. **The binding limit is the 64 MiB exec cap, not tokens.** Frames at 838x240 arrive at ~320 KB each (measured as ffmpeg PNG; on the proxy, the tool's base64 matched ffmpeg's PNG size). So a call holds ≤ ~178 frames ≈ 9–10 endings, not 20. `astra.ask(clip=..., payload_est=...)` takes a ready-made clip and the measured payload.
+4. **Prompt:** the 4 descriptors once, then per label the near and far pair; the padel rules (bounce first in the opponents' court, then glass is legal; glass first = out); per label `last_hitter`, `t_last_hit`, `t_end`, `end_type`, `error_kind`, `winner_end` (near/far, mapped to the team locally), `ended_in_clip`, `already_over_at_start` (v2), `evidence`, `confidence`. Frames only (the hall audio is shared with other courts).
+
+### Real cost
+- **20 calls, 1,234,780 input (274k cached) / 28k output** for 195 rallies (3,498 frames, 875 s of clip). Per call 53–64k input and ~1.4k output, 2–3 min wall. **~222 tokens per 838x240 frame** with its label (estimated 186 from the res-240/360 fit; the fit underestimates wide frames). Overhead 23k per call, as before.
+
+### Accuracy
+- **Validation (e01, 9 rallies, source stills viewed at the claimed moments):** winners were plausible on 7 of 7 checked endings. Two were clear: R007, near overhead into the net; R003, near lunge into the left glass. In R009 the old pass had the wrong last hit and winner: the stills show P2's overhead, then a far reply that sails behind the near pair, who do not play it. But in R008 the window began **after** the point was over (the ball was already lying by the net at 694.6 s; annotations.json had phantom hits up to 697.15 s), and v1 **invented** a lob ending with confidence 0.61. v2 adds `already_over_at_start`: judge from cues only, confidence ≤ 0.5.
+- **Full run:** 195/195 answered, 0 answers inconsistent with themselves (end_type, last hitter and winner always agree). Winners agree with the full-match pass on **139/175 (79 %)**, and on 117/141 (83 %) at confidence ≥ 0.7. Game-scoring proxy (complete games whose winners form exactly one padel game): **3/29 with the old winners, 11/29 with these**. These winners are clearly better, but still not ground truth.
+- end_type: net 60, unclear 34, double_bounce_missed 29, out_before_bounce_back 24, winner_bounce_in_then_unreturned 19, out_side_right 11, forced_error 9, out_side_left 8, unforced_error 1. winner_team: A 88, B 87, unknown 20.
+- **33 windows (17 %) began after the point was over** (`summary.already_over_at_start`, mostly sets 2–3). The full-match pass at 1 fps adds phantom hits after the real end. Those 33 need a second look with windows that start earlier (e.g. from the 2nd–3rd last hit). That is ~4 calls, ~250k.
+
+### Next time
+- Start each window from the second-to-last Astra hit (or earlier when the gap is > 2 s), or detect the real end locally (ball tracker / player motion stops) before cutting.
+- Try 3:1 wider zoom or drop the near half to 360x200 to fit more endings under the 64 MiB cap.
