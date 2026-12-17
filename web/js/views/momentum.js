@@ -1,0 +1,139 @@
+// Momentum view: running point differential (Team A minus Team B) as a step
+// line, one marker per decided rally (colour + side of the line = who won),
+// crosshair tooltip, click a marker to play that rally, and a playhead that
+// follows the video.
+import { run } from "../analyses/index.js";
+import { END_REASON_LABELS } from "../config.js";
+import {
+  h, s, clear, chips, section, empty, play, showTip, hideTip, teamName, teamColour, fmtTime, fmtNum, legend, listen,
+} from "./common.js";
+
+export default function momentumView() {
+  let root = null, offs = [];
+  const state = { axis: "time" };
+  let playhead = null, xOfT = null;
+
+  function render(ctx) {
+    const { match } = ctx;
+    clear(root);
+    const R = run(match, "momentum");
+    if (R.error) { root.append(empty(`Momentum unavailable: ${R.error}`)); return; }
+    if (!R.points.length) { root.append(empty("No decided rallies yet, so there is no momentum to plot.")); return; }
+
+    const run_ = R.longestRun;
+    root.append(h("div.pv-tiles",
+      tile(`${teamName(match, "A")} points`, fmtNum(R.pointsWon.A.v), teamColour("A")),
+      tile(`${teamName(match, "B")} points`, fmtNum(R.pointsWon.B.v), teamColour("B")),
+      tile(`Biggest lead, ${teamName(match, "A")}`, fmtNum(R.maxLead.A.v)),
+      tile(`Biggest lead, ${teamName(match, "B")}`, fmtNum(R.maxLead.B.v)),
+      tile("Longest run", run_ ? `${run_.n} (${teamName(match, run_.team)})` : "n/a"),
+      tile("Lead changes", fmtNum(R.leadChanges.v)),
+    ));
+    root.append(h("div.pv-toolbar", chips("X axis", [{ id: "time", label: "Match time" }, { id: "rally", label: "Point number" }], state.axis,
+      (v) => { state.axis = v; render(ctx); })));
+
+    const W = 960, H = 320, padL = 44, padR = 16, padT = 18, padB = 34;
+    const pts = R.series;
+    const xs = state.axis === "time" ? pts.map((p) => p.t) : pts.map((_, i) => i);
+    const x0 = Math.min(...xs), x1 = Math.max(...xs) || x0 + 1;
+    const lim = Math.max(2, ...pts.map((p) => Math.abs(p.diff)));
+    const X = (v) => padL + ((v - x0) / (x1 - x0 || 1)) * (W - padL - padR);
+    const Y = (d) => padT + ((lim - d) / (2 * lim)) * (H - padT - padB);
+    xOfT = state.axis === "time" ? (t) => (t >= x0 && t <= x1 ? X(t) : null) : null;
+
+    const svgEl = s("svg", { viewBox: `0 0 ${W} ${H}`, class: "pv-chart pv-momentum", role: "img", "aria-label": "Point differential over the match" });
+    // gridlines at integer leads (sparse)
+    const step = lim > 8 ? Math.ceil(lim / 4) : lim > 4 ? 2 : 1;
+    for (let d = -Math.floor(lim / step) * step; d <= lim; d += step) {
+      svgEl.append(s("line", { x1: padL, x2: W - padR, y1: Y(d), y2: Y(d), class: d === 0 ? "pv-axis" : "pv-grid" }));
+      svgEl.append(s("text", { x: padL - 8, y: Y(d) + 4, class: "pv-axis-text", "text-anchor": "end" }, d > 0 ? `+${d}` : String(d)));
+    }
+    svgEl.append(s("text", { x: padL + 4, y: padT - 4, class: "pv-axis-text" }, `${teamName(match, "A")} ahead ↑`));
+    svgEl.append(s("text", { x: padL + 4, y: H - padB - 6, class: "pv-axis-text" }, `${teamName(match, "B")} ahead ↓`));
+    // x ticks
+    const nT = 6;
+    for (let i = 0; i <= nT; i++) {
+      const v = x0 + ((x1 - x0) * i) / nT;
+      svgEl.append(s("text", { x: X(v), y: H - 8, class: "pv-axis-text", "text-anchor": i === 0 ? "start" : i === nT ? "end" : "middle" },
+        state.axis === "time" ? fmtTime(v) : String(Math.round(v))));
+    }
+    // step line + area tinted by who leads
+    let d = "", area = `M${X(xs[0])} ${Y(0)}`;
+    pts.forEach((p, i) => {
+      const x = X(xs[i]), y = Y(p.diff);
+      if (i === 0) d = `M${x} ${y}`;
+      else { d += `H${x}V${y}`; }
+      area += i === 0 ? `L${x} ${y}` : `H${x}V${y}`;
+    });
+    area += `V${Y(0)}Z`;
+    const clipA = `pvA${Math.random().toString(36).slice(2, 8)}`, clipB = `${clipA}b`;
+    svgEl.append(s("defs", {},
+      s("clipPath", { id: clipA }, s("rect", { x: 0, y: 0, width: W, height: Y(0) })),
+      s("clipPath", { id: clipB }, s("rect", { x: 0, y: Y(0), width: W, height: H }))));
+    svgEl.append(s("path", { d: area, fill: teamColour("A"), class: "pv-area", "clip-path": `url(#${clipA})` }));
+    svgEl.append(s("path", { d: area, fill: teamColour("B"), class: "pv-area", "clip-path": `url(#${clipB})` }));
+    svgEl.append(s("path", { d, class: "pv-line-series" }));
+
+    // markers
+    const markers = s("g");
+    pts.forEach((p, i) => {
+      if (p.start) return;
+      markers.append(s("circle", { cx: X(xs[i]), cy: Y(p.diff), r: 4, fill: teamColour(p.winner), class: "pv-point" }));
+    });
+    svgEl.append(markers);
+    playhead = s("line", { x1: 0, x2: 0, y1: padT, y2: H - padB, class: "pv-playhead", visibility: "hidden" });
+    const cross = s("line", { x1: 0, x2: 0, y1: padT, y2: H - padB, class: "pv-crosshair", visibility: "hidden" });
+    const focus = s("circle", { r: 7, class: "pv-focus", visibility: "hidden" });
+    svgEl.append(playhead, cross, focus);
+
+    // hover layer: nearest point by x
+    const hit = s("rect", { x: padL, y: 0, width: W - padL - padR, height: H, class: "pv-hit" });
+    const nearest = (evt) => {
+      const r = svgEl.getBoundingClientRect();
+      const vx = ((evt.clientX - r.left) / r.width) * W;
+      let best = -1, bd = Infinity;
+      pts.forEach((p, i) => { if (!p.start) { const dd = Math.abs(X(xs[i]) - vx); if (dd < bd) { bd = dd; best = i; } } });
+      return best;
+    };
+    hit.addEventListener("pointermove", (evt) => {
+      const i = nearest(evt);
+      if (i < 0) return;
+      const p = pts[i], x = X(xs[i]);
+      for (const el of [cross]) { el.setAttribute("x1", x); el.setAttribute("x2", x); el.setAttribute("visibility", "visible"); }
+      focus.setAttribute("cx", x); focus.setAttribute("cy", Y(p.diff)); focus.setAttribute("visibility", "visible");
+      showTip(evt, [`Rally ${p.index ?? "?"} · ${fmtTime(p.t)}`, `Won by ${teamName(match, p.winner)} (${END_REASON_LABELS[p.end_reason] ?? p.end_reason ?? "?"})`,
+                    `Differential ${p.diff > 0 ? "+" : ""}${p.diff}`, "Click to play"]);
+    });
+    hit.addEventListener("pointerleave", () => { cross.setAttribute("visibility", "hidden"); focus.setAttribute("visibility", "hidden"); hideTip(); });
+    hit.addEventListener("click", (evt) => { const i = nearest(evt); if (i >= 0) play(ctx, [pts[i].clip], `Rally ${pts[i].index}`); });
+    svgEl.append(hit);
+
+    root.append(section("Point differential",
+      h("div.pv-card", svgEl,
+        legend([{ colour: teamColour("A"), label: `${teamName(match, "A")} won the point` }, { colour: teamColour("B"), label: `${teamName(match, "B")} won the point` }]),
+        h("p.pv-note", `Up a step = ${teamName(match, "A")} won the point, down = ${teamName(match, "B")}. Lets and unknown winners are skipped. Hover for details, click to play the rally.${state.axis === "time" ? " The vertical line follows the video." : ""}`))));
+    updatePlayhead(ctx.player?.currentTime?.());
+  }
+
+  function updatePlayhead(t) {
+    if (!playhead) return;
+    const x = xOfT && typeof t === "number" ? xOfT(t) : null;
+    if (x == null) { playhead.setAttribute("visibility", "hidden"); return; }
+    playhead.setAttribute("x1", x); playhead.setAttribute("x2", x); playhead.setAttribute("visibility", "visible");
+  }
+
+  return {
+    id: "momentum",
+    title: "Momentum",
+    mount(el, ctx) {
+      root = h("div.pv-view.pv-momentum-view"); el.append(root); render(ctx);
+      let last = 0;
+      offs.push(listen(ctx, "frame", (t) => { const now = performance.now(); if (now - last > 250) { last = now; updatePlayhead(t); } }));
+    },
+    unmount() { offs.forEach((f) => f()); offs = []; root?.remove(); root = null; playhead = null; },
+  };
+}
+
+function tile(label, value, colour) {
+  return h("div.pv-tile", h("div.pv-tile-label", colour ? h("i.pv-dot.pv-dot-sq", { style: { background: colour } }) : null, label), h("div.pv-tile-value", value));
+}
