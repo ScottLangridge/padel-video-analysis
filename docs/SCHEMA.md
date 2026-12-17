@@ -430,6 +430,12 @@ for time, position and hitter. Shots and rallies only reference them.
 * `hit.t` is the best contact time; `hit.prov.time` = {`source` (`cv`: the ball tracker's refined
   time, `astra`), `confidence`, `astra_t` (the annotator's time, the join key of the pipeline's own
   inputs), `note`}.
+* `hit.prov.player` (fuse output) says how the hitter was chosen: `source`, `confidence`, `method`
+  (`serve_depth`, `ball_contact`, `return_diagonal`, `astra` or `astra_higher_confidence`; docs/PIPELINE.md
+  fuse step 3), `astra_player` and `astra_confidence` (what the Astra call said), `note`, and two
+  optional keys: `alternatives` (`[{player, confidence, chunk}]`: the player another Astra call named
+  for the same hit, `chunk` = that call's chunk id or `"endings"`) and `team_note` (why the team was
+  chosen when the candidates are on both teams).
 * `bounce.in`: for the first bounce after a serve, true when it is inside the correct service box. For
   any other first bounce, true when it is on the floor of the opponents' half. `false` otherwise, `null`
   when unknown. Later bounces of a shot are usually `null`.
@@ -545,7 +551,13 @@ came from somewhere else, `prov` records that field's exception:
 "prov": { "winner_team": {"source": "manual", "confidence": 1.0, "note": "override"} }
 ```
 
-`apply_overrides` writes these `prov` entries automatically. Pipeline-level provenance:
+`apply_overrides` writes these `prov` entries automatically. Pipeline-written entries can hold more
+keys. On a scored rally, `prov.winner_team` from fuse has `rule: "score_model"`, `candidates` (each
+source's winner and the posterior), `confidence` (P(point won by `winner_team`)) and `p_point`
+(the score model's probability that the rally was a point at all: P(A) + P(B); null on practice
+rallies). `hit.prov.player` and `hit.prov.time` are described in §7.
+
+Pipeline-level provenance:
 
 ```jsonc
 "provenance": {
@@ -559,6 +571,11 @@ came from somewhere else, `prov` records that field's exception:
   ]
 }
 ```
+
+`stages[].params` holds the stage's tunables, free-form per stage. fuse writes `play_pad_s` (seconds
+added to each side of a rally window for its play segment), `hit_track_tol_s` (how close in time the
+nearest player sample must be to a hit), `side_margin_m` (how far past the net a hitter may stand on
+the wrong half before it is flagged) and `score_model` (the HMM's settings).
 
 ## 12. `overrides.json`: human corrections
 
@@ -635,6 +652,8 @@ warnings, and its exit code is non-zero if there are errors.
 
 * `phases` (§3.3) and `rally.phase`: practice / warm-up rallies are kept but are not points.
   `upgrade()` only re-tags a v2 file (no phases: every rally is the match).
+  `data/synthetic/match.json` is deliberately left at `padel-match/2`, so the loaders' upgrade path
+  stays exercised by the tests and the app.
 
 ### Changes from `padel-match/1`
 
