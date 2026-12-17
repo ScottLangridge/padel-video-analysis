@@ -14,6 +14,7 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 
 ## Astra tooling
 - [ ] pipeline/astra.py: stop sending `-c mcp_servers.local-video.enabled=false` (the server is gone from ~/.codex/config.toml, so codex rejects the config) WITHOUT changing cache keys: the key hashes `' '.join(CODEX_FLAGS)`, so first freeze a key-flags constant (or add a legacy-key fallback) and prove with `tests/pipeline/test_astra_cache.py --check` that the court7 cache still hits.
+- [ ] Broken answers (incomplete delivery): find out when and why they happen and prevent them, rather than just detecting and re-asking. Known cases: exp 2 and exp 4 (partial frames), chunk c16 (rejected), visual QA v2 2026-12-17 06:12. Check what they share (clip length, frame count, res, payload size vs the exec caps, page count, timing). Supersedes unifying the per-job "usable answer" rules (user decision 2026-12-17).
 
 ## Web: match phases (user correction 2026-12-17: 2 sets, then unscored practice)
 - [ ] Global "Include practice" toggle (default off): practice rallies into playback and non-score stats (hits, movement, heatmaps), never point-won stats. Plan: `match.includePractice` + util.js `playRallies` / `playShots` (playWindows, hits, movement, heatmap, zones), a worker message to recompute (like "rally"), the toggle in the shell state.
@@ -54,7 +55,7 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 
 ## Tidy-up follow-ups (user decisions; behaviour changes deliberately not made in the 2026-12-17 tidy-up)
 Details: meta/reviews/2026-12-17-tidy/PLAN.md "Deferred" and STATUS.md "Behaviour issues".
-- [ ] P-6 set breaks: two sources with three predicates (no-Astra mode and the score model disagree when there is no changeover record).
+- [ ] P-6 set breaks: two sources with three predicates (no-Astra mode and the score model disagree when there is no changeover record). Parked (user 2026-12-17): part of a bigger match-structure effort later.
 - [ ] P-17 run.py stage inputs miss real dependencies (players ← overview/match_config; ball ← players.json, ball_flight/verify/weights, `ball_*.py`, court.py).
 - [ ] W-1 player rename saves overrides by hand (can resurrect an unsaved revert; races a result save).
 - [ ] W-5 rally text formats disagree in edge cases; W-22 stale scoreboard tooltip.
@@ -66,7 +67,7 @@ Details: meta/reviews/2026-12-17-tidy/PLAN.md "Deferred" and STATUS.md "Behaviou
 - [ ] Ball scripts' `--match` now defaults to `config.default_match()` instead of the hard-coded court7 id (identical today: court7 is the only match with a match_config).
 - [ ] Repo: commit or gitignore data/court7_2026-12-16/overrides.json (real names; the tests and UI baseline read it); empty .aws/.codex/.agents dirs; prototype zip in git; optional package.json / ruff / Playwright smoke test.
 - [ ] fuse: no-Astra ball events keyed by ext.astra_id (last-rally fallback); endings matched by id in trimming but by time in evidence; the line-up lookup raises IndexError before the first from_s.
-- [ ] Astra jobs use different "usable answer" rules (kept, commented "deliberately preserved"): unify or document as intended.
+- [ ] Astra jobs use different "usable answer" rules (kept, commented "deliberately preserved"). Parked: see "Broken answers" under Astra tooling.
 - [ ] Committed shots.json / rallies_local.json outputs are stale versus the current code; refreshing them changes outputs.
 - [ ] UI: two 404s on the synthetic match (/api/status, overrides.json).
 - [ ] Court constants drift: net height 0.90 (ball flight fitter) vs model.COURT 0.88/0.92 vs players 0.9.
