@@ -40,6 +40,9 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
   `needs: [ids]`: `run()` then calls `compute(match, opts, ctx)` with their memoised results as
   `ctx.deps`, and `ctx.depsOf(slice)` gives them on a line-up slice (the comparison uses both).
   Called directly (tests), a plugin gets no `ctx` and computes what it needs itself.
+  A per-match cache goes through `util.js matchCache()`: `index.invalidate(match)` clears every
+  such cache for the match and its slices (`forgetMatch`). The line-ups and slices (`lineups.js`)
+  are deliberately not cleared: a correction never changes `rally.teams` or the set of rallies.
 * **Rotating partners** (`rally.teams`, SCHEMA.md §5; the real match has P1+P4 vs P2+P3 in set 3).
   `analyses/lineups.js` finds the line-ups (`lineups(match)`) and cuts the match into one slice
   per line-up (`sliceMatch`: its rallies, shots, events and play segments, players re-teamed to
@@ -50,7 +53,8 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
   `hits.teamShare` uses the partner of the moment (per rally) as the denominator.
 * **Missing data never throws.** Without tracks, a null bounce, an unknown hitter or no
   rallies, the value becomes `null`, and the view shows "n/a" or an empty state.
-* **Tunables** are in `web/js/analyses/settings.js` (`DEFAULTS`). To override them, export
+* **Tunables** are in `web/js/analyses/settings.js` (`DEFAULTS`, the `movement`, `netGain`,
+  `reaction` and `coordination` knobs included). To override them, export
   `ANALYSIS = { serve: { tMax: 1.5 } }` from `web/js/config.js`, or pass `opts` to `compute`.
   The depth zones (`ZONES`) and court geometry (`COURT`) always come from `config.js`.
 * **Tracks** only count inside `play` segments. If there are no segments, the rally spans are used instead.
@@ -308,20 +312,25 @@ analysis worker as the key `"insights"`) runs every rule and:
   rejected, small, q }`.
 
 Put data quality in `confidence` (e.g. `clipsConfidence(match, clips)` = mean winner confidence of
-the rallies) and say why in `dataNote`; the view marks findings below 0.6 with ⚠. Headlines carry
+the rallies) and say why in `dataNote`; the view marks findings below `engine.lowConfidence` = 0.6
+with ⚠. `insights/util.js` has the rule helpers: `vsOthers`, `versus(a, b)` (`n` and the Fisher
+`evidence`), `bothBig(a, b, minN)`, `winnerNote(c)` / `typeNote(c)` (the data notes, below
+`WINNER_NOTE_BELOW` = 0.5 and `TYPE_NOTE_BELOW` = 0.7: separate from the 0.6 warning) and
+`CLIP_BLEND` / `blendConfidence`. Padel-rule questions (would this point win the game, is the set
+over) go through `score.js` (`winsGameOn`, `gameWonAt`, `setFinished`, `validSetScore`). Headlines carry
 the numbers (`"P2 won 9/12 points (75%) when ..., vs 4/15 (27%) when ..."`). Clips are what the
 player should watch, usually the points that make the case against them.
 
 ```js
 // web/js/insights/rules/smash.js  (then add `...smash` to rules/index.js, and its minN to settings.js)
-import { name, frac, pct, vsOthers } from "../util.js";
+import { name, frac, pct, vsOthers, versus } from "../util.js";
 export default [{ id: "smash-finish", category: "Shots", needs: ["chains"],
   evaluate({ chains }, match, cfg) {
     // vsOthers: per player, a = their {k, n}, b = the other three pooled.
     const stats = Object.fromEntries(Object.entries(chains.players).map(([pid, p]) => [pid, p.types.smash?.winner]));
     return vsOthers(stats).filter(({ a }) => a.n >= cfg.minN).map(({ pid, a, b, st }) => ({
-      polarity: a.k / a.n > b.k / b.n ? "strength" : "weakness", players: [pid], n: Math.min(a.n, b.n),
-      evidence: { a, b }, magnitude: Math.abs(a.k / a.n - b.k / b.n), confidence: 0.7, clips: st.clips,
+      polarity: a.k / a.n > b.k / b.n ? "strength" : "weakness", players: [pid], ...versus(a, b),
+      magnitude: Math.abs(a.k / a.n - b.k / b.n), confidence: 0.7, clips: st.clips,
       headline: `${name(match, pid)} finished ${frac(a.k, a.n)} smashes with a winner, vs ${pct(b.k / b.n)} for the others.` }));
   } }];
 ```
