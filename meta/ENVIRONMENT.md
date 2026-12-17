@@ -23,14 +23,14 @@ YOLO weights (`yolo11n.pt`, `yolov8n.pt`) download automatically to whatever fol
 | file | spec | size | use |
 |---|---|---|---|
 | `match_360p10.mp4` | 640x360, 10 fps, H.264 crf 28 veryfast, AAC mono 64k, faststart, 5354.0 s | ~102 MB (152 kb/s) | local CV workhorse, Astra overviews |
-| `match_720p25.mp4` | 1280x720, 25 fps, H.264 crf 26 veryfast, GOP 50, AAC 96k, faststart | see `ls -la` | web viewer, finer ball CV |
+| `match_720p25.mp4` | 1280x720, 25 fps, H.264 crf 26 veryfast, GOP 50, AAC 96k, faststart | ~794 MB (1.19 Mb/s), 5354.0 s | web viewer, finer ball CV |
 | `audio_16k.wav` | 16 kHz mono PCM s16, 5354 s | 171 MB | audio analysis |
 
 Proxy times line up 1:1 with source times (t=0 is the first source frame).
 Stills: `work/frames/f_SSSSS.jpg`, one every 300 s, 1280x720.
 
-Encode cost: decoding the 1080p50 source is the bottleneck. The 360p encode took about 50 min, because it ran
-alongside the 720p encode and other agents. Run long encodes in the background. To check progress, read
+Encode cost: decoding the 1080p50 source is the bottleneck. The 360p encode took about 50 min and the 720p about 1 h 50 min, because they ran
+alongside each other and other agents. Run long encodes in the background. To check progress, read
 `pos` in `/proc/<ffmpeg pid>/fdinfo/<fd of the source>` and compare it with the file size.
 
 ## YOLO person detection, CPU speed (measured)
