@@ -81,16 +81,17 @@ def test_fuse_no_astra():
     if not (C.work_dir(m) / "players.json").exists() or not (C.work_dir(m) / "rallies_local.json").exists():
         print("  skip fuse no-Astra test (no work/ files for court7)")
         return
-    import fuse as F
-    real = F.read_json
-    F.read_json = lambda p: None if p.name in ("annotations.json", "overview.json", "endings.json",
-                                                "adjudication.json", "chunks.json", "ball.json") else real(p)
+    import fusion
+    from fusion.common import read_json
+    from fusion.sources import LocalRallies
+    hidden = ("annotations.json", "overview.json", "endings.json", "adjudication.json", "chunks.json", "ball.json")
+    read = lambda p: None if p.name in hidden else read_json(p)
     tmp = Path(tempfile.mkdtemp())
     try:
-        f = F.Fuser(m)
-        check(not f.astra, "no annotations -> local mode")
-        f.data = f.work = tmp
-        out = f.run(quiet=True)
+        res = fusion.fuse(m, read=read)
+        check(isinstance(res.source, LocalRallies), "no annotations -> local mode")
+        fusion.write(res, data_dir=tmp, work_dir=tmp, link_proxy=False)
+        out = res.match
         rs = out["rallies"]
         n_local = len(json.loads((C.work_dir(m) / "rallies_local.json").read_text())["rallies"])
         check(len(rs) == n_local and not out["shots"], (len(rs), n_local, len(out["shots"])))
@@ -99,7 +100,6 @@ def test_fuse_no_astra():
         check(out["format"]["golden_point"] is None, out["format"])
         check((tmp / "match.json").exists() and (tmp / "fuse_report.md").exists(), "written to the temp dir")
     finally:
-        F.read_json = real
         shutil.rmtree(tmp, ignore_errors=True)
 
 

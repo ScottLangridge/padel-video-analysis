@@ -73,61 +73,63 @@ def stages(m: str) -> list[dict]:
     absolute), cmds (run from the repo root) or fn, optional check(m) -> (state, why) | None for
     completeness beyond file existence."""
     d, w = f"data/{m}", f"work/{m}"
+    a = lambda name: C.artefact_rel(m, name)        # shared stage outputs (config.ARTEFACTS)
     src = rel(C.video(m)) if C.video(m) else "<video.source.path>"
     md = {k: rel(v) for k, v in C.media(m).items()}
     act, cand = (rel(p) for p in C.activity_paths(m))
-    ann = f"{d}/astra/annotations.json"
-    astra_inputs = [ann, f"{d}/astra/overview.json", f"{d}/astra/chunks.json", f"{d}/astra/endings.json",
-                    f"{d}/astra/adjudication.json"]
+    ann = a("annotations")
+    astra_inputs = [ann, a("overview"), a("chunks"), a("endings"), a("adjudication")]
     have_ann = (ROOT / ann).exists()
     table = [
         {"name": "proxy", "kind": "local", "inputs": [src], "outputs": [md["p360"], md["p720"], md["audio"]],
          "fn": make_proxies},
         # not its script: a code change must not silently re-calibrate (and so invalidate players, ball)
-        {"name": "calibrate", "kind": "local", "inputs": [f"{d}/calibration_guides.json", f"{d}/calibration_points.json"],
-         "outputs": [f"{d}/calibration.json"], "fn": run_calibrate},
+        {"name": "calibrate", "kind": "local", "inputs": [a("calibration_guides"), a("calibration_points")],
+         "outputs": [a("calibration")], "fn": run_calibrate},
         {"name": "activity", "kind": "local",
-         "inputs": [md["p360"], md["audio"], "pipeline/activity.py", f"{d}/calibration.json"],
+         "inputs": [md["p360"], md["audio"], "pipeline/activity.py", a("calibration")],
          "outputs": [act, cand], "cmds": [[PY, "pipeline/activity.py", "--match", m]]},
         {"name": "astra_overview", "kind": "astra", "inputs": [md["p360"]],
-         "outputs": [f"{d}/astra/overview.json"],
+         "outputs": [a("overview")],
          "prep": [], "todo": None,
          "pay": [[PY, "pipeline/astra_annotate.py", "overview", "--match", m]],
          "post": [[PY, "pipeline/astra_merge.py", "overview", "--match", m]]},
-        {"name": "players", "kind": "local", "inputs": [src, f"{d}/calibration.json"],
-         "outputs": [f"{w}/players.json"], "cmds": [[PY, "pipeline/players.py", "all", "--match", m]]},
+        {"name": "players", "kind": "local", "inputs": [src, a("calibration")],
+         "outputs": [a("players")], "cmds": [[PY, "pipeline/players.py", "all", "--match", m]]},
         {"name": "rallies_local", "kind": "local",
-         "inputs": [act, f"{w}/players.json", "pipeline/rallies_local.py", "pipeline/rallies_local_model.json"],
-         "outputs": [f"{w}/rallies_local.json"], "cmds": [[PY, "pipeline/rallies_local.py", "--match", m]]},
-        {"name": "astra_annotate", "kind": "astra", "inputs": [act, f"{d}/astra/overview.json", f"{w}/players.json"],
-         "outputs": [f"{d}/astra/chunks.json"], "check": chunks_complete,
+         "inputs": [act, a("players"), "pipeline/rallies_local.py", "pipeline/rallies_local_model.json"],
+         "outputs": [a("rallies_local")], "cmds": [[PY, "pipeline/rallies_local.py", "--match", m]]},
+        {"name": "astra_annotate", "kind": "astra", "inputs": [act, a("overview"), a("players")],
+         "outputs": [a("chunks")], "check": chunks_complete,
          "prep": [[PY, "pipeline/astra_annotate.py", "plan", "--match", m]],
          "todo": [PY, "pipeline/astra_annotate.py", "todo", "--match", m],
          "pay": [[PY, "pipeline/astra_annotate.py", "run", "--match", m]], "post": []},
         {"name": "astra_merge", "kind": "needs_astra",
-         "inputs": [f"{w}/astra/chunk_*.json", f"{d}/astra/chunks.json", "pipeline/astra_merge.py"],
+         "inputs": [f"{w}/astra/chunk_*.json", a("chunks"), "pipeline/astra_merge.py"],
          "outputs": [ann], "cmds": [[PY, "pipeline/astra_merge.py", "all", "--match", m]]},
         {"name": "ball", "kind": "needs_astra",
-         "inputs": [src, md["p720"], f"{d}/calibration.json", ann, "pipeline/ball.py",
+         "inputs": [src, md["p720"], a("calibration"), ann, "pipeline/ball.py",
                     "pipeline/ball_image.py", "pipeline/ball_sync.py"],
-         "outputs": [f"{w}/ball.json"],
+         "outputs": [a("ball")],
          "cmds": [[PY, "pipeline/ball.py", "track", "--match", m], [PY, "pipeline/ball.py", "export", "--match", m]]},
         # pose (yolo11n-pose, per-rally cache, redone only for hits the ball stage moved), then the rules
         {"name": "shots", "kind": "needs_astra",
-         "inputs": [f"{w}/ball.json", f"{w}/players.json", f"{d}/calibration.json", "pipeline/shots.py",
+         "inputs": [a("ball"), a("players"), a("calibration"), "pipeline/shots.py",
                     f"{w}/shots/pose/*.json"],   # the pose cache (also written by its own pose step)
-         "outputs": [f"{w}/shots.json"],
+         "outputs": [a("shots")],
          "cmds": [[PY, "pipeline/shots.py", "pose", "--match", m], [PY, "pipeline/shots.py", "run", "--match", m]]},
-        {"name": "astra_endings", "kind": "astra", "inputs": [ann], "outputs": [f"{d}/astra/endings.json"],
+        {"name": "astra_endings", "kind": "astra", "inputs": [ann], "outputs": [a("endings")],
          "prep": [[PY, "pipeline/astra_endings.py", c, "--match", m] for c in ("plan", "build")],
          "todo": [PY, "pipeline/astra_endings.py", "todo", "--match", m],
          "pay": [[PY, "pipeline/astra_endings.py", "run", "--match", m]],
          "post": [[PY, "pipeline/astra_endings.py", "merge", "--match", m]]},
+        # its code: the CLI, the fusion package and the modules it runs
         {"name": "fuse", "kind": "local",
-         "inputs": (astra_inputs if have_ann else [f"{w}/rallies_local.json"]) + [
-             f"{d}/calibration.json", f"{d}/match_config.json", f"{w}/players.json", f"{w}/ball.json",
-             f"{w}/shots.json", "pipeline/fuse.py", "pipeline/score_model.py", "pipeline/model.py"],
-         "outputs": [f"{d}/match.json", f"{d}/tracks.json", f"{w}/fuse_report.md"],
+         "inputs": (astra_inputs if have_ann else [a("rallies_local")]) + [
+             a("calibration"), f"{d}/match_config.json", a("players"), a("ball"),
+             a("shots"), "pipeline/fuse.py", "pipeline/fusion/*.py", "pipeline/score_model.py",
+             "pipeline/score.py", "pipeline/model.py"],
+         "outputs": [a("match"), a("tracks"), a("fuse_report")],
          "cmds": [[SYS, "pipeline/fuse.py", "--match", m]]},
     ]
     return [dict(st, match=m) for st in table]

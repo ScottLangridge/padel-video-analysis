@@ -1,7 +1,7 @@
 """Probabilistic padel score model: an HMM over score states, one set at a time.
 
-Pure functions of per-rally observations (no file I/O); `fuse.py` builds the observations and
-writes the results. docs/PIPELINE.md "fuse" step 5 has the reasoning.
+Pure functions of per-rally observations (no file I/O); fuse (`fusion/score_fit.py`) builds the
+observations and writes the results. docs/PIPELINE.md "fuse" step 5 has the reasoning.
 
 Hidden state per set: (games A, games B, points A, points B) or DONE, plus the set's service
 order (one of the 8 orders of the 4 players, fixed for the set). Each Astra rally is one step:

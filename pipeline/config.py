@@ -100,16 +100,47 @@ def work_dir(match: str) -> Path:
     return ROOT / "work" / match
 
 
+# Stage outputs shared between stages: name -> repo-relative path ({m} = the match id). The
+# producing stage is in the comment; run.py's stage table and fuse read their paths from here.
+ARTEFACTS = {
+    "calibration_guides": "data/{m}/calibration_guides.json",  # calib_setup (or the clicks)
+    "calibration_points": "data/{m}/calibration_points.json",  # web/calibrate.html
+    "calibration": "data/{m}/calibration.json",                # calibrate
+    "overview": "data/{m}/astra/overview.json",                # astra_merge overview
+    "chunks": "data/{m}/astra/chunks.json",                    # astra_annotate plan
+    "annotations": "data/{m}/astra/annotations.json",          # astra_merge all
+    "endings": "data/{m}/astra/endings.json",                  # astra_endings merge
+    "adjudication": "data/{m}/astra/adjudication.json",        # astra_adjudicate merge
+    "match": "data/{m}/match.json",                            # fuse
+    "tracks": "data/{m}/tracks.json",                          # fuse
+    "players": "work/{m}/players.json",                        # players
+    "rallies_local": "work/{m}/rallies_local.json",            # rallies_local
+    "ball": "work/{m}/ball.json",                              # ball
+    "shots": "work/{m}/shots.json",                            # shots
+    "fuse_report": "work/{m}/fuse_report.md",                  # fuse
+}
+
+
+def artefact_rel(match: str, name: str) -> str:
+    """The repo-relative path of a stage output (ARTEFACTS), e.g. "work/<m>/players.json"."""
+    return ARTEFACTS[name].format(m=match)
+
+
+def artefact(match: str, name: str) -> Path:
+    """The absolute path of a stage output (ARTEFACTS)."""
+    return ROOT / artefact_rel(match, name)
+
+
 def _read(p: Path) -> dict | None:
     return json.loads(p.read_text()) if p.exists() else None
 
 
 def overview(match: str) -> dict | None:
-    return _read(data_dir(match) / "astra" / "overview.json")
+    return _read(artefact(match, "overview"))
 
 
 def players_json(match: str) -> dict | None:
-    return _read(work_dir(match) / "players.json")
+    return _read(artefact(match, "players"))
 
 
 def warmup_end_s(match: str) -> float | None:
@@ -190,6 +221,15 @@ def changeovers(match: str, warn=print) -> list[dict]:
                  f"players.json {[c['t_to'] for c in det]}; run `pipeline/config.py sync-changeovers`")
         return rec
     return det or []
+
+
+def set_break_changeovers(cos: list[dict], unknown_is_break: bool) -> list[dict]:
+    """The changeovers of `cos` that are set breaks: `set_break` true always, unknown (None) only
+    with unknown_is_break, false never. (fuse's score path counts unknown as a break, its no-Astra
+    rally source does not: see meta/reviews/2026-12-17-tidy/PLAN.md, deferred P-6.)"""
+    if unknown_is_break:
+        return [c for c in cos if c.get("set_break") is not False]
+    return [c for c in cos if c.get("set_break")]
 
 
 def lineups(match: str) -> list[dict]:
