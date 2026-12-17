@@ -18,7 +18,6 @@ parameters instead. Clips are kept on disk for the same reason.
 from __future__ import annotations
 
 import json
-import subprocess
 import sys
 from pathlib import Path
 
@@ -29,6 +28,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import astra  # noqa: E402
 import astra_job  # noqa: E402
 import config as C  # noqa: E402
+import media  # noqa: E402
 import model as M  # noqa: E402
 
 FPS = 4.0              # default fps (the endings pass); clips at another fps carry "_f<fps>" in their names
@@ -85,7 +85,7 @@ def pack(sizes: list[int], items: list, cap: int = MAX_FRAMES) -> list[list]:
 
 # ---------------------------------------------------------------------------- ffmpeg
 def ff(*args) -> None:
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", *map(str, args)], check=True)
+    media.ffmpeg(*args)
 
 
 def enc(fps: float = FPS) -> list:
@@ -199,9 +199,7 @@ class PanelClips:
             items.append(s)
         lst.write_text("".join(f"file '{p.resolve()}'\n" for p in items))
         ff("-f", "concat", "-safe", "0", "-i", lst, *enc(fps), out)
-        n = int(subprocess.run(["ffprobe", "-v", "error", "-count_frames", "-select_streams", "v:0",
-                                "-show_entries", "stream=nb_read_frames", "-of", "csv=p=0", str(out)],
-                               capture_output=True, text=True, check=True).stdout.strip())
+        n = int(media.probe_csv(out, "stream=nb_read_frames", count_frames=True)[0])
         if n != b["frames"]:
             out.unlink()
             raise ClipError(f"{b['id']}: clip has {n} frames, plan says {b['frames']}")

@@ -46,6 +46,7 @@ ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import config as C  # noqa: E402
 import jsonio  # noqa: E402
+import media  # noqa: E402
 
 LEDGER = ROOT / "meta/ASTRA_USAGE.md"
 MODEL = "gpt-6.3-astra"
@@ -96,10 +97,8 @@ def clip_aspect(clip: Path) -> float:
     PNG bytes) are res^2 x aspect: a 16:10 or 838x240 clip is not 16:9. DEFAULT_ASPECT if
     ffprobe fails."""
     try:
-        out = subprocess.run(["ffprobe", "-v", "error", "-select_streams", "v:0", "-show_entries",
-                              "stream=width,height,sample_aspect_ratio", "-of", "json", str(clip)],
-                             capture_output=True, text=True, check=True, timeout=30).stdout
-        st = json.loads(out)["streams"][0]
+        st = media.probe_json(clip, "stream=width,height,sample_aspect_ratio", select_streams="v:0",
+                              timeout=30)["streams"][0]
         w, h = int(st["width"]), int(st["height"])
         sar = st.get("sample_aspect_ratio") or "1:1"
         n, d = (int(x) for x in sar.split(":")) if re.fullmatch(r"\d+:\d+", sar) else (1, 1)
@@ -166,9 +165,8 @@ def build_clip(match: str, start: float, dur: float, *, source: Path | None = No
     out.parent.mkdir(parents=True, exist_ok=True)
     vf = ["-vf", f"scale=-2:{height}"] if height else []
     aud = ["-c:a", "aac", "-b:a", "64k"] if audio else ["-an"]
-    subprocess.run(["ffmpeg", "-loglevel", "error", "-y", "-ss", f"{start}", "-t", f"{dur}",
-                    "-i", str(source), *vf, "-c:v", "libx264", "-crf", "26",
-                    "-preset", "veryfast", *aud, str(out)], check=True)
+    media.ffmpeg("-ss", f"{start}", "-t", f"{dur}", "-i", source, *vf, "-c:v", "libx264", "-crf", "26",
+                 "-preset", "veryfast", *aud, out)
     return out
 
 

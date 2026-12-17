@@ -39,6 +39,7 @@ from pathlib import Path
 ROOT = Path(__file__).resolve().parents[1]
 sys.path.insert(0, str(ROOT / "pipeline"))
 import config as C  # noqa: E402
+import media  # noqa: E402  ffmpeg / ffprobe (standard library only)
 
 PY = str(ROOT / ".venv" / "bin" / "python") if (ROOT / ".venv" / "bin" / "python").exists() else sys.executable
 SYS = sys.executable
@@ -307,12 +308,12 @@ def make_proxies(m: str, dry: bool = False) -> int:
         if out.exists():
             continue
         tmp = out.with_name(out.stem + ".part" + out.suffix)
-        cmd = ["ffmpeg", "-v", "error", "-nostats", "-y", "-i", str(src), *args[k], str(tmp)]
+        cmd = media.ffmpeg_argv("-i", src, *args[k], tmp, log_flag="-v", nostats=True)
         if k == "audio" and not dry and not probe(src)["has_audio"]:
             # no sound track: a silent wav of the same length, so activity runs on motion alone
             print("  the video has no audio: writing a silent wav (activity uses motion only)")
-            cmd = ["ffmpeg", "-v", "error", "-nostats", "-y", "-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono",
-                   "-t", str(probe(src)["duration"]), "-c:a", "pcm_s16le", str(tmp)]
+            cmd = media.ffmpeg_argv("-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", probe(src)["duration"],
+                                    "-c:a", "pcm_s16le", tmp, log_flag="-v", nostats=True)
         print("  $", " ".join(cmd))
         if dry:
             continue
@@ -366,10 +367,7 @@ COURT_FILE = re.compile(r"Court(\d+)_+(\d\d)-(\d\d)-(\d{4})_+(\d\d)-(\d\d)-(\d\d
 
 
 def probe(video: Path) -> dict:
-    out = subprocess.run(["ffprobe", "-v", "error", "-show_entries",
-                          "stream=codec_type,width,height,r_frame_rate:format=duration", "-of", "json", str(video)],
-                         check=True, capture_output=True, text=True).stdout
-    j = json.loads(out)
+    j = media.probe_json(video, "stream=codec_type,width,height,r_frame_rate:format=duration")
     v = next(s for s in j["streams"] if s["codec_type"] == "video")
     num, den = (int(x) for x in v["r_frame_rate"].split("/"))
     return {"width": int(v["width"]), "height": int(v["height"]), "fps": round(num / den, 3) if den else None,
