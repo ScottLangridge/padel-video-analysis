@@ -15,7 +15,7 @@
 //   const { match, analyses } = await openMatch(id);
 //   analyses.bind(state, { canRun });          // renames to the worker; prewarm (fallback)
 //   await analyses.ready(["comparison", "insights"]);
-//   rallyChanged(match, r, change);            // after an in-place correction (ui/results.js)
+//   rallyChanged(match, r);                    // after an in-place correction (ui/results.js)
 //
 // Light on purpose: app.js imports it statically; the analysis modules load lazily.
 import { loadMatch, finishModel, readLocalOverrides, matchUrls } from "../model.js";
@@ -37,9 +37,6 @@ export async function openMatch(matchId, { worker = true } = {}) {
   const match = await loadMatch(matchId);
   return register(match, new Client(match, null));
 }
-
-/** The client of a match opened by openMatch (null otherwise). */
-export const clientOf = (match) => clients.get(match) ?? null;
 
 /**
  * A rally of `match` was changed in place (ui/results.js, after rescore): drop the memoised
@@ -215,7 +212,7 @@ class Client {
       this.gen++;
       this.asked = new Set();
       this.failed = new Set();
-      this.worker.post({ type: "rally", gen: this.gen, rallyId: r.id, snap: snapshotResult(r, REVIEW_FIELDS), recompute: true });
+      this.worker.post({ type: "rally", gen: this.gen, rallyId: r.id, snap: snapshotResult(r, REVIEW_FIELDS) });
       this.wake(true);   // waiting ready() calls ask again, in the new generation
     } else this.startPrewarm();
   }

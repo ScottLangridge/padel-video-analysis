@@ -33,7 +33,6 @@ import { fisher, binomialTest, benjaminiHochberg } from "./stats.js";
 import { isNum, clamp01, uniqClips } from "./util.js";
 
 export const CATEGORIES = ["Partnership", "Serve & return", "Formation", "Net play", "Shots", "Errors", "Pressure", "Movement & stamina"];
-export const LOW_CONFIDENCE = insightSettings().engine.lowConfidence;
 
 /** Minimum sample for a rule. */
 export const minNOf = (rule, S = insightSettings()) => Math.max(S.rules[rule?.id]?.minN ?? rule?.minN ?? S.engine.minN, S.engine.floorN);

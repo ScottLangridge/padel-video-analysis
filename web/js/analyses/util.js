@@ -239,16 +239,6 @@ export function isServeFault(match, shot) {
 /** Is this serve a service let (replayed with the same attempt number)? */
 export const isServeLet = (shot) => shot?.type === "serve" && shot.outcome === "let";
 
-/** Add stats of the same shape (counts) together, for team aggregates. */
-export function addCounts(a, b) {
-  const out = {};
-  for (const k of new Set([...Object.keys(a ?? {}), ...Object.keys(b ?? {})])) {
-    const x = a?.[k], y = b?.[k];
-    if (isNum(x) || isNum(y)) out[k] = (num(x) ?? 0) + (num(y) ?? 0);
-  }
-  return out;
-}
-
 /** Concatenate clip lists of several stats into one count stat. */
 export function mergeCount(...stats) {
   const all = stats.flatMap((st) => st?.clips ?? []);

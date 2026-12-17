@@ -5,7 +5,7 @@
 import { planKeys, computeKey } from "./jobs.js";
 
 /** The task list: [() => void], cheapest-to-skip last. */
-export function prewarmTasks(match) {
+function prewarmTasks(match) {
   return planKeys(match).map((key) => () => computeKey(match, key));
 }
 

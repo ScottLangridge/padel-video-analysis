@@ -20,11 +20,11 @@
 //   -> { type: "get", gen, keys }           send these keys (computed first if not yet)
 //   <- { type: "result", gen, key, result } one message per key
 //   <- { type: "result", gen, key, error }  report() threw (the view calls it and says why)
-//   -> { type: "rally", gen, rallyId, snap, recompute }
+//   -> { type: "rally", gen, rallyId, snap }
 //        a rally was corrected on the main thread: snap = corrections.js snapshotResult(r,
 //        REVIEW_FIELDS) after the change. Applied in place and the score re-tallied (score.js
-//        rescore), as on the main thread; with `recompute` (always sent by client.js) every
-//        key is recomputed as generation `gen` (the client asks again for what it waits for).
+//        rescore), as on the main thread; then every key is recomputed as generation `gen`
+//        (the client asks again for what it waits for).
 //   -> { type: "players", names: {P1: "Ann"} }
 //        renames (no recompute: the main thread does not recompute on a rename either)
 //
@@ -140,7 +140,7 @@ export function createWorkerHandler(post, { schedule = (fn) => setTimeout(fn, 0)
         const r = match.index.rallies.get(msg.rallyId);
         if (r) { restoreResult(r, msg.snap); rescore(match, match.pipelineScore); }
       } catch (e) { console.error("analysis worker: applying a correction failed", e); }
-      finally { if (msg.recompute) { invalidate(match); start(msg.gen); } }
+      finally { invalidate(match); start(msg.gen); }
     } else if (msg.type === "players") {
       for (const [id, name] of Object.entries(msg.names ?? {})) {
         const p = match.index.players.get(id);

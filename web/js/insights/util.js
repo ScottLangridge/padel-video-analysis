@@ -35,8 +35,6 @@ export const kn = (st) => ({ k: st?.num ?? 0, n: st?.den ?? 0 });
 export const pct = (p) => (isNum(p) ? `${Math.round(p * 100)}%` : "n/a");
 /** "9/12 (75%)" */
 export const frac = (k, n) => `${k}/${n} (${pct(n ? k / n : null)})`;
-export const fracOf = (st) => frac(st?.num ?? 0, st?.den ?? 0);
-export const plural = (n, one, many = `${one}s`) => `${n} ${n === 1 ? one : many}`;
 export const num1 = (x) => (isNum(x) ? x.toFixed(1) : "n/a");
 
 export const name = (match, id) => match?.index?.players?.get?.(id)?.name ?? (match?.players ?? []).find((p) => p.id === id)?.name ?? id ?? "?";
