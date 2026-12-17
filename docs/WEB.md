@@ -111,9 +111,10 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
   sets one canvas transform, so a layer never scales anything itself. `f.px(court)` and
   `f.px3([x, y, z])` use the model's lens-aware projection, so court lines are drawn as densified
   polylines (they curve like the picture). Events with only `court` (no `px`) are projected.
-* **Corrections.** Renaming a player writes the localStorage override layer (`model.js`
-  `saveLocalOverride`), then PATCHes that whole layer into `overrides.json` on the server. On
-  success the local layer is cleared (otherwise it would mask later hand edits forever); on
+* **Corrections.** Every edit (a rename, a result, a review answer) is saved by
+  `corrections.js persist`, the app's only writer of `overrides.json`: one queue per match, the
+  localStorage override layer first, then the server (a rename is the change
+  `{patch: {players: {P1: {name}}}}`). On success the local layer is cleared (otherwise it would mask later hand edits forever); on
   failure it stays as the fallback and a toast says why. "Reset local edits" in the Players panel
   drops it. Load problems the model survives (`match.warnings`: bad override layers, keys that
   match nothing) show as a toast, with the full list in the console.
@@ -135,11 +136,11 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
   (or confirm) the winner of the rally on screen. A correction is applied to the loaded match in
   place (`prov.<field> = manual`, the ribbon gets a white cap), the analyses are recomputed
   (`analyses/client.js rallyChanged`, in the analysis worker) and the state signal `"results"` redraws the ribbon, scoreboard, filters and card
-  (open analysis views re-render when their recomputed results arrive). It is saved like a rename (local layer, then PATCH of the whole
+  (open analysis views re-render when their recomputed results arrive). It is saved by `persist` (local layer, then PATCH of the whole
   layer). Undo (in the toast) and "Back to the detected result" must *remove* override keys:
   in an override a null deletes the field, and the server's PATCH keeps nulls. So a change is
   `{rallyId, set, remove}`; a removal reads `overrides.json`, applies the local layer and the
-  change, and PUTs it back with `If-Match` (one retry on 412). A removal the server did not get stays in the local layer as `_pending_remove` (loadMatch strips those keys from `overrides.json`; the next save replays them). Saves of one match run one at a time; a held A / B key does not repeat. The pipeline values for revert
+  change, and PUTs it back with `If-Match` (one retry on 412). A removal the server did not get stays in the local layer as `_pending_remove`, even when the layer holds nothing else (loadMatch strips those keys from `overrides.json`; the next save of any kind, a rename too, replays them). Saves of one match run one at a time; a held A / B key does not repeat. The pipeline values for revert
   are kept at load in `match.pipelineResults`. A fast review loop: filter bar "Result: Unsure
   only" (condensed playback then plays only those), watch, press A or B; the corrected rally
   leaves the playlist and playback moves on. The score follows the corrections: `commit` runs

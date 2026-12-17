@@ -175,17 +175,10 @@ export function readLocalOverrides(matchId, warnings = null) {
   }
 }
 
-/** Merge a patch into the stored local layer, e.g. {players: {P1: {name: "Scott"}}}. */
-export function saveLocalOverride(matchId, patch) {
-  const cur = readLocalOverrides(matchId) ?? { schema: "padel-overrides/1", match_id: matchId };
-  const next = mergePatch(cur, patch, { keepNulls: true });
-  globalThis.localStorage?.setItem(LOCAL_KEY(matchId), JSON.stringify(next));
-  return next;
-}
-
 /** Replace the stored local layer (null or an empty layer removes it). */
 export function writeLocalOverrides(matchId, layer) {
-  const empty = !layer || COLLECTIONS.every((c) => !layer[c] || !Object.keys(layer[c]).length) && !layer.match;
+  // A layer that only holds removals the server has not confirmed (corrections.js) is not empty.
+  const empty = !layer || COLLECTIONS.every((c) => !layer[c] || !Object.keys(layer[c]).length) && !layer.match && !layer._pending_remove;
   if (empty) globalThis.localStorage?.removeItem(LOCAL_KEY(matchId));
   else globalThis.localStorage?.setItem(LOCAL_KEY(matchId), JSON.stringify(layer));
 }

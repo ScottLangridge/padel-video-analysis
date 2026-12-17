@@ -57,7 +57,7 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 Details: meta/reviews/2026-12-17-tidy/PLAN.md "Deferred" and STATUS.md "Behaviour issues".
 - [ ] P-6 set breaks: two sources with three predicates (no-Astra mode and the score model disagree when there is no changeover record). Parked (user 2026-12-17): part of a bigger match-structure effort later.
 - [ ] P-17 run.py stage inputs miss real dependencies (players ← overview/match_config; ball ← players.json, ball_flight/verify/weights, `ball_*.py`, court.py).
-- [ ] W-1 player rename saves overrides by hand (can resurrect an unsaved revert; races a result save).
+- [x] W-1 player rename saves overrides by hand (can resurrect an unsaved revert; races a result save). Done round 2 (rename goes through corrections.js persist, the one serialised writer; also a local layer holding only a pending removal is no longer discarded as empty).
 - [x] W-5 rally text formats disagree in edge cases; W-22 stale scoreboard tooltip. Done round 2 (one pure `ui/rallytext.js` used by card, tooltip, scoreboard, toasts, review, tables; tooltip now says a correction recomputes the score).
 - [ ] A-2/A-4/A-5/A-11 latent Astra merge-safety bugs (no current output affected).
 - [ ] B-2 shared default-argument RNG in contact_grid (track not reproducible); B-12 silent skip of the proxy sync.

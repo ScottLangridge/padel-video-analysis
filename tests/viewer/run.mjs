@@ -164,6 +164,41 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
     const r2 = await corr.persist("mz", { rallyId: "R2", set: { winner_team: "A" } }, { fetchImpl: async () => { throw new TypeError("Failed to fetch"); } });
     check(r2.saved === "local" && r2.why === "server not reachable", "a failed fetch is server not reachable");
   }
+  // W-1: a rename saves through persist. A revert the server never got stays pending (even
+  // with nothing else in the local layer), and a later rename replays it instead of writing a
+  // "_pending_remove" key into overrides.json and dropping the removal.
+  {
+    const { rename } = await import("../../web/js/ui/players.js");
+    let srv = { schema: "padel-overrides/1", rallies: { R3: { winner_team: "A" } } };
+    const sent = [];
+    const ok = async (url, o = {}) => {
+      sent.push(o.method ?? "GET");
+      if ((o.method ?? "GET") === "GET") return { ok: true, status: 200, headers: { get: () => '"e1"' }, json: async () => structuredClone(srv) };
+      const body = JSON.parse(o.body);
+      srv = o.method === "PUT" ? body : { ...srv, ...body };
+      return { ok: true, status: 200 };
+    };
+    const down = async () => { throw new TypeError("Failed to fetch"); };
+    const res0 = await corr.persist("mr", { rallyId: "R3", set: {}, remove: ["winner_team"] }, { fetchImpl: down });
+    check(res0.saved === "local" && readLocalOverrides("mr")?._pending_remove?.R3?.join() === "winner_team", "a lone failed revert stays pending in the local layer");
+    const emitted = [], toasts = [];
+    const state = { emit: (e) => emitted.push(e) };
+    const pl = { id: "P2", name: "Old" };
+    const res = await rename({ id: "mr" }, state, pl, "Bea", { save: (id, ch) => corr.persist(id, ch, { fetchImpl: ok }), notify: (t) => toasts.push(t) });
+    check(res.saved === "server" && pl.name === "Bea" && srv.players?.P2?.name === "Bea", "rename saved to the server");
+    check(!srv.rallies?.R3 && !("_pending_remove" in srv) && sent.join() === "GET,PUT", `rename replays the pending revert, no annotation written (${sent}, ${JSON.stringify(srv)})`);
+    check(readLocalOverrides("mr") === null && emitted.join() === "players,players" && toasts.join() === "Renamed to Bea", "local layer cleared, labels redrawn, toast");
+    // A rename waits for a result save of the same match that is still in flight.
+    const seq = [];
+    const slow2 = async (url, o = {}) => { const b = JSON.parse(o.body ?? "{}"); seq.push(b.players ? "rename" : "result"); await new Promise((r) => setTimeout(r, 20)); return { ok: true, status: 200 }; };
+    const p1 = corr.persist("ms", { rallyId: "R1", set: { winner_team: "A" } }, { fetchImpl: slow2 });
+    const p2 = rename({ id: "ms" }, state, { id: "P1", name: "x" }, "Al", { save: (id, ch) => corr.persist(id, ch, { fetchImpl: slow2 }), notify: () => {} });
+    await Promise.all([p1, p2]);
+    check(seq.join() === "result,rename", `rename queued behind the result save (${seq})`);
+    const warn = [];
+    await rename({ id: "mt" }, state, { id: "P1", name: "x" }, "Al", { save: (id, ch) => corr.persist(id, ch, { fetchImpl: down }), notify: (t, o) => warn.push([t, o?.kind]) });
+    check(warn[0][0] === "Renamed to Al in this browser only (server not reachable)" && warn[0][1] === "warn" && readLocalOverrides("mt")?.players?.P1?.name === "Al", "rename with the server down: kept locally, warned");
+  }
   // Saves of one match are serialised: two quick saves never clear each other's edits.
   const order = [];
   const slow = async (url, o = {}) => { order.push(JSON.parse(o.body ?? "{}").rallies ? Object.keys(JSON.parse(o.body).rallies).join("+") : "?"); await new Promise((r) => setTimeout(r, 20)); return { ok: true, status: 200 }; };
