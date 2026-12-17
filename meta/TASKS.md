@@ -78,3 +78,7 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped
 - [x] astra.py delivery check from the clip's real aspect (ffprobe), not 16:9
 - [x] Tab order/groups + "More" overflow menu (ui/tabs.js); screenshots 1000-1920 px
 - [ ] Final review sweep (whole codebase, fresh eyes) + README for the user (morning summary)
+- [x] Web review #2 fixes (points-only stats, honest Insights with BH q=0.1, prewarm)
+- [x] Review queue (one-key verification → overrides)
+- [ ] First-tab-open 2–4 s: move analyses to a Web Worker (or precompute in fuse → analyses.json cache)
+- [~] Ball v3 verifier · [~] Shot-type classifier (local)
