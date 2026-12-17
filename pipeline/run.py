@@ -70,7 +70,7 @@ MOVED_CODE = {
     "rallies_local": ["pipeline/player_tracks.py", "pipeline/jsonio.py"],
     "ball": ["pipeline/ball_camera.py", "pipeline/ball_cache.py", "pipeline/ball_detect.py",
              "pipeline/ball_seeds.py", "pipeline/ball_rally.py", "pipeline/ball_export.py",
-             "pipeline/ball_params.py", "pipeline/court.py", "pipeline/schema.py", "pipeline/media.py",
+             "pipeline/ball_params.py", "pipeline/ball_config.py", "pipeline/court.py", "pipeline/schema.py", "pipeline/media.py",
              "pipeline/player_tracks.py", "pipeline/jsonio.py"],
     "shots": ["pipeline/media.py", "pipeline/player_tracks.py", "pipeline/jsonio.py"],
     "fuse": ["pipeline/schema.py", "pipeline/geometry.py", "pipeline/overrides.py", "pipeline/validation.py",

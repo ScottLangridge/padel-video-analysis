@@ -15,6 +15,7 @@ import numpy as np
 
 import media
 from ball_cache import BallCache
+from ball_config import BURNED_IN_MASKS
 from ball_camera import Camera, search_region
 from ball_params import P
 
@@ -206,9 +207,9 @@ def quality_prior(a: np.ndarray) -> np.ndarray:
 # Window caches
 # ---------------------------------------------------------------------------
 
-def detect_window(video: str, cal: dict, t0: float, t1: float, cpath: str, threads=1, prm=P, masks=()) -> str:
+def detect_window(video: str, cal: dict, t0: float, t1: float, cpath: str, threads=1, prm=P, masks=BURNED_IN_MASKS) -> str:
     """Candidates of [t0, t1) cached in cpath (skipped when present). masks: burned-in overlays
-    (config.burned_in_masks)."""
+    (ball_config.burned_in_masks)."""
     if os.path.exists(cpath):
         return cpath
     cam = Camera(cal)
@@ -230,7 +231,7 @@ def _detect_job(args):
     return p
 
 
-def detect_all(video: str, cal: dict, windows: list, cache: BallCache, workers=5, masks=()):
+def detect_all(video: str, cal: dict, windows: list, cache: BallCache, workers=5, masks=BURNED_IN_MASKS):
     """Candidates for many windows, in parallel processes (each ffmpeg + numpy on ~1 core).
     Resumable: windows with a cache file are skipped."""
     import multiprocessing as mp

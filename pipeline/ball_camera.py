@@ -5,6 +5,7 @@ import cv2
 import numpy as np
 
 import model  # canonical geometry
+from ball_config import BURNED_IN_MASKS
 from court import HL, HW
 
 DEFAULT_IMAGE_SIZE = (1920, 1080)   # source px, when the calibration does not record image_size
@@ -68,9 +69,9 @@ def apply_masks(m: np.ndarray, masks, value=0) -> np.ndarray:
     return m
 
 
-def search_region(cal: dict, cam: Camera, sky_z: float, masks=()) -> np.ndarray:
+def search_region(cal: dict, cam: Camera, sky_z: float, masks=BURNED_IN_MASKS) -> np.ndarray:
     """uint8 mask (source px): court volume mask plus the air above the court up to sky_z metres,
-    minus the overlays burnt into the video (`masks`: config.burned_in_masks)."""
+    minus the overlays burnt into the video (`masks`: ball_config.burned_in_masks)."""
     w, h = cam.size
     vol = np.array(cal["ext"]["court_volume_mask_px"], float)
     air = np.array([(sx * (HW + 0.3), y, sky_z) for sx in (-1, 1) for y in np.linspace(-6, HL + 0.3, 9)])

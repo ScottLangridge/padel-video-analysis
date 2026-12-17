@@ -349,19 +349,5 @@ def main(argv=None) -> int:
     return 0
 
 
-# --------------------------------------------------------------------------- ball stage facts
-def burned_in_masks(match: str) -> list[tuple[float, float, float, float]]:
-    """Overlays burnt into the source video (broadcaster logos), where the ball tracker must not look:
-    match_config `ball.burned_in_masks`, boxes [x0, y0, x1, y1] as fractions of the frame width and
-    height. None configured: no mask."""
-    return [tuple(b) for b in (load(match).get("ball") or {}).get("burned_in_masks") or []]
-
-
-def ball_verifier_holdout(match: str) -> tuple[str, ...]:
-    """Rally ids the ball verifier never trains or validates on (its eye-check rallies): match_config
-    `ball.verifier_holdout_rallies`."""
-    return tuple((load(match).get("ball") or {}).get("verifier_holdout_rallies") or ())
-
-
 if __name__ == "__main__":
     sys.exit(main())

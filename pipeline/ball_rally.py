@@ -20,7 +20,7 @@ import cv2
 import numpy as np
 
 import ball_flight as bf
-import config
+import ball_config
 import jsonio
 from ball_cache import BallCache, find_video, load_calibration, load_person_boxes, load_rallies, players_path, window_tag
 from ball_camera import Camera
@@ -414,7 +414,7 @@ def track_all(match: str, workers=6, ids=None, pad=1.0, verify=True) -> None:
     rallies = load_rallies(match, ids)
     cal = load_calibration(match)
     wins = [(round(r["start_s"] - pad, 2), round(r["end_s"] + pad, 2)) for r in rallies]
-    detect_all(find_video(match), cal, wins, cache, workers=workers, masks=config.burned_in_masks(match))
+    detect_all(find_video(match), cal, wins, cache, workers=workers, masks=ball_config.burned_in_masks(match))
     if verify and wins:
         # The image path needs verifier scores even for existing 3D checkpoints.
         # Only score requested windows. Leave previously fitted flights untouched.

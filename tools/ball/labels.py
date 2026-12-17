@@ -30,6 +30,8 @@ import numpy as np
 from tools.ball import ROOT
 from tools.ball.markers import viewer_markers
 
+import ball_config
+from ball_config import BURNED_IN_MASKS
 import config
 import jsonio
 from ball_camera import apply_masks
@@ -123,8 +125,8 @@ class PlayerBoxes:
         return out
 
 
-def logo_mask(h, w, masks=()):
-    """True where proposals may lie: everywhere but the burned-in overlays (config.burned_in_masks)."""
+def logo_mask(h, w, masks=BURNED_IN_MASKS):
+    """True where proposals may lie: everywhere but the burned-in overlays (ball_config.burned_in_masks)."""
     return apply_masks(np.ones((h, w), bool), masks, False)
 
 
@@ -163,7 +165,7 @@ BODY = 0.4          # score factor inside a (10 % padded) player box
 BODY_SEP = 10       # proposals on one body closer than this are duplicates
 
 
-def proposals(a, b, c, k=SHOW, boxes=(), masks=()):
+def proposals(a, b, c, k=SHOW, boxes=(), masks=BURNED_IN_MASKS):
     """Tracker-independent ball proposals in frame b: [(x, y, score, kind)], proxy px, best first.
 
     m: brightness max(G, R) above both neighbouring frames (the ball on the dark court);
@@ -172,7 +174,7 @@ def proposals(a, b, c, k=SHOW, boxes=(), masks=()):
     boxes: player boxes [(x0, y0, x1, y1)] proxy px; proposals inside one (padded 10 %) score
     x BODY and must be BODY_SEP apart on the same body. The scores of all kinds share one scale
     (the contrast of the blob, 0..255), so the best k are taken without quotas.
-    masks: burned-in overlays where no proposal may lie (config.burned_in_masks).
+    masks: burned-in overlays where no proposal may lie (ball_config.burned_in_masks).
     """
     h, w = b.shape[:2]
     valid = logo_mask(h, w, masks)
@@ -305,7 +307,7 @@ def sheets(match, split, rate=25, ids=None):
     out.mkdir(parents=True, exist_ok=True)
     frames.mkdir(parents=True, exist_ok=True)
     players = PlayerBoxes(match)
-    masks = config.burned_in_masks(match)
+    masks = ball_config.burned_in_masks(match)
     props = {}
 
     def emit(s, a, b, c):

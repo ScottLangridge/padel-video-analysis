@@ -9,7 +9,7 @@ Labels are weak, from the frozen records of the earlier tracker in work/<m>/ball
 (`label_rally`; that folder is not reproducible by the current tracker, keep it): positives are
 inliers of well-fitted flights, mid-flight and with continuous support; negatives are the other
 candidates of the same frames, far from the ball (heads, rackets, feet, shadows, people on the
-other courts). The holdout rallies (match_config `ball.verifier_holdout_rallies`) are never used.
+other courts). The holdout rallies (ball_config.verifier_holdout) are never used.
 """
 from __future__ import annotations
 
@@ -25,6 +25,7 @@ import numpy as np
 from tools.ball import ROOT
 
 import ball_flight as bf
+import ball_config
 import config
 from ball_cache import BallCache, find_video, load_calibration, load_person_boxes
 from ball_camera import Camera
@@ -150,7 +151,7 @@ def build_dataset(match: str, rallies=None, workers=4, n_max=400):
     os.makedirs(out_dir, exist_ok=True)
     recs = sorted(glob.glob(os.path.join(cache.records_v2(), "r*.json")))
     ids = [os.path.basename(p)[:-5] for p in recs]
-    holdout = config.ball_verifier_holdout(match)
+    holdout = ball_config.verifier_holdout(match)
     ids = [r for r in ids if r not in holdout]
     if rallies:
         ids = [r for r in ids if r in rallies]
@@ -252,7 +253,7 @@ def check_sheet(match: str, n=40, seed=1, out=None):
     rng = np.random.default_rng(seed)
     cache = BallCache(match)
     items = []
-    for rid in config.ball_verifier_holdout(match):
+    for rid in ball_config.verifier_holdout(match):
         with open(cache.records_v2(rid)) as fh:
             rec = json.load(fh)
         cp = cache.cands(rec["t0"], rec["t1"])
