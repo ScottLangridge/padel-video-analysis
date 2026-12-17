@@ -12,7 +12,9 @@
 
 `--match` defaults to the only `data/<m>/match_config.json` (or `$PADEL_MATCH`); per-match paths
 and overrides are read through `pipeline/config.py`. Naming a stage always reruns it. `all` reruns a
-stage only when its input is newer than its output (`tracklets` also when `calibration.json` is).
+stage only when its input is newer than its output (`tracklets` also when `calibration.json` is:
+it recomputes the foot points; the detect-time on-court filter at 1.6 m still used the calibration
+of the detection run, so a large calibration change needs a re-detection).
 Detection and appearance write one file per 60 s chunk, so an interrupted run resumes where it
 stopped.
 

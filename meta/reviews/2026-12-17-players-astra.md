@@ -36,6 +36,8 @@ point winners.
 ## HIGH
 
 ### 1. Chunk-edge fragments and duplicate rallies survive the merge (astra_merge.py:283-297, :151-165)
+**FIXED** (cc3c9f1). Pairing within 4 s plus time-matched hits (order-preserving DP), one owner per pair, both hitters kept where the calls disagree (x0.5 confidence, `hits[].alternatives`), one-call-only hits x0.7, fragments dropped when the neighbour saw that time with margin, no hit before the serve. r066, r067 and r150 are merged into r065, r068 and r151; r040 and r192 are dropped (`dropped_fragments`). r089 now has P1 serve + P4 return (both calls) + P2 volley (c14 only). The 8 s overlap stays: with this merge a 30 s overlap would add ~15 % credits for little gain. Regression test: `tests/pipeline/test_merge.py`.
+**Rally id changes:** r040, r066, r067, r150, r192 are retired (never reused; `summary.ids`). All other 195 ids are unchanged and still in time order. Spans/hits changed for r008, r033, r059, r089, r160, r166, r174, r183, r184 (merged across an overlap).
 All 5 rallies flagged `cut_by_chunk_edge` are junk that the stitcher should have merged or dropped:
 
 | id | span (s) | chunk | what it is |
@@ -64,6 +66,7 @@ similarity, not only the span. Better structurally: make the overlap larger than
 (≥ 30 s) and let each chunk own only its central part.
 
 ### 2. Astra's hitter IDs and point winners are less reliable than the clean flags suggest (data)
+**FIXED in part.** `summary.overlap_self_agreement` reports the repeat measurement with the new matching: 24 pairs, same player 17 (71 %), same team 21 (88 %), 8 one-call-only hits. Disagreements lower the confidence and keep both candidates. **DEFERRED** to the fusion owner (pipeline/fuse.py): using end/team from players.json and the ball as hard constraints.
 - Overlap self-consistency (above): two calls on the same frames agree on the player for 12 of 19
   matched hits and on the team for 16 of 19. 28 of 66 hits are reported by one call only. In c24/c25
   (4399-4401 s) the team order is inverted for 3 consecutive hits. Edges are the worst case, but this
@@ -81,6 +84,7 @@ player to the ball where ball.json exists. Keep `game_fit` as a flag only. Repor
 self-agreement as a metric in `summary`.
 
 ### 3. Hard-coded match facts in the Astra pipeline will silently produce wrong data on a new video
+**FIXED** (517bb17, 2496d78, cc3c9f1). `data/<m>/match_config.json` read through `pipeline/config.py`; `--match` everywhere (defaults to the only config). Clip source from `astra.source`, in clip names and the cache key (legacy keys still hit: zero re-spend, verified on all 33 cached chunk answers). Line-ups from players.json (`config.lineups`), `LINEUPS` gone. Prompt versions carry their player rendering: v1/v2 `fixed_teams` (what was sent), v3 `lineup` (from the line-up at the chunk). The set-3 relabel is derived per chunk from what its prompt listed vs the real line-up, team letters included (`serving_team`, `winner_team`, changeovers). `plan` refuses a chunk that holds play under two line-ups. Overview source string and conventions are generated.
 - `astra.py:39` `DEFAULT_SOURCE = work/proxy/match_360p10.mp4` is **global, not per match**, and
   `build_clip` (astra.py:89) leaves the source out of the clip name. A second match would cut clips
   from the first match's proxy. `astra_annotate.py:36` `ACTIVITY = work/activity.csv` has the same
@@ -105,6 +109,7 @@ exactly: P1+P4 vs P2+P3 from set 3). Render each chunk prompt from the line-up a
 relabel is needed. Assert that no chunk straddles a line-up change. Add `--match` everywhere.
 
 ### 4. players.py is tuned to this camera and this match's format (players.py:54-58, 686, 883-925, 1240, 1313-1325, 1475)
+**FIXED** (517bb17). Tiles and crop are derived from the calibration (`derive_tiles`: far 537..1363 x 145..421, near from y 208, crop 145 for this camera); this match pins the values its cached detections used (`match_config.json` `detect`), and new chunks record their tiles. `segment_periods` no longer assumes long periods: 10 s bins, 90 s windows with a 20 s guard, clipped at boundaries already found, plus a swap test (players reappear on the other half). `tests/pipeline/test_periods.py` interleaves set-1/set-2 footage in ~2 and ~4.5 min blocks (odd-game changes): 9/9 joins found within 20 s; the old version found 2/9 (it did find all of a gentler 2.5-6 min variant). On this match: same 2 boundaries, identical tracks for all 4 players. Naming uses the overview's `start_end`/`start_position` after its `warmup_end_s` and is checked against its clothing words (lightest/darkest/reddest: 3/3 agree, `naming` in players.json). `grab()` uses the calibrated size.
 - `TILES` (far tile 560-1360 x 100-420 px) and `CROP_Y0 = 100` are pixel boxes for this camera.
   Derive them from the calibration: project the far half and the court volume.
 - `segment_periods` assumes long end periods: windows of `PERIOD_WIN` x 30 s = 3 min on each side,
@@ -123,6 +128,7 @@ relabel is needed. Assert that no chunk straddles a line-up change. Add `--match
 ## MEDIUM
 
 ### 5. astra.py accepts partial-frame answers on the model's word (astra.py:247-274, astra_annotate.py:133-135)
+**FIXED** (2496d78). `astra.verify_delivery`: page `frame_count` sum ≥ 95 %, final page, no page error, no STOPPED/Script running marker, **and** input tokens ≥ 0.85 x the estimated image tokens above the overhead (the log alone misses exp 4: all frames fetched, 103/180 s forwarded). On all cached answers exactly the 3 known partial ones fail (exp 2, exp 4, rejected c16). Old answers are re-verified from their event logs when read.
 The only check for truncation is the model's self-reported `frames_complete`. Nothing verifies that
 the exec output ended with `pages=N`, that no `STOPPED:` line appeared, or that the number of images
 forwarded matches `dur x fps`. The JS emits all of these, and they are in `events.jsonl`, but nothing
@@ -131,6 +137,7 @@ Fix: parse the events after each call and refuse to cache unless `pages=` is pre
 count is ≥ 95 % of the expected count.
 
 ### 6. Re-spend and loop paths (astra_annotate.py:185-199, astra.py:255-264)
+**FIXED** (2496d78, cc3c9f1). At most one re-ask per chunk window (`rejected/` count); a cache key at most 2 paid attempts (`attempts.json`); 2 consecutive non-quota failures or unusable answers stop `run` (exit 4); malformed answers are cached raw with `status: malformed`; per-match flock with a cache re-check inside the lock; `run` only fills gaps unless `--upgrade`. QUOTA_RE left as is (false positives only stop the run).
 - `reject()` runs on every `run`. If the re-asked answer again reports `frames_complete: false`,
   every later `run` rejects it and pays again. There is no attempt counter. Keep a count per chunk
   in `rejected/` and stop after 1 retry.
@@ -145,18 +152,21 @@ count is ≥ 95 % of the expected count.
   run, which is safe.
 
 ### 7. Cached chunk answers are validated by start time only (astra_annotate.py:120-125)
+**FIXED** (cc3c9f1). Answers are found by window (start + duration) and, for new answers, the near team and prompt version stored in `meta`; chunk ids no longer matter, so a re-plan that renumbers reuses them.
 `answer_path` accepts a tag file whose `offset_s` equals the chunk start. A re-plan that keeps the
 start but changes `dur_s` or `near_team` reuses the stale answer. `_cut_end` is then computed
 against the new `dur_s`. `plan()` also renumbers ids. Compare the cache key (or dur, near and prompt
 version) with the plan entry.
 
 ### 8. Line-up boundaries in players.json are quantised to 30 s bins (players.py:920, :1157-1174)
+**FIXED** (517bb17). Line-up `t0`/`t1` = changeover `t_to` (1857.4, 3917.2); the changeover search is bounded by the neighbouring boundaries instead of ±3 min.
 Line-up `t0`/`t1` are the period edges (1830, 3930). The changeover intervals that were found are
 1822.4-1857.4 and 3872.2-3917.2. From 3917.2 to 3930 s, players.json still reports the set-2
 line-up, although players are already in set-3 positions. That is 13 s, and c22 starts at
 3917.5. No Astra hit fell in that window this time. Set line-up `t0` to the changeover `t_to`.
 
 ### 9. Three different times for one event
+**FIXED** (517bb17, cc3c9f1). Canonical: players.json changeover intervals, recorded in `match_config.json` `changeovers` by `config.py sync-changeovers` (set 3: 3872.2-3917.2 s, boundary 3917.2). `config.lineups`/`changeovers` serve every consumer (merge, plan, sets); the overview's 1837.5/3911.25 stay as Astra's raw observation only.
 For the set-3 changeover: `LINEUPS` uses 3905, the overview 3911.25, and players.json 3872-3917
 (line-up from 3930). For set 2: 1837.5 vs 1822-1857 (line-up from 1830). Every consumer picks a
 different one. Pick one owner (players.json `changeovers`) and derive the rest from it.
@@ -168,28 +178,34 @@ different one. Pick one owner (players.json `changeovers`) and derive the rest f
     tracker gate and the `reachable` check. Padel allows play outside the court through the side
     openings, and such players vanish from players.json rather than being flagged. Consider keeping
     them with a flag.
+    **WONTFIX for now**: keeping off-court players with a flag needs a re-detection (the detect filter drops them at 1.6 m); noted for the next detection run.
 11. `fresh()` does not track the calibration or the parameters (players.py:623, :1204, :1274).
     `stage_tracklets` recomputes the feet from the calibration, but a calibration change does not
     trigger `all`. Also, the detect-time filter at `on_court(xy, 1.6 m)` (players.py:254) uses the
     old calibration, so "no re-detection needed" (players.py:628) is only partly true.
     `provenance` records neither a calibration hash nor a code version (`pipeline/model.py` is
     currently modified in the work tree).
+    **FIXED** (517bb17): `tracklets` is stale when calibration.json is newer; provenance has `calibration_sha256` and `code` (git hash + dirty flag). The detect-time 1.6 m filter still uses the calibration of the detection run (documented).
 12. `identity_consistency` compares against prototypes built from the same assignment
     (players.py:1430). It is self-referential, as the docstring says. P4 is consistent in only
     86 % of windows, and there are 67 suspected switch runs. That is worth a still-based audit on
     the far half in sets 1-2, where black (P4) and charcoal (P2) are opponents.
+    **DEFERRED**: needs a still-based audit of the far half in sets 1-2.
 13. calibrate.py: `np.interp` in `refine_camera` (:476) assumes the projected tape `u` rises with
     court x. That is true for this camera and silently wrong for a mirrored one. `detect_net_tape`
     indexes `sig[ys, ui]` without bounds checks (:448). The mask geometry (`y_min = -9.3`,
     `wall_y_min = -7`, :366-373), `not_visible` (:640) and the overlay times `(0, 2700, 5100)` (:607)
     are specific to this camera. Derive them from the camera position and the frame edges.
+    **FIXED** (4cb1316): sorted u for np.interp, bounds check in `detect_net_tape`, `mask_geometry` derives -9.33/-7.15 (were -9.3/-7), `not_visible` computed, overlay times from `check_times`. Checked with a full run into a scratch match.
 14. astra.py: if the process dies between writing `answer.json` and `result.json` (:269-270), every
     later call raises on the missing `result.json`. Write `result.json` first, or check both.
     Clip names leave out the source (see 3).
+    **FIXED** (2496d78): result.json is written before the tag file; a dir with only answer.json is rebuilt, not re-paid; clip names carry the source.
 15. The source video stream starts at 1.342 s (audio at 0). ffmpeg `-ss` and the proxies are
     consistent (checked), but any reader that uses container PTS directly (OpenCV `POS_MSEC`, or a
     browser `<video>` on the source file) will be off by 1.34 s. Document this in ENVIRONMENT or
     SCHEMA.
+    **FIXED** (doc): meta/ENVIRONMENT.md.
 
 ## What is solid
 - Time base: proxy, source and Astra clip offsets are consistent. Hit times fall inside rallies and

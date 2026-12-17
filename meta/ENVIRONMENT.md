@@ -120,3 +120,7 @@ Findings:
   15 to 20 (4.6 frames/s). ffmpeg decoding of the 1080p source costs ~0.1 CPU-s per frame.
 - Detection cache contract (pipeline/ball.py reads it): `work/<match>/players/det/c*.npz`, key `det`,
   columns t, x0, y0, x1, y1 (source px), conf, court x, court y, truncated.
+- **Source timeline offset:** the source video stream has `start_time = 1.342 s` (audio at 0). ffmpeg
+  `-ss` and the proxies agree with each other (checked by pixel diff at 5, 1500, 4000 s: offset 0.0 s),
+  and every time in this project is on that ffmpeg timeline. A reader that uses container PTS directly
+  (OpenCV `CAP_PROP_POS_MSEC`, a browser `<video>` on the SOURCE file) is 1.34 s off; the proxies are fine.
