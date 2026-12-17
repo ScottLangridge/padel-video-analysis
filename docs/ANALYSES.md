@@ -9,7 +9,7 @@ spec `docs/SCHEMA.md`). There are two layers:
   through the shell's player. They are registered in `web/js/views/registry.js`.
 
 Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs` for the loader and
-`node tests/geometry/run.mjs` for the projection).
+`node tests/geometry/run.mjs` for the projection). `scripts/test.sh` runs every suite in the repo.
 
 ## Conventions
 

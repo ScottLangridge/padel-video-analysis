@@ -57,7 +57,8 @@ gets 403 unless `HOST` opts in to the LAN. This blocks DNS-rebinding pages. Writ
 also need a loopback client address, a loopback `Host`, an `Origin` (if sent) equal to that host,
 `Content-Type: application/json`, and a JSON object of at most 4 MB. Writes to one match are
 serialised under an in-process lock and use a unique temp file, so PATCHes never lose updates.
-Tests: `node tests/server/run.mjs` (server), `node tests/viewer/run.mjs` (playlist logic),
+Tests (all of them, plus the python suites and match validation: `scripts/test.sh`):
+`node tests/server/run.mjs` (server), `node tests/viewer/run.mjs` (playlist logic),
 `node tests/views/camera.mjs` (replay camera maths against `geometry.js`), `node tests/views/run.mjs`
 (replay rendering and Shot Explorer records on synthetic, degraded and real data),
 `node tests/viewer/share.mjs` (URL state round trip, a named playlist through the Player and back,

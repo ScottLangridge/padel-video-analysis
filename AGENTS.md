@@ -8,6 +8,9 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 **Data model:** `docs/SCHEMA.md`.
 **Prototype:** `prototype/` is a throwaway reference only (`meta/PROTOTYPE_NOTES.md`). Never reuse its data or assume its decisions.
 
+## Testing
+`scripts/test.sh` runs every suite (node, python incl. .venv, `model.py validate` on each match) and exits non-zero on any failure; run it before committing.
+
 ## Rules
 - Only GPT 6.3 Astra can watch video. Claude must not try; call Astra via `codex exec` (template in meta/ASTRA.md). Claude CAN inspect still frames (PNG/JPG) itself.
 - OpenAI credits are scarce (refresh every 5 h). Astra does ONLY work that needs video understanding: no coding, no file reading. Cache every Astra response under `work/<match>/astra/` and never re-request a cached answer.
