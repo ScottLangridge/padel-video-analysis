@@ -3,6 +3,7 @@
 // computed by the analysis worker; analyses/client.js), then mounts it on the next frame. A newer
 // show() cancels a pending mount (mount token). The URL keeps ?view (none for the Viewer).
 import { h } from "./dom.js";
+import { buildUrl } from "./urlstate.js";
 
 /**
  * views: [{id, title, builtin?, needs?, mount(el, ctx), unmount?()}], the Viewer first (builtin).
@@ -49,9 +50,7 @@ export function createViewHost({ main, views, aliases, viewerPane, viewer, playe
     viewer.setHidden(!v.builtin);
     active = v;
     tabs?.select(v.id);
-    const u = new URL(location.href);
-    if (v.id === "viewer") u.searchParams.delete("view"); else u.searchParams.set("view", v.id);
-    history.replaceState(null, "", u);
+    history.replaceState(null, "", buildUrl(location.href, { view: v.id }));   // "viewer" drops ?view
   }
 
   return { show, active: () => active, setTabs(t) { tabs = t; } };
