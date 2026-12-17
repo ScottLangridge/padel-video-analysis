@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Generate a plausible SYNTHETIC match (padel-match/1) so the web app can be built
+"""Generate a plausible SYNTHETIC match (padel-match/2) so the web app can be built
 before real pipeline output exists.
 
     python3 pipeline/synth.py                       # -> data/synthetic/match.json + tracks.json
@@ -9,10 +9,12 @@ before real pipeline output exists.
 What it simulates (deliberately simple and readable, NOT physics):
   * real padel scoring (advantage scoring, sets to 6, simple tie-break), serve rotation,
     deuce/ad serve side, ends switched after odd games
-  * first-serve faults, double faults, lets
+  * first-serve faults (with a fault reason), double faults, service lets inside the point
+    (the let serve is replayed with the same attempt number), the pre-serve bounce
   * shot sequences: serve -> return -> rallies of drives/volleys/lobs/overheads,
     team modes ("net" / "back") that flip on lobs
-  * endings: winner, out_back, out_left/out_right (side mesh), net, error
+  * endings: winner (sometimes bounce-in then out of the enclosure: still a winner), out_back /
+    out_left / out_right (back glass or side mesh hit on the fly), net, error
   * ball arcs (contact -> bounce -> optional wall -> next contact) sampled at 25 Hz,
     projected to image pixels with an approximate homography of the real Court 7 camera
   * player movement at 5 Hz: keyframes at each hit, smooth interpolation + jitter
@@ -48,7 +50,7 @@ SOURCE_VIDEO = ("assets/Court7___16-12-2026___20-00-46___21-30-17__000__"
 P_TEAM_A_WINS = 0.52
 P_FIRST_SERVE_FAULT = 0.22
 P_DOUBLE_FAULT = 0.03       # per point
-P_LET = 0.015               # per point
+P_LET_SERVE = 0.08          # per point: a service let (net cord, lands in) before a serve
 END_REASON_WEIGHTS = {      # how decided points end (double faults handled separately)
     "winner": 34, "net": 24, "out_back": 15, "out_left": 8, "out_right": 8, "error": 11,
 }
@@ -231,7 +233,7 @@ class RallyBuilder:
         u, v = self.cam.px(x, y, z)
         ev = {"id": f"{self.rid}-E{self.ecount:03d}", "type": typ, "t": t,
               "px": [round(u), round(v)], "court": [round(x, 2), round(y, 2)],
-              "z": round(z, 2) if typ in ("hit", "wall", "net") else 0.0,
+              "z": round(z, 2) if typ in ("hit", "wall", "net", "out") else 0.0,
               "rally_id": self.rid, "shot_id": shot_id, "player": None, "in": None,
               "wall": None, "confidence": round(self.rng.uniform(0.6, 0.97), 2),
               "source": "synthetic", "prov": {}, "ext": {}}
@@ -265,8 +267,8 @@ class RallyBuilder:
                 self.keys[p].append((t, x + self.rng.gauss(0, 0.25), y + self.rng.gauss(0, 0.25)))
 
     # -- the rally --
-    def build(self, ending, first_fault, last_team):
-        """ending: end_reason; last_team: team of the last hitter (None for let/double fault)."""
+    def build(self, ending, first_fault, last_team, let_serve=False):
+        """ending: end_reason; last_team: team of the last hitter (None for a double fault)."""
         rng = self.rng
         srv, steam = self.server, self.team(self.server)
         rteam = self.other(steam)
@@ -289,23 +291,33 @@ class RallyBuilder:
                 pos = (lane_x(LANE[p], self.sides[rteam], 2.4), sgn(self.sides[rteam]) * 6.6)
             self.keys[p].append((0.0, pos[0], pos[1]))
 
-        t = 1.2   # serve contact after a short preparation (ball bounce by server)
-        n_serves = 2 if (first_fault or ending == "double_fault") else 1
+        t = 1.2   # serve contact after a short preparation (the server bounces the ball first)
+        if ending == "double_fault":
+            schedule = ["fault", "fault"]
+        else:
+            schedule = ["fault", "good"] if first_fault else ["good"]
+        if let_serve:   # a service let replays that serve only, with the same attempt number
+            schedule.insert(rng.randrange(len(schedule)), "let")
         box_x = -lane_x(self.serve_side, sside, 2.5)   # diagonal box centre x
         box_sign = sgn(self.sides[rteam])
 
         # --- serves ---
-        for k in range(n_serves):
-            is_fault = (k == 0 and n_serves == 2) or ending == "double_fault"
-            is_let = ending == "let"
+        attempt = 1
+        for kind in schedule:
             contact = (serve_pos[0], serve_pos[1], 0.9)
+            # pre-serve bounce: belongs to the rally, not to the serve shot
+            pre = (serve_pos[0] + 0.25, serve_pos[1] - sgn(sside) * 0.3, 0.0)
+            self.leg(t - 0.9, (pre[0], pre[1], 1.0), t - 0.55, pre, 0.0)
+            self.leg(t - 0.55, pre, t, contact, 0.15)
+            self.add_event("bounce", t - 0.55, pre, None, pre_serve=True)
             shot = self.add_shot("serve")
+            shot["attempt"] = attempt
             self.add_event("hit", t, contact, shot["id"], player=srv)
             self.keys[srv].append((t, serve_pos[0], serve_pos[1]))
-            if is_fault:
-                kind = rng.choice(["out_back", "net", "out_back", "out_left"])
-                shot["outcome"] = kind if kind != "out_left" else M.out_side(box_x * 1.6, sside)
-                if kind == "net":
+            if kind == "fault":
+                reason = rng.choice(["long", "net", "long", "wrong_box"])
+                shot["outcome"], shot["fault_reason"] = "fault", reason
+                if reason == "net":
                     tn = t + 0.45
                     pn = (contact[0] * 0.5 + box_x * 0.3, 0.0, 0.7)
                     self.leg(t, contact, tn, pn, 0.3)
@@ -315,30 +327,30 @@ class RallyBuilder:
                     self.add_event("bounce", tn + 0.3, pb, shot["id"], **{"in": False})
                     t = tn + 0.3
                 else:
-                    if kind == "out_back":
+                    if reason == "long":
                         pb = (box_x + rng.uniform(-1.5, 1.5), box_sign * rng.uniform(7.1, 8.5), 0.0)
-                    else:
+                    else:   # wrong box: across the centre service line
                         pb = (-box_x * rng.uniform(0.3, 1.0), box_sign * rng.uniform(3, 6.5), 0.0)
                     tb = t + 0.75
                     self.leg(t, contact, tb, pb, 1.2)
                     self.add_event("bounce", tb, pb, shot["id"], **{"in": False})
                     t = tb
-                t += rng.uniform(2.5, 4.0) if k == 0 and n_serves == 2 else 0.0
+                attempt = 2
+                t += rng.uniform(2.5, 4.0)
                 continue
             # good serve (or let): bounce in the diagonal box
             pb = (box_x + rng.uniform(-1.8, 1.8), box_sign * rng.uniform(4.0, 6.7), 0.0)
             tb = t + rng.uniform(0.65, 0.85)
-            if is_let:
+            if kind == "let":
                 pn = ((contact[0] + pb[0]) / 2, 0.0, 0.85)
                 tn = t + 0.4
                 self.leg(t, contact, tn, pn, 0.4)
                 self.add_event("net", tn, pn, shot["id"])
                 self.leg(tn, pn, tb, pb, 0.3)
                 self.add_event("bounce", tb, pb, shot["id"], **{"in": True})
-                shot["outcome"] = "net"
-                self.leg(tb, pb, tb + 0.5, (pb[0], pb[1] + box_sign * 2.5, 0.8), 0.9)
-                self.key_all(tb + 0.5)
-                return tb + 1.2
+                shot["outcome"] = "let"
+                t = tb + rng.uniform(4.0, 6.0)
+                continue
             self.leg(t, contact, tb, pb, 1.0)
             self.add_event("bounce", tb, pb, shot["id"], **{"in": True})
             self.serve_t = t
@@ -469,10 +481,17 @@ class RallyBuilder:
             tb = t + rng.uniform(0.5, 0.9)
             self.leg(t, contact, tb, pb, 1.0)
             self.add_event("bounce", tb, pb, shot["id"], **{"in": True})
-            p2 = (clamp(pb[0] + rng.uniform(-1.5, 1.5), -4.9, 4.9), clamp(pb[1] + os_ * 2.5, -9.9, 9.9), 0.0)
-            self.leg(tb, pb, tb + 0.45, p2, 0.7)
-            self.add_event("bounce", tb + 0.45, p2, shot["id"], **{"in": True})
-            end = tb + 0.45
+            if rng.random() < 0.2:
+                # bounces in, then leaves the enclosure over the side wall: still the hitter's winner
+                po = (5.0 if pb[0] >= 0 else -5.0, clamp(pb[1] + os_ * 1.5, -9.5, 9.5), 3.6)
+                self.leg(tb, pb, tb + 0.6, po, 2.0)
+                self.add_event("out", tb + 0.6, po, shot["id"])
+                end = tb + 0.6
+            else:
+                p2 = (clamp(pb[0] + rng.uniform(-1.5, 1.5), -4.9, 4.9), clamp(pb[1] + os_ * 2.5, -9.9, 9.9), 0.0)
+                self.leg(tb, pb, tb + 0.45, p2, 0.7)
+                self.add_event("bounce", tb + 0.45, p2, shot["id"], **{"in": True})
+                end = tb + 0.45
         elif ending == "out_back":
             shot["outcome"] = "out_back"
             pw = (clamp(cx + rng.uniform(-3, 3), -4.8, 4.8), os_ * 10.0, rng.uniform(2.0, 3.6))
@@ -552,17 +571,13 @@ def generate(n_rallies=40, seed=42, stretch=True):
     for i in range(1, n_rallies + 1):
         rid = f"R{i:03d}"
         r = rng.random()
-        if r < P_LET:
-            ending = "let"
-        elif r < P_LET + P_DOUBLE_FAULT:
+        if r < P_DOUBLE_FAULT:
             ending = "double_fault"
         else:
             ending = rng.choices(list(END_REASON_WEIGHTS), weights=list(END_REASON_WEIGHTS.values()))[0]
         server = score.server()
         steam = score.serving_team
-        if ending == "let":
-            winner = None
-        elif ending == "double_fault":
+        if ending == "double_fault":
             winner = "B" if steam == "A" else "A"
         else:
             winner = "A" if rng.random() < P_TEAM_A_WINS else "B"
@@ -570,12 +585,12 @@ def generate(n_rallies=40, seed=42, stretch=True):
         last_team = winner if ending == "winner" else loser
         sides = dict(score.sides)
         rb = RallyBuilder(rng, cam, rid, sides, server, score.serve_side())
-        first_fault = ending not in ("double_fault", "let") and rng.random() < P_FIRST_SERVE_FAULT
-        length = rb.build(ending, first_fault, last_team)
+        first_fault = ending != "double_fault" and rng.random() < P_FIRST_SERVE_FAULT
+        length = rb.build(ending, first_fault, last_team, let_serve=rng.random() < P_LET_SERVE)
         hits = [e for e in rb.events if e["type"] == "hit"]
         rally = {
             "id": rid, "index": i, "start_t": 0.0, "end_t": length,
-            # deciding serve: the good serve; for a double fault the 2nd serve; for a let the let serve
+            # deciding serve: the last serve (the good one, or the 2nd fault of a double fault)
             "serve_t": rb.serve_t if rb.serve_t is not None else hits[-1]["t"],
             "server": server, "serving_team": steam, "sides": sides,
             "winner_team": winner, "end_reason": ending,

@@ -35,12 +35,18 @@ export const PLAYER_COLOURS = { P1: "#e6553a", P2: "#f2a93b", P3: "#3a8fe6", P4:
 
 export const OUTCOME_LABELS = {
   in: "In", winner: "Winner", net: "Net",
-  out_left: "Out left", out_right: "Out right", out_back: "Out back", unknown: "?",
+  out_left: "Out left", out_right: "Out right", out_back: "Out back",
+  fault: "Fault", let: "Let (serve replayed)", unknown: "?",
+};
+
+export const FAULT_REASON_LABELS = {
+  net: "Net", long: "Long", wrong_box: "Wrong box", wall_first: "Wall before bounce",
+  mesh: "Fence after bounce", foot_fault: "Foot fault", other: "Other", unknown: "?",
 };
 
 export const END_REASON_LABELS = {
   winner: "Winner", error: "Error", out_left: "Out left", out_right: "Out right",
-  out_back: "Out back", net: "Net", double_fault: "Double fault", let: "Let", unknown: "?",
+  out_back: "Out back", net: "Net", double_fault: "Double fault", let: "Let (point replayed)", unknown: "?",
 };
 
 // Paths the app fetches (served by src/server.js from the repo root).

@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""Canonical match data model (padel-match/1). The spec is docs/SCHEMA.md.
+"""Canonical match data model (padel-match/2). The spec is docs/SCHEMA.md.
 
 Stdlib only, so it runs with any python3 (venv or system).
 
@@ -10,7 +10,10 @@ Contents
   * load_match / save_match   (match.json + tracks.json sidecar)
   * apply_overrides           (overrides.json merge, identical rules to web/js/model.js)
   * validate                  (lightweight structural + consistency checks)
-  * Geometry: homography helpers, court_from_px, px_from_court, depth_zone
+  * normalise                 (derived fields both loaders agree on: event.rally_id, serve attempts,
+                               rally summaries; identical rules to web/js/model.js)
+  * Geometry: the canonical lens-aware projection (court_from_px, px_from_court, px_from_court3d,
+    court_from_px_at_height); web/js/geometry.js is its port
 
 CLI
   python3 pipeline/model.py validate data/synthetic/match.json [--overrides]
@@ -27,7 +30,8 @@ import sys
 from dataclasses import dataclass, field
 from typing import Any, Optional
 
-SCHEMA = "padel-match/1"
+SCHEMA = "padel-match/2"
+OLD_SCHEMAS = ("padel-match/1",)     # upgrade() converts these
 TRACKS_SCHEMA = "padel-tracks/1"
 OVERRIDES_SCHEMA = "padel-overrides/1"
 
@@ -59,7 +63,12 @@ END_REASONS = ("winner", "error", "out_left", "out_right", "out_back", "net",
                "double_fault", "let", "unknown")
 SHOT_TYPES = ("serve", "forehand", "backhand", "volley", "smash", "bandeja",
               "vibora", "lob", "other", "unknown")
-SHOT_OUTCOMES = ("in", "out_left", "out_right", "out_back", "net", "winner", "unknown")
+# Rally shots: in | winner | net | out_*. Serves: in | winner (ace) | fault | let.
+SHOT_OUTCOMES = ("in", "out_left", "out_right", "out_back", "net", "winner", "fault", "let", "unknown")
+ERROR_OUTCOMES = ("out_left", "out_right", "out_back", "net")
+FAULT_REASONS = ("net", "long", "wrong_box", "wall_first", "mesh", "foot_fault", "other", "unknown")
+SUMMARY_FIELDS = ("serve_t", "server", "serving_team", "last_hitter")
+POINT_LABELS = ("0", "15", "30", "40", "AD")
 EVENT_TYPES = ("hit", "bounce", "wall", "net", "out")       # stored types
 WALLS = ("back_glass", "side_glass", "side_mesh", "unknown")
 SEGMENT_KINDS = ("warmup", "play", "dead", "changeover", "break", "unknown")
@@ -142,7 +151,8 @@ class Calibration(_Record):
     H_court_to_px: Optional[list] = None
     keypoints: list = field(default_factory=list)   # [{name, px, court}]
     reprojection_error_px: Optional[float] = None
-    distortion: Optional[dict] = None
+    distortion: Optional[dict] = None    # lens model: {model, K, dist, fold_radius, H_undistorted_px_to_court, ...}
+    camera: Optional[dict] = None        # 3D pose: {rvec, tvec} (uses distortion.K)
     source: Optional[str] = None
     confidence: Optional[float] = None
     ext_unknown: dict = field(default_factory=dict, repr=False)
@@ -164,12 +174,12 @@ class Player(_Record):
 class Rally(_Record):
     id: str = ""
     index: int = 0
-    start_t: float = 0.0
-    end_t: float = 0.0
+    start_t: Optional[float] = None          # required; None only so validate can flag it
+    end_t: Optional[float] = None
     serve_t: Optional[float] = None          # summary (derivable from shots)
     server: Optional[str] = None             # summary
     serving_team: Optional[str] = None       # summary
-    sides: dict = field(default_factory=lambda: {"A": "near", "B": "far"})
+    sides: Optional[dict] = None             # {"A": "near"|"far", "B": ...}; None = unknown
     winner_team: Optional[str] = None
     end_reason: str = "unknown"
     last_hitter: Optional[str] = None        # summary
@@ -189,6 +199,8 @@ class Shot(_Record):
     index: int = 0
     type: str = "unknown"
     outcome: str = "unknown"
+    attempt: Optional[int] = None            # serves only: 1 or 2 (a let serve keeps its attempt)
+    fault_reason: Optional[str] = None       # serves with outcome "fault" only
     confidence: Optional[float] = None
     source: Optional[str] = None
     prov: dict = field(default_factory=dict)
@@ -210,6 +222,7 @@ class Event(_Record):
     # `in` is a Python keyword, so the attribute is `in_` and the JSON key is "in".
     in_: Optional[bool] = None       # bounce only
     wall: Optional[str] = None       # wall only
+    pre_serve: Optional[bool] = None  # bounce only: the server's bounce before an underhand serve
     confidence: Optional[float] = None
     source: Optional[str] = None
     prov: dict = field(default_factory=dict)
@@ -586,14 +599,31 @@ def out_side(x_wall: float, hitter_side: str) -> str:
 
 # ---------------------------------------------------------------------------
 # Overrides (SCHEMA.md §12). Works on plain dicts, before dataclass conversion.
+# web/js/model.js applyOverrides implements the same steps; tests/model checks they agree.
 # ---------------------------------------------------------------------------
 
 _COLLECTIONS = ("players", "rallies", "shots", "events", "segments")
 
+# A patch for an id that matches no record creates one only if it has these keys.
+REQUIRED_TO_CREATE = {
+    "players": ("team",),
+    "rallies": ("start_t", "end_t"),
+    "shots": ("rally_id",),
+    "events": ("type", "t"),
+    "segments": ("t0", "t1", "kind"),
+}
 
-def _seg_key(seg: dict) -> str:
-    """Segments have no id; they are keyed by t0 rendered as a string (e.g. "1234.2")."""
-    return f"{float(seg['t0']):g}"
+
+def num_key(t: float) -> str:
+    """A time as an override key: the shortest decimal that round-trips, without a trailing ".0".
+    Same string as JS String(Number(t)) for any time a match can hold (0 or >= 1e-4 s, < 1e16 s)."""
+    s = repr(float(t))
+    return s[:-2] if s.endswith(".0") else s
+
+
+def segment_key(seg: dict) -> str:
+    """Override key of a segment: its rally_id for play segments, else its t0 (num_key)."""
+    return seg["rally_id"] if seg.get("rally_id") else num_key(seg["t0"])
 
 
 def _merge_patch(target: Any, patch: Any) -> Any:
@@ -612,50 +642,80 @@ def _merge_patch(target: Any, patch: Any) -> Any:
     return target
 
 
-def apply_overrides(match: dict, overrides: dict) -> dict:
-    """Return a new match dict with an overrides layer applied (input untouched)."""
-    m = copy.deepcopy(match)
+def apply_overrides(match: dict, overrides: dict, warnings: Optional[list] = None) -> dict:
+    """Return a new match dict with an overrides layer applied (input untouched).
+
+    Problems (a malformed layer, ids that match nothing, incomplete new records) never raise:
+    the offending part is skipped and a message is appended to `warnings` if given.
+    Track arrays are shared with the input, not copied (overrides never touch them).
+    """
+    warn = (warnings.append if warnings is not None else (lambda msg: None))
+    m = {k: v for k, v in match.items() if k != "tracks"}
+    m = copy.deepcopy(m)
+    m["tracks"] = match.get("tracks")
     if not overrides:
+        return m
+    if not isinstance(overrides, dict):
+        warn("overrides: layer is not a JSON object; ignored")
         return m
     manual = {"source": "manual", "confidence": 1.0}
 
-    def keyed(coll):
-        key = _seg_key if coll == "segments" else (lambda r: r["id"])
-        return {key(r): r for r in m.get(coll, [])}
+    def patches_of(coll):
+        p = overrides.get(coll)
+        if p is None:
+            return {}
+        if not isinstance(p, dict):
+            warn(f"overrides: {coll} must be an object keyed by id; ignored")
+            return {}
+        out = {}
+        for k, v in p.items():
+            if v is not None and not isinstance(v, dict):
+                warn(f"overrides: {coll}.{k} must be an object or null; ignored")
+                continue
+            out[k] = v
+        return out
+
+    layers = {c: patches_of(c) for c in _COLLECTIONS}
 
     # Shot sugar: shots.<id>.player -> the shot's hit event.
-    shot_patches = dict(overrides.get("shots") or {})
-    event_patches = dict(overrides.get("events") or {})
-    for sid, patch in list(shot_patches.items()):
+    for sid, patch in list(layers["shots"].items()):
         if isinstance(patch, dict) and "player" in patch:
             patch = dict(patch)
             pid = patch.pop("player")
-            shot_patches[sid] = patch
+            layers["shots"][sid] = patch
             hit = next((e for e in m.get("events", [])
                         if e.get("shot_id") == sid and e.get("type") == "hit"), None)
             if hit:
-                ep = dict(event_patches.get(hit["id"]) or {})
+                ep = dict(layers["events"].get(hit["id"]) or {})
                 ep["player"] = pid
-                event_patches[hit["id"]] = ep
-    layers = {**{c: overrides.get(c) or {} for c in _COLLECTIONS},
-              "shots": shot_patches, "events": event_patches}
+                layers["events"][hit["id"]] = ep
+            else:
+                warn(f"overrides: shots.{sid}.player: the shot has no hit event; ignored")
 
     deleted = {"rallies": set(), "shots": set()}
     for coll in _COLLECTIONS:
-        recs = keyed(coll)
+        key = segment_key if coll == "segments" else (lambda r: r["id"])
+        recs = {key(r): r for r in m.get(coll, [])}
         for rid, patch in layers[coll].items():
             if patch is None:
                 if rid in recs:
                     del recs[rid]
                     if coll in deleted:
                         deleted[coll].add(rid)
+                else:
+                    warn(f"overrides: {coll}.{rid} (delete) matches no record")
                 continue
             if rid in recs:
                 rec = _merge_patch(recs[rid], patch)
             else:
+                missing = [k for k in REQUIRED_TO_CREATE[coll] if patch.get(k) is None]
+                if missing:
+                    warn(f"overrides: {coll}.{rid} matches no record and lacks {', '.join(missing)} "
+                         f"to create one; skipped")
+                    continue
                 rec = _merge_patch({} if coll == "segments" else {"id": rid}, patch)
             if coll != "segments":
-                prov = rec.setdefault("prov", {}) or {}
+                prov = rec.get("prov") or {}
                 for k in patch:
                     if not k.startswith("_") and k not in ("prov", "id"):
                         prov[k] = dict(manual)
@@ -665,7 +725,9 @@ def apply_overrides(match: dict, overrides: dict) -> dict:
 
     # Cascading deletes.
     if deleted["rallies"]:
-        m["shots"] = [s for s in m["shots"] if s.get("rally_id") not in deleted["rallies"]]
+        gone = {s["id"] for s in m["shots"] if s.get("rally_id") in deleted["rallies"]}
+        deleted["shots"] |= gone
+        m["shots"] = [s for s in m["shots"] if s["id"] not in gone]
         m["events"] = [e for e in m["events"] if e.get("rally_id") not in deleted["rallies"]]
         for seg in m["segments"]:          # its play window becomes dead time
             if seg.get("rally_id") in deleted["rallies"]:
@@ -674,13 +736,73 @@ def apply_overrides(match: dict, overrides: dict) -> dict:
     if deleted["shots"]:
         m["events"] = [e for e in m["events"] if e.get("shot_id") not in deleted["shots"]]
 
-    # Keep chronological order.
-    m["rallies"].sort(key=lambda r: r.get("start_t", 0))
-    m["events"].sort(key=lambda e: e.get("t", 0))
-    m["segments"].sort(key=lambda s: s.get("t0", 0))
+    # Keep chronological order (stable; records without a time keep their place at the end).
+    inf = float("inf")
+    m["rallies"].sort(key=lambda r: inf if r.get("start_t") is None else r["start_t"])
+    m["events"].sort(key=lambda e: inf if e.get("t") is None else e["t"])
+    m["segments"].sort(key=lambda s: inf if s.get("t0") is None else s["t0"])
 
     if overrides.get("match"):
-        _merge_patch(m, overrides["match"])
+        if isinstance(overrides["match"], dict):
+            _merge_patch(m, {k: v for k, v in overrides["match"].items() if k not in _COLLECTIONS + ("tracks",)})
+        else:
+            warn("overrides: match must be an object; ignored")
+    return m
+
+
+# ---------------------------------------------------------------------------
+# Normalise: derived fields that both loaders fill the same way (SCHEMA.md §5, §6, §9).
+# web/js/model.js hydrate() applies the same rules.
+# ---------------------------------------------------------------------------
+
+def is_serve_fault(shot: dict) -> bool:
+    return shot.get("type") == "serve" and (shot.get("outcome") == "fault" or shot.get("outcome") in ERROR_OUTCOMES)
+
+
+def normalise(m: dict) -> dict:
+    """In place: event.rally_id from its shot; serve attempts where missing; rally summaries.
+
+    Summary priority per field: a manual override (prov[field].source == "manual") > the value
+    derived from the shots > the stored pipeline value.
+    """
+    shots = {s.get("id"): s for s in m.get("shots", [])}
+    for e in m.get("events", []):
+        s = shots.get(e.get("shot_id"))
+        if s is not None:
+            e["rally_id"] = s.get("rally_id")
+    hits = {}
+    for e in m.get("events", []):
+        if e.get("type") == "hit" and e.get("shot_id") in shots and e["shot_id"] not in hits:
+            hits[e["shot_id"]] = e
+    teams = {p.get("id"): p.get("team") for p in m.get("players", [])}
+    by_rally = {}
+    for s in m.get("shots", []):
+        by_rally.setdefault(s.get("rally_id"), []).append(s)
+    for r in m.get("rallies", []):
+        ss = sorted(by_rally.get(r.get("id"), []), key=lambda s: s.get("index") or 0)
+        attempt = 1
+        for s in ss:
+            if s.get("type") != "serve":
+                continue
+            if s.get("attempt") is None:
+                s["attempt"] = attempt
+            if is_serve_fault(s):
+                attempt = min(2, s["attempt"] + 1)
+            elif s.get("outcome") != "let":
+                attempt = s["attempt"]
+        serves = [s for s in ss if s.get("type") == "serve"]
+        deciding = hits.get(serves[-1]["id"]) if serves else None
+        last = hits.get(ss[-1]["id"]) if ss else None
+        derived = {"serve_t": deciding and deciding.get("t"),
+                   "server": deciding and deciding.get("player"),
+                   "last_hitter": last and last.get("player")}
+        prov = r.get("prov") or {}
+        manual = lambda f: (prov.get(f) or {}).get("source") == "manual"
+        for f, v in derived.items():
+            if not manual(f) and v is not None:
+                r[f] = v
+        if not manual("serving_team") and teams.get(r.get("server")):
+            r["serving_team"] = teams[r["server"]]
     return m
 
 
@@ -688,14 +810,30 @@ def apply_overrides(match: dict, overrides: dict) -> dict:
 # Load / save
 # ---------------------------------------------------------------------------
 
-def load_match_dict(path: str, overrides: bool | str = True, tracks: bool = True) -> dict:
+def upgrade(m: dict) -> dict:
+    """In place: convert an older match dict to the current schema (SCHEMA.md §14)."""
+    if m.get("schema") == "padel-match/1":
+        # v1 stored a service let as its own rally (end_reason "let", last serve outcome "net")
+        # and had no serve attempts; v2 keeps service lets inside the point. Old let rallies stay
+        # as they are (a let rally replays the point) and attempts are derived by normalise().
+        cal = m.get("calibration")
+        if cal is not None:
+            cal.setdefault("camera", None)
+        m["schema"] = SCHEMA
+    return m
+
+
+def load_match_dict(path: str, overrides: bool | str = True, tracks: bool = True,
+                    derive: bool = True, warnings: Optional[list] = None) -> dict:
     """Load match.json as a dict, plus the tracks sidecar and overrides.json.
 
     overrides: True = use <dir>/overrides.json if present; a path = that file; False = none.
+    derive: apply normalise() (derived fields, summaries). validate() wants derive=False.
+    warnings: list that collects override problems (bad JSON, unmatched ids, ...).
     """
     base = os.path.dirname(os.path.abspath(path))
     with open(path, encoding="utf-8") as fh:
-        m = json.load(fh)
+        m = upgrade(json.load(fh))
     if tracks and not m.get("tracks") and (m.get("sidecars") or {}).get("tracks"):
         tp = os.path.join(base, m["sidecars"]["tracks"])
         if os.path.exists(tp):
@@ -704,14 +842,22 @@ def load_match_dict(path: str, overrides: bool | str = True, tracks: bool = True
     if overrides:
         op = overrides if isinstance(overrides, str) else os.path.join(base, "overrides.json")
         if os.path.exists(op):
-            with open(op, encoding="utf-8") as fh:
-                m = apply_overrides(m, json.load(fh))
-    return m
+            try:
+                with open(op, encoding="utf-8") as fh:
+                    layer = json.load(fh)
+            except ValueError as e:
+                layer = None
+                if warnings is not None:
+                    warnings.append(f"overrides: {op} is not valid JSON ({e}); ignored")
+            if layer is not None:
+                m = apply_overrides(m, layer, warnings)
+    return normalise(m) if derive else m
 
 
-def load_match(path: str, overrides: bool | str = True, tracks: bool = True) -> Match:
-    """Load match.json (+ sidecars + overrides) into a Match dataclass."""
-    return Match.from_dict(load_match_dict(path, overrides, tracks))
+def load_match(path: str, overrides: bool | str = True, tracks: bool = True,
+               warnings: Optional[list] = None) -> Match:
+    """Load match.json (+ sidecars + overrides, normalised) into a Match dataclass."""
+    return Match.from_dict(load_match_dict(path, overrides, tracks, warnings=warnings))
 
 
 def save_match(match: Match | dict, path: str, tracks_sidecar: bool = True, indent=None) -> None:
@@ -797,10 +943,21 @@ def validate(match: Match | dict) -> list:
                 if math.hypot(x - court[0], y - court[1]) > 0.05:
                     err("calibration matrices are not inverses of each other")
                     break
+        d = cal.get("distortion")
+        if d:
+            if not all(d.get(k) for k in ("K", "dist", "H_undistorted_px_to_court", "H_court_to_undistorted_px")):
+                err("calibration.distortion needs K, dist, H_undistorted_px_to_court and H_court_to_undistorted_px")
+            else:
+                for court in ([0, 0], [-5, -6.95], [5, 6.95]):
+                    if math.hypot(*(a - b for a, b in zip(court_from_px(cal, px_from_court(cal, court)), court))) > 0.05:
+                        err("calibration.distortion matrices are not inverses of each other")
+                        break
+        if cal.get("camera") and not d:
+            err("calibration.camera needs calibration.distortion (for K)")
 
     # rallies
     rallies = {}
-    prev = -1.0
+    prev, prev_end = -math.inf, -math.inf
     for r in m.get("rallies", []):
         rid = r.get("id")
         w = f"rally {rid}"
@@ -808,18 +965,31 @@ def validate(match: Match | dict) -> list:
             err(f"duplicate rally id {rid}")
         rallies[rid] = r
         in_time(r.get("start_t"), w); in_time(r.get("end_t"), w); in_time(r.get("serve_t"), w)
-        if r.get("start_t", 0) > r.get("end_t", 0):
-            err(f"{w}: start_t > end_t")
-        if r.get("start_t", 0) < prev:
-            warn(f"{w}: rallies not ordered by start_t")
-        prev = r.get("start_t", 0)
+        st, et = r.get("start_t"), r.get("end_t")
+        if not isinstance(st, (int, float)) or not isinstance(et, (int, float)):
+            err(f"{w}: start_t and end_t are required numbers")
+        else:
+            if st > et:
+                err(f"{w}: start_t > end_t")
+            if st < prev:
+                warn(f"{w}: rallies not ordered by start_t")
+            elif st < prev_end - 1e-6:
+                warn(f"{w}: overlaps the previous rally (starts {st}, previous ends {prev_end})")
+            prev, prev_end = st, max(prev_end, et)
+        sb = r.get("score_before")
+        if sb:
+            for pt in sb.get("points") or []:
+                if not (pt in POINT_LABELS or (isinstance(pt, int) and not isinstance(pt, bool) and pt >= 0)):
+                    err(f"{w}.score_before.points: {pt!r} is not one of {POINT_LABELS} or a tie-break integer")
         enum(r.get("winner_team"), TEAMS, f"{w}.winner_team")
         enum(r.get("serving_team"), TEAMS, f"{w}.serving_team")
         enum(r.get("end_reason"), END_REASONS, f"{w}.end_reason", nullable=False)
         if r.get("server") is not None and r["server"] not in players:
             err(f"{w}: unknown server {r['server']}")
-        sides = r.get("sides") or {}
-        if sorted(sides.values()) != ["far", "near"] or set(sides) != {"A", "B"}:
+        sides = r.get("sides")
+        if sides is None:
+            warn(f"{w}: sides unknown (loaders fall back to the court half of the serve)")
+        elif sorted(sides.values()) != ["far", "near"] or set(sides) != {"A", "B"}:
             err(f"{w}: sides must map A and B to near/far, got {sides}")
         check_prov(r, w)
 
@@ -835,6 +1005,19 @@ def validate(match: Match | dict) -> list:
             err(f"{w}: unknown rally_id {s.get('rally_id')}")
         enum(s.get("type"), SHOT_TYPES, f"{w}.type", nullable=False)
         enum(s.get("outcome"), SHOT_OUTCOMES, f"{w}.outcome", nullable=False)
+        enum(s.get("fault_reason"), FAULT_REASONS, f"{w}.fault_reason")
+        if s.get("type") == "serve":
+            if s.get("attempt") not in (None, 1, 2):
+                err(f"{w}.attempt must be 1, 2 or null")
+            if s.get("outcome") in ERROR_OUTCOMES:
+                warn(f"{w}: serve outcome {s['outcome']!r}: write outcome 'fault' with a fault_reason")
+        else:
+            if s.get("outcome") in ("fault", "let"):
+                err(f"{w}: outcome {s['outcome']!r} is for serves only")
+            if s.get("attempt") is not None:
+                err(f"{w}: attempt is for serves only")
+        if s.get("fault_reason") is not None and s.get("outcome") != "fault":
+            warn(f"{w}: fault_reason set but outcome is {s.get('outcome')!r}")
         check_prov(s, w)
 
     # events
@@ -854,8 +1037,8 @@ def validate(match: Match | dict) -> list:
         if e.get("shot_id") is not None:
             if e["shot_id"] not in shots:
                 err(f"{w}: unknown shot_id {e['shot_id']}")
-            elif shots[e["shot_id"]].get("rally_id") != e.get("rally_id"):
-                err(f"{w}: rally_id differs from its shot's rally")
+            elif e.get("rally_id") is not None and shots[e["shot_id"]].get("rally_id") != e["rally_id"]:
+                warn(f"{w}: stored rally_id differs from its shot's rally (the shot's wins)")
         if e.get("type") == "hit":
             if e.get("player") not in players:
                 err(f"{w}: hit without valid player")
@@ -863,34 +1046,34 @@ def validate(match: Match | dict) -> list:
                 hits_per_shot[e["shot_id"]] = hits_per_shot.get(e["shot_id"], 0) + 1
         if e.get("type") == "wall":
             enum(e.get("wall"), WALLS, f"{w}.wall")
+        if e.get("pre_serve") and (e.get("type") != "bounce" or e.get("shot_id") is not None):
+            warn(f"{w}: pre_serve is for bounces with shot_id null")
         for k in ("px", "court"):
             v = e.get(k)
             if v is not None and (not isinstance(v, list) or len(v) != 2):
                 err(f"{w}.{k} must be [x, y] or null")
         r = rallies.get(e.get("rally_id"))
-        if r and e.get("t") is not None and not (r["start_t"] - 0.5 <= e["t"] <= r["end_t"] + 0.5):
+        if (r and e.get("t") is not None and isinstance(r.get("start_t"), (int, float))
+                and isinstance(r.get("end_t"), (int, float))
+                and not (r["start_t"] - 0.5 <= e["t"] <= r["end_t"] + 0.5)):
             warn(f"{w}: t={e['t']} outside its rally window")
         check_prov(e, w)
     for sid in shots:
-        if hits_per_shot.get(sid, 0) != 1:
-            err(f"shot {sid}: needs exactly one hit event, has {hits_per_shot.get(sid, 0)}")
+        n = hits_per_shot.get(sid, 0)
+        if n > 1:
+            err(f"shot {sid}: has {n} hit events, at most one allowed")
+        elif n == 0:
+            warn(f"shot {sid}: no hit event (hitter and time unknown)")
 
-    # summary consistency
-    hit_by_shot = {e["shot_id"]: e for e in m.get("events", [])
-                   if e.get("type") == "hit" and e.get("shot_id")}
-    by_rally = {}
-    for s in shots.values():
-        by_rally.setdefault(s.get("rally_id"), []).append(s)
-    for rid, ss in by_rally.items():
-        ss.sort(key=lambda s: s.get("index", 0))
-        r = rallies.get(rid)
-        if not r:
-            continue
-        first, last = hit_by_shot.get(ss[0]["id"]), hit_by_shot.get(ss[-1]["id"])
-        if ss[0].get("type") == "serve" and first and r.get("server") and first.get("player") != r["server"]:
-            warn(f"rally {rid}: server {r['server']} != serve hitter {first.get('player')}")
-        if last and r.get("last_hitter") and last.get("player") != r["last_hitter"]:
-            warn(f"rally {rid}: last_hitter {r['last_hitter']} != last shot hitter {last.get('player')}")
+    # summary consistency: stored summaries vs what normalise() derives from the shots
+    sub = copy.deepcopy({k: m.get(k, []) for k in ("players", "rallies", "shots", "events")})
+    derived = {r.get("id"): r for r in normalise(sub)["rallies"]}
+    for rid, r in rallies.items():
+        dr = derived.get(rid) or {}
+        for f in SUMMARY_FIELDS:
+            if r.get(f) is not None and dr.get(f) != r.get(f):
+                warn(f"rally {rid}: stored {f} {r.get(f)!r} != {dr.get(f)!r} derived from its shots "
+                     f"(the loaders use the derived value)")
 
     # segments
     segs = m.get("segments", [])
@@ -901,6 +1084,12 @@ def validate(match: Match | dict) -> list:
             warn(f"segment gap/overlap at t={t} (next t0={s.get('t0')})")
         if s.get("kind") == "play" and s.get("rally_id") not in rallies:
             warn(f"play segment at {s.get('t0')} has unknown rally_id {s.get('rally_id')}")
+        elif s.get("kind") == "play":
+            r = rallies[s["rally_id"]]
+            if (isinstance(r.get("start_t"), (int, float)) and isinstance(r.get("end_t"), (int, float))
+                    and (abs(s.get("t0", 0) - r["start_t"]) > 0.5 or abs(s.get("t1", 0) - r["end_t"]) > 0.5)):
+                warn(f"play segment {s.get('t0')}..{s.get('t1')} does not match rally {r['id']} "
+                     f"({r['start_t']}..{r['end_t']})")
         t = s.get("t1", t)
     if segs and dur != math.inf and abs(t - dur) > 0.5:
         warn(f"segments end at {t}, duration is {dur}")
@@ -930,8 +1119,9 @@ def _main(argv):
     if len(argv) < 3 or argv[1] != "validate":
         print(__doc__)
         return 2
-    m = load_match_dict(argv[2], overrides="--overrides" in argv)
-    issues = validate(m)
+    ov_warnings = []
+    m = load_match_dict(argv[2], overrides="--overrides" in argv, derive=False, warnings=ov_warnings)
+    issues = [("warning", w) for w in ov_warnings] + validate(m)
     for level, msg in issues:
         print(f"{level.upper():8} {msg}")
     n_err = sum(1 for lv, _ in issues if lv == "error")

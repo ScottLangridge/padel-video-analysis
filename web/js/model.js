@@ -11,7 +11,15 @@
 import { zoneOf, courtHalf, DATA_BASE, PLAYER_COLOURS, TEAM_NAMES } from "./config.js";
 import * as geo from "./geometry.js";
 
+export const SCHEMA = "padel-match/2";
 const COLLECTIONS = ["players", "rallies", "shots", "events", "segments"];
+// A patch for an id that matches no record creates one only if it has these keys.
+const REQUIRED_TO_CREATE = {
+  players: ["team"], rallies: ["start_t", "end_t"], shots: ["rally_id"],
+  events: ["type", "t"], segments: ["t0", "t1", "kind"],
+};
+const ERROR_OUTCOMES = ["out_left", "out_right", "out_back", "net"];
+const isObj = (x) => x !== null && typeof x === "object" && !Array.isArray(x);
 const LOCAL_KEY = (id) => `padel.overrides.${id}`;
 
 // ---------------------------------------------------------------------------
@@ -35,17 +43,21 @@ export async function loadMatch(matchId, opts = {}) {
     const side = await fetchJson(`${base}/${raw.sidecars.tracks}`);
     raw.tracks = side?.groups ?? null;
   }
+  // Override layers never make the load fail: a broken layer is skipped with a warning.
+  const warnings = [];
   const layers = [];
   if (opts.overrides !== false) {
-    const ov = await fetchJson(`${base}/overrides.json`);
-    if (ov) layers.push(ov);
+    try {
+      const ov = await fetchJson(`${base}/overrides.json`);
+      if (ov) layers.push(ov);
+    } catch (e) { warnings.push(`overrides.json could not be read (${e.message}); ignored`); }
   }
   if (opts.local !== false) {
-    const lo = readLocalOverrides(matchId);
+    const lo = readLocalOverrides(matchId, warnings);
     if (lo) layers.push(lo);
   }
   layers.push(...(opts.extraOverrides ?? []));
-  return buildModel(raw, { overrides: layers });
+  return buildModel(raw, { overrides: layers, warnings });
 }
 
 async function fetchJson(url) {
@@ -55,13 +67,32 @@ async function fetchJson(url) {
   return res.json();
 }
 
-/** Synchronous core: raw match dict (tracks already inlined) -> hydrated, indexed model. */
-export function buildModel(raw, { overrides = [] } = {}) {
-  let m = structuredClone(raw);
-  for (const layer of overrides) m = applyOverrides(m, layer);
+/**
+ * Synchronous core: raw match dict (tracks already inlined) -> hydrated, indexed model.
+ * The raw dict is not modified. Track arrays are never copied (overrides do not touch them).
+ * Problems with override layers end up in `match.warnings` (strings).
+ */
+export function buildModel(raw, { overrides = [], warnings = [] } = {}) {
+  const { tracks, ...rest } = raw;
+  let m = upgrade(structuredClone(rest));
+  for (const layer of overrides) {
+    try { m = applyOverrides(m, layer, warnings); }
+    catch (e) { warnings.push(`an override layer failed (${e.message}); ignored`); }
+  }
+  normalise(m);
   hydrate(m);
-  m.tracks = decodeTracks(m.tracks);
+  m.tracks = decodeTracks(tracks);
   m.index = buildIndex(m);
+  m.warnings = warnings;
+  return m;
+}
+
+/** Convert an older match dict to the current schema in place (same as model.py upgrade). */
+export function upgrade(m) {
+  if (m.schema === "padel-match/1") {
+    if (m.calibration) m.calibration.camera ??= null;
+    m.schema = SCHEMA;
+  }
   return m;
 }
 
@@ -69,11 +100,14 @@ export function buildModel(raw, { overrides = [] } = {}) {
 // localStorage override layer (UI edits such as player names)
 // ---------------------------------------------------------------------------
 
-export function readLocalOverrides(matchId) {
+export function readLocalOverrides(matchId, warnings = null) {
   try {
     const s = globalThis.localStorage?.getItem(LOCAL_KEY(matchId));
     return s ? JSON.parse(s) : null;
-  } catch { return null; }
+  } catch (e) {
+    warnings?.push(`local edits could not be read (${e.message}); ignored`);
+    return null;
+  }
 }
 
 /** Merge a patch into the stored local layer, e.g. {players: {P1: {name: "Scott"}}}. */
@@ -92,7 +126,10 @@ export function clearLocalOverrides(matchId) {
 // Overrides (same rules as pipeline/model.py apply_overrides; SCHEMA.md §12)
 // ---------------------------------------------------------------------------
 
-const segKey = (s) => String(Number(s.t0));   // segments are keyed by t0
+/** A time as an override key: shortest round-trip decimal (same as model.py num_key). */
+export const numKey = (t) => String(Number(t));
+/** Override key of a segment: its rally_id for play segments, else its t0. */
+export const segmentKey = (s) => s.rally_id || numKey(s.t0);
 
 /**
  * RFC 7386 merge patch. Keys starting with "_" are annotations (skipped).
@@ -110,36 +147,63 @@ export function mergePatch(target, patch, { keepNulls = false } = {}) {
   return out;
 }
 
-export function applyOverrides(match, ov) {
-  if (!ov) return match;
-  const m = structuredClone(match);
+/**
+ * Apply one override layer (SCHEMA.md §12; same steps as model.py apply_overrides).
+ * Returns a new match; the input is not modified (tracks are shared, not copied).
+ * Never throws on bad data: offending parts are skipped and described in `warnings`.
+ */
+export function applyOverrides(match, ov, warnings = []) {
+  const { tracks, ...rest } = match;
+  const m = structuredClone(rest);
+  m.tracks = tracks;
+  if (!ov) return m;
+  if (!isObj(ov)) { warnings.push("overrides: layer is not a JSON object; ignored"); return m; }
   const manual = { source: "manual", confidence: 1 };
 
+  const patchesOf = (coll) => {
+    const p = ov[coll];
+    if (p == null) return {};
+    if (!isObj(p)) { warnings.push(`overrides: ${coll} must be an object keyed by id; ignored`); return {}; }
+    const out = {};
+    for (const [k, v] of Object.entries(p)) {
+      if (v !== null && !isObj(v)) { warnings.push(`overrides: ${coll}.${k} must be an object or null; ignored`); continue; }
+      out[k] = v;
+    }
+    return out;
+  };
+  const layers = Object.fromEntries(COLLECTIONS.map((c) => [c, patchesOf(c)]));
+
   // Shot sugar: shots.<id>.player -> the shot's hit event.
-  const shotPatches = { ...(ov.shots ?? {}) };
-  const eventPatches = { ...(ov.events ?? {}) };
-  for (const [sid, patch] of Object.entries(shotPatches)) {
-    if (patch && typeof patch === "object" && "player" in patch) {
-      const { player, ...rest } = patch;
-      shotPatches[sid] = rest;
+  for (const [sid, patch] of Object.entries(layers.shots)) {
+    if (patch && "player" in patch) {
+      const { player, ...restPatch } = patch;
+      layers.shots[sid] = restPatch;
       const hit = (m.events ?? []).find((e) => e.shot_id === sid && e.type === "hit");
-      if (hit) eventPatches[hit.id] = { ...(eventPatches[hit.id] ?? {}), player };
+      if (hit) layers.events[hit.id] = { ...(layers.events[hit.id] ?? {}), player };
+      else warnings.push(`overrides: shots.${sid}.player: the shot has no hit event; ignored`);
     }
   }
-  const layers = { ...Object.fromEntries(COLLECTIONS.map((c) => [c, ov[c] ?? {}])),
-                   shots: shotPatches, events: eventPatches };
 
   const deleted = { rallies: new Set(), shots: new Set() };
   for (const coll of COLLECTIONS) {
-    const key = coll === "segments" ? segKey : (r) => r.id;
+    const key = coll === "segments" ? segmentKey : (r) => r.id;
     const recs = new Map((m[coll] ?? []).map((r) => [key(r), r]));
     for (const [id, patch] of Object.entries(layers[coll])) {
       if (patch === null) {
-        if (recs.delete(id) && deleted[coll]) deleted[coll].add(id);
+        if (recs.delete(id)) deleted[coll]?.add(id);
+        else warnings.push(`overrides: ${coll}.${id} (delete) matches no record`);
         continue;
       }
-      const base = recs.get(id) ?? (coll === "segments" ? {} : { id });
-      const rec = mergePatch(base, patch);
+      let rec;
+      if (recs.has(id)) rec = mergePatch(recs.get(id), patch);
+      else {
+        const missing = REQUIRED_TO_CREATE[coll].filter((k) => patch[k] == null);
+        if (missing.length) {
+          warnings.push(`overrides: ${coll}.${id} matches no record and lacks ${missing.join(", ")} to create one; skipped`);
+          continue;
+        }
+        rec = mergePatch(coll === "segments" ? {} : { id }, patch);
+      }
       if (coll !== "segments") {
         rec.prov = { ...(rec.prov ?? {}) };
         for (const k of Object.keys(patch)) {
@@ -151,7 +215,9 @@ export function applyOverrides(match, ov) {
     m[coll] = [...recs.values()];
   }
   if (deleted.rallies.size) {
-    m.shots = m.shots.filter((s) => !deleted.rallies.has(s.rally_id));
+    const gone = new Set(m.shots.filter((s) => deleted.rallies.has(s.rally_id)).map((s) => s.id));
+    for (const id of gone) deleted.shots.add(id);
+    m.shots = m.shots.filter((s) => !gone.has(s.id));
     m.events = m.events.filter((e) => !deleted.rallies.has(e.rally_id));
     for (const seg of m.segments) {           // its play window becomes dead time
       if (deleted.rallies.has(seg.rally_id)) { seg.kind = "dead"; delete seg.rally_id; }
@@ -159,11 +225,64 @@ export function applyOverrides(match, ov) {
   }
   if (deleted.shots.size) m.events = m.events.filter((e) => !deleted.shots.has(e.shot_id));
 
-  m.rallies.sort((a, b) => a.start_t - b.start_t);
-  m.events.sort((a, b) => a.t - b.t);
-  m.segments.sort((a, b) => a.t0 - b.t0);
+  // Chronological order (stable; records without a time go last).
+  const by = (k) => (a, b) => (a[k] ?? Infinity) - (b[k] ?? Infinity) || 0;
+  m.rallies.sort(by("start_t"));
+  m.events.sort(by("t"));
+  m.segments.sort(by("t0"));
 
-  return ov.match ? mergePatch(m, ov.match) : m;
+  if (ov.match != null) {
+    if (!isObj(ov.match)) warnings.push("overrides: match must be an object; ignored");
+    else {
+      const top = Object.fromEntries(Object.entries(ov.match).filter(([k]) => !COLLECTIONS.includes(k) && k !== "tracks"));
+      return mergePatch(m, top);
+    }
+  }
+  return m;
+}
+
+// ---------------------------------------------------------------------------
+// Normalise: stored-shape derived fields, same rules as model.py normalise()
+// ---------------------------------------------------------------------------
+
+export const isServeFault = (s) => s?.type === "serve" && (s.outcome === "fault" || ERROR_OUTCOMES.includes(s.outcome));
+
+/**
+ * In place: event.rally_id from its shot; serve `attempt` where missing; rally summary fields.
+ * Summary priority per field: manual override (prov[f].source === "manual") > derived from
+ * the shots > the stored pipeline value.
+ */
+export function normalise(m) {
+  const shots = new Map((m.shots ?? []).map((s) => [s.id, s]));
+  for (const e of m.events ?? []) {
+    const s = shots.get(e.shot_id);
+    if (s) e.rally_id = s.rally_id ?? null;
+  }
+  const hits = new Map();
+  for (const e of m.events ?? []) {
+    if (e.type === "hit" && shots.has(e.shot_id) && !hits.has(e.shot_id)) hits.set(e.shot_id, e);
+  }
+  const teams = new Map((m.players ?? []).map((p) => [p.id, p.team]));
+  const byRally = new Map();
+  for (const s of m.shots ?? []) (byRally.get(s.rally_id) ?? byRally.set(s.rally_id, []).get(s.rally_id)).push(s);
+  for (const r of m.rallies ?? []) {
+    const ss = [...(byRally.get(r.id) ?? [])].sort((a, b) => (a.index || 0) - (b.index || 0));
+    let attempt = 1;
+    for (const s of ss) {
+      if (s.type !== "serve") continue;
+      s.attempt ??= attempt;
+      if (isServeFault(s)) attempt = Math.min(2, s.attempt + 1);
+      else if (s.outcome !== "let") attempt = s.attempt;
+    }
+    const serves = ss.filter((s) => s.type === "serve");
+    const deciding = serves.length ? hits.get(serves[serves.length - 1].id) : null;
+    const last = ss.length ? hits.get(ss[ss.length - 1].id) : null;
+    const derived = { serve_t: deciding?.t ?? null, server: deciding?.player ?? null, last_hitter: last?.player ?? null };
+    const manual = (f) => r.prov?.[f]?.source === "manual";
+    for (const [f, v] of Object.entries(derived)) if (!manual(f) && v != null) r[f] = v;
+    if (!manual("serving_team") && teams.get(r.server)) r.serving_team = teams.get(r.server);
+  }
+  return m;
 }
 
 // ---------------------------------------------------------------------------
@@ -195,26 +314,26 @@ function hydrate(m) {
     s.team = players.get(s.player)?.team ?? null;
     s.contact_px = hit?.px ?? null;
     s.contact_court = hit?.court ?? null;
-    const b = s.events.find((e) => e.type === "bounce");
+    // Ball facts of the shot come only from events at or after its hit, so a pre-serve
+    // bounce (or any earlier event wrongly attached to the shot) never becomes "the bounce".
+    const after = hit ? s.events.filter((e) => e !== hit && e.t >= hit.t && !e.pre_serve)
+                      : s.events.filter((e) => !e.pre_serve);
+    const b = after.find((e) => e.type === "bounce");
     s.bounce = b ? { t: b.t, px: b.px, court: b.court, in: b.in ?? null, zone: b.zone ?? null,
                      half: b.half ?? null, event_id: b.id } : null;
-    s.wall_contacts = s.events.filter((e) => e.type === "wall")
+    s.wall_contacts = after.filter((e) => e.type === "wall")
       .map((e) => ({ t: e.t, px: e.px, court: e.court, wall: e.wall, event_id: e.id }));
-    s.net_event = s.events.find((e) => e.type === "net") ?? null;
+    s.net_event = after.find((e) => e.type === "net") ?? null;
+    s.fault = isServeFault(s);
+    s.let = s.type === "serve" && s.outcome === "let";
   }
 
   for (const r of m.rallies) {
     r.shots.sort((a, b) => a.index - b.index);
-    const serves = r.shots.filter((s) => s.type === "serve");
-    const lastServe = serves[serves.length - 1];
-    const last = r.shots[r.shots.length - 1];
-    // Fill null summary fields from shots (stored values win).
-    r.serve_t ??= lastServe?.t ?? null;
-    r.server ??= lastServe?.player ?? null;
-    r.serving_team ??= players.get(r.server)?.team ?? null;
-    r.last_hitter ??= last?.player ?? null;
-    r.duration = r.end_t - r.start_t;
-    r.n_shots = r.shots.length;   // includes faulted first serves
+    // Summary fields were settled by normalise(); here only purely derived extras.
+    r.duration = Number.isFinite(r.end_t - r.start_t) ? r.end_t - r.start_t : null;
+    r.n_shots = r.shots.length;                                       // every shot, faults and lets included
+    r.rally_length = r.shots.filter((s) => !s.fault && !s.let).length; // shots that were played
   }
 }
 
