@@ -17,15 +17,17 @@
 Caching: a stage is `missing` when an output does not exist, `stale` when an input is newer than
 its oldest output. Local stages rerun when stale; Astra stages only run when their output is
 missing or incomplete (a stale Astra stage is reported, never re-paid implicitly: name it with
---stage). The players and calibrate stages do not list their own script as
-an input: players keeps per-chunk caches, and a re-calibration would
-invalidate both; rerun them on purpose with --stage.
+--stage). A stage's inputs are the data its code reads plus its code (its scripts and every
+pipeline/ module they import, derived); calibrate, players and the Astra stages leave their code
+out on purpose (stages() says why): rerun them on purpose with --stage.
 Standard library only (the stages run in .venv/bin/python).
 """
 from __future__ import annotations
 
 import argparse
+import ast
 import datetime as dt
+import functools
 import glob
 import json
 import math
@@ -40,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 from artefacts import ROOT  # noqa: E402  (the repo root, one definition)
 import config as C  # noqa: E402
 import artefacts  # noqa: E402
+import astra_job  # noqa: E402  overview_usable (standard library only)
 import match_cli  # noqa: E402
 import media  # noqa: E402  ffmpeg / ffprobe (standard library only)
 
@@ -64,28 +67,60 @@ API_PRICE = {"in": 8e-6, "cached": 0.4e-6, "out": 40e-6}   # $/token, gpt-6.3-as
 
 
 # ============================================================================ stage table
-# Modules that now hold code which used to live in a stage's listed script, so that a change to it
-# still makes the stage stale (the tidy-up split ball.py, model.py, players.py and the readers).
-# Not a full dependency list: ball_flight.py, ball_verify.py, its weights and players.json were never
-# ball inputs, and still are not (meta/reviews/2026-12-17-tidy/PLAN.md, deferred P-17).
-# tests/pipeline/test_stage_inputs.py checks every module a stage's scripts import is either here
-# or in its list of deliberate non-inputs, so a future split cannot silently drop an input.
-MOVED_CODE = {
-    "rallies_local": ["pipeline/player_tracks.py", "pipeline/jsonio.py"],
-    # other() came from astra_merge.py (now lineup_rules.opponent_or_unknown); astra_job's CLI error
-    # handling and jsonio's atomic writes replace its inline ones
-    "astra_merge": ["pipeline/astra_job.py", "pipeline/lineup_rules.py", "pipeline/jsonio.py"],
-    "ball": ["pipeline/ball_camera.py", "pipeline/ball_cache.py", "pipeline/ball_detect.py",
-             "pipeline/ball_seeds.py", "pipeline/ball_rally.py", "pipeline/ball_export.py",
-             "pipeline/ball_params.py", "pipeline/ball_config.py", "pipeline/court.py", "pipeline/schema.py", "pipeline/media.py",
-             "pipeline/player_tracks.py", "pipeline/jsonio.py"],
-    "shots": ["pipeline/media.py", "pipeline/player_tracks.py", "pipeline/jsonio.py",
-              "pipeline/lineup_rules.py"],   # team_in replaces shots.py's inline team lookups
-    "fuse": ["pipeline/schema.py", "pipeline/geometry.py", "pipeline/overrides.py", "pipeline/validation.py",
-             "pipeline/player_tracks.py", "pipeline/end_types.py", "pipeline/jsonio.py",
-             # set_break_changeovers (from fuse.py) and team_in (fuse's inline team lookup)
-             "pipeline/lineup_rules.py"],
-}
+# A stage's code inputs are derived, not hand-listed: its scripts plus every pipeline/ module they
+# import, transitively (code_inputs). Its data inputs are listed in stages(); every stage output or
+# match file its code reads must be there (tests/pipeline/test_stage_inputs.py checks it).
+PIPELINE_DIR = ROOT / "pipeline"
+
+
+def _module_file(parts: list[str], base: Path) -> Path | None:
+    for c in (base.joinpath(*parts).with_suffix(".py"), base.joinpath(*parts, "__init__.py")):
+        if c.is_file():
+            return c
+    return None
+
+
+def imports_of(path: Path) -> set[Path]:
+    """The pipeline/ files `path` imports, anywhere in the file (function-level imports too). Bare
+    names resolve against pipeline/ (the stages run with it on sys.path), relative imports against
+    the package; anything else (the standard library, numpy, ...) is ignored."""
+    out = set()
+    for n in ast.walk(ast.parse(path.read_text())):
+        if isinstance(n, ast.Import):
+            mods = [(a.name.split("."), PIPELINE_DIR) for a in n.names]
+        elif isinstance(n, ast.ImportFrom):
+            base = PIPELINE_DIR
+            if n.level:
+                base = path.parent
+                for _ in range(n.level - 1):
+                    base = base.parent
+            head = n.module.split(".") if n.module else []
+            mods = [(head, base)] + [(head + [a.name], base) for a in n.names]
+        else:
+            continue
+        for parts, base in mods:
+            f = _module_file(parts, base) if parts else None
+            if f is not None:
+                out.add(f)
+    return out
+
+
+@functools.lru_cache(maxsize=None)
+def code_closure(*scripts: str) -> tuple[Path, ...]:
+    """The scripts (repo-relative) and every pipeline/ module they import, transitively, sorted."""
+    seen: set[Path] = set()
+    todo = [ROOT / s for s in scripts]
+    while todo:
+        f = todo.pop()
+        if f not in seen and f.is_file():
+            seen.add(f)
+            todo += imports_of(f)
+    return tuple(sorted(seen))
+
+
+def code_inputs(*scripts: str) -> list[str]:
+    """code_closure as repo-relative paths, for a stage's inputs."""
+    return [rel(f) for f in code_closure(*scripts)]
 
 
 def rel(p) -> str:
@@ -99,8 +134,17 @@ def rel(p) -> str:
 def stages(m: str) -> list[dict]:
     """name, kind (local | astra | needs_astra), inputs, outputs (repo-relative paths/globs, or
     absolute), cmds (run from the repo root) or fn, optional check(m) -> (state, why) | None for
-    completeness beyond file existence."""
+    completeness beyond file existence.
+
+    Inputs = the data the stage's code reads + its code (code_inputs: the scripts and their
+    pipeline/ imports). Deliberately without code: calibrate and players (a code change must not
+    silently re-calibrate, and players keeps per-chunk caches that would not be redone anyway;
+    rerun them on purpose with --stage) and the Astra stages (their answers are cached by prompt;
+    a stale Astra stage is only reported). The Astra stages also leave out match_config.json: it
+    holds many facts their questions do not depend on (changeovers, phases), and a "stale" on a
+    paid stage after each such edit would invite a needless re-ask."""
     d, w = f"data/{m}", f"work/{m}"
+    mc = f"{d}/match_config.json"
     a = lambda name: artefacts.artefact_rel(m, name)        # shared stage outputs (artefacts.ARTEFACTS)
     src = rel(C.video(m)) if C.video(m) else "<video.source.path>"
     md = {k: rel(v) for k, v in C.media(m).items()}
@@ -115,18 +159,22 @@ def stages(m: str) -> list[dict]:
         {"name": "calibrate", "kind": "local", "inputs": [a("calibration_guides"), a("calibration_points")],
          "outputs": [a("calibration")], "fn": run_calibrate},
         {"name": "activity", "kind": "local",
-         "inputs": [md["p360"], md["audio"], "pipeline/activity.py", a("calibration")],
+         "inputs": [md["p360"], md["audio"], a("calibration"), mc, *code_inputs("pipeline/activity.py")],
          "outputs": [act, cand], "cmds": [[PY, "pipeline/activity.py", "--match", m]]},
         {"name": "astra_overview", "kind": "astra", "inputs": [md["p360"]],
          "outputs": [a("overview")],
          "prep": [], "todo": None,
          "pay": [[PY, "pipeline/astra_annotate.py", "overview", "--match", m]],
          "post": [[PY, "pipeline/astra_merge.py", "overview", "--match", m]]},
-        {"name": "players", "kind": "local", "inputs": [src, a("calibration")],
-         "outputs": [a("players")], "cmds": [[PY, "pipeline/players.py", "all", "--match", m]]},
+        # match_config: `detect` and the warm-up end; overview: the P1..P4 naming. `all` redoes each
+        # step only when its own cache is older than the step before it, so the export (naming,
+        # line-ups) is then named on its own: it reruns whenever this stage is stale for any input
+        {"name": "players", "kind": "local", "inputs": [src, a("calibration"), mc, a("overview")],
+         "outputs": [a("players")], "cmds": [[PY, "pipeline/players.py", "all", "--match", m],
+                                             [PY, "pipeline/players.py", "export", "--match", m]]},
         {"name": "rallies_local", "kind": "local",
-         "inputs": [act, a("players"), "pipeline/rallies_local.py", "pipeline/rallies_local_model.json",
-                    *MOVED_CODE["rallies_local"]],
+         "inputs": [act, a("players"), mc, a("overview"), "pipeline/rallies_local_model.json",
+                    *code_inputs("pipeline/rallies_local.py")],
          "outputs": [a("rallies_local")], "cmds": [[PY, "pipeline/rallies_local.py", "--match", m]]},
         {"name": "astra_annotate", "kind": "astra", "inputs": [act, a("overview"), a("players")],
          "outputs": [a("chunks")], "check": chunks_complete,
@@ -134,31 +182,31 @@ def stages(m: str) -> list[dict]:
          "todo": [PY, "pipeline/astra_annotate.py", "todo", "--match", m],
          "pay": [[PY, "pipeline/astra_annotate.py", "run", "--match", m]], "post": []},
         {"name": "astra_merge", "kind": "needs_astra",
-         "inputs": [f"{w}/astra/chunk_*.json", a("chunks"), "pipeline/astra_merge.py", *MOVED_CODE["astra_merge"]],
+         "inputs": [f"{w}/astra/chunk_*.json", f"{w}/astra/overview_*.json", a("chunks"), a("overview"),
+                    a("players"), mc,
+                    *code_inputs("pipeline/astra_merge.py")],
          "outputs": [ann], "cmds": [[PY, "pipeline/astra_merge.py", "all", "--match", m]]},
         {"name": "ball", "kind": "needs_astra",
-         "inputs": [src, md["p720"], a("calibration"), ann, "pipeline/ball.py",
-                    "pipeline/ball_image.py", "pipeline/ball_sync.py", *MOVED_CODE["ball"]],
+         "inputs": [src, md["p720"], a("calibration"), ann, a("players"), mc,
+                    "pipeline/models/ball_verifier.pt", *code_inputs("pipeline/ball.py")],
          "outputs": [a("ball")],
          "cmds": [[PY, "pipeline/ball.py", "track", "--match", m], [PY, "pipeline/ball.py", "export", "--match", m]]},
         # pose (yolo11n-pose, per-rally cache, redone only for hits the ball stage moved), then the rules
         {"name": "shots", "kind": "needs_astra",
-         "inputs": [a("ball"), a("players"), a("calibration"), "pipeline/shots.py",
+         "inputs": [src, a("ball"), a("players"), a("overview"), a("calibration"), mc,
                     f"{w}/shots/pose/*.json",   # the pose cache (also written by its own pose step)
-                    *MOVED_CODE["shots"]],
+                    *code_inputs("pipeline/shots.py")],
          "outputs": [a("shots")],
          "cmds": [[PY, "pipeline/shots.py", "pose", "--match", m], [PY, "pipeline/shots.py", "run", "--match", m]]},
-        {"name": "astra_endings", "kind": "astra", "inputs": [ann], "outputs": [a("endings")],
+        {"name": "astra_endings", "kind": "astra", "inputs": [ann, src, a("calibration"), a("players"), a("overview")],
+         "outputs": [a("endings")],
          "prep": [[PY, "pipeline/astra_endings.py", c, "--match", m] for c in ("plan", "build")],
          "todo": [PY, "pipeline/astra_endings.py", "todo", "--match", m],
          "pay": [[PY, "pipeline/astra_endings.py", "run", "--match", m]],
          "post": [[PY, "pipeline/astra_endings.py", "merge", "--match", m]]},
-        # its code: the CLI, the fusion package and the modules it runs
         {"name": "fuse", "kind": "local",
-         "inputs": (astra_inputs if have_ann else [a("rallies_local")]) + [
-             a("calibration"), f"{d}/match_config.json", a("players"), a("ball"),
-             a("shots"), "pipeline/fuse.py", "pipeline/fusion/*.py", "pipeline/score_model.py",
-             "pipeline/score.py", "pipeline/model.py", *MOVED_CODE["fuse"]],
+         "inputs": (astra_inputs if have_ann else [a("rallies_local"), a("overview")]) + [
+             a("calibration"), mc, a("players"), a("ball"), a("shots"), *code_inputs("pipeline/fuse.py")],
          "outputs": [a("match"), a("tracks"), a("fuse_report")],
          "cmds": [[SYS, "pipeline/fuse.py", "--match", m]]},
     ]
@@ -246,7 +294,7 @@ def play_seconds(m: str) -> tuple[float, str]:
 def _estimate_overview(m: str) -> tuple[int, str]:
     dur = float(C.load(m)["video"]["source"]["duration"])
     n_parts = max(1, math.ceil(dur / OVERVIEW_PART_S))
-    calls = max(0, n_parts - len(_answers(m, "overview_")))
+    calls = max(0, n_parts - sum(map(astra_job.overview_usable, _answers(m, "overview_"))))
     return calls, f"{n_parts} part{'s' if n_parts > 1 else ''} of {dur / n_parts:.0f} s"
 
 

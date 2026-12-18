@@ -59,8 +59,10 @@ def test_estimate():
         check(18 <= est["astra_endings"]["calls"] <= 22, est["astra_endings"])       # court7: 20 calls
         w = artefacts.work_dir(m) / "astra"
         w.mkdir(parents=True)
-        (w / "overview_1.json").write_text("{}")
+        (w / "overview_1.json").write_text(json.dumps({"answer": {"players": []}}))
         check(R.astra_estimate(m, "astra_overview")["calls"] == 1, "a cached overview part is free")
+        (w / "overview_2.json").write_text(json.dumps({"status": "incomplete_delivery", "answer": {"players": []}}))
+        check(R.astra_estimate(m, "astra_overview")["calls"] == 1, "an unusable overview part is not answered")
         st = {s["name"]: R.status(s, m)[0] for s in R.stages(m)}
         check(st["proxy"] == "missing" and st["fuse"] == "missing", st)
     finally:

@@ -14,26 +14,12 @@ BALL_ENDING_MARGIN_FULL = 50.0
 ENDING_DEFAULT_CONF = 0.6       # an endings answer without a stated confidence
 ENDING_INCONSISTENT_SCALE = 0.6  # endings whose end type, last hitter and winner disagree
 ASTRA_DOUBTFUL_SCALE = 0.85     # the chunk answer after cutting post-point hits / a changed last hitter
-ENDING_MATCH_BEFORE_S, ENDING_MATCH_AFTER_S = 1.0, 3.0   # match_ending by time: rally start - 1 s .. end + 3 s
 # q_skip: the prior that a rally is not a point
 Q_SKIP_DEFAULT = 0.03
 Q_SKIP_LET = 0.9                # a let, or endings says it was no point
 Q_SKIP_SHORT = 0.25             # at most one live-ball shot, no winner or double fault
 Q_SKIP_NO_EVIDENCE = 0.1        # no winner source at all
 Q_SKIP_FRAGMENT = 0.12          # cut by a chunk edge, or starts without a serve
-
-
-def match_ending(inp, r):
-    """The endings.json record for a rally: by Astra rally id, else by time near the rally end."""
-    if not inp.endings:
-        return None
-    aid = r["ext"]["astra_id"]
-    for e in inp.endings:
-        if e["id"] == aid:
-            return e
-    c = [e for e in inp.endings if isinstance(e["t"], (int, float))
-         and r["start_t"] - ENDING_MATCH_BEFORE_S <= e["t"] <= r["end_t"] + ENDING_MATCH_AFTER_S]
-    return min(c, key=lambda e: abs(e["t"] - r["end_t"])) if c else None
 
 
 def rule_winner(lineup, last_hitter, end_reason, serving_team):
@@ -110,7 +96,7 @@ def evidence(works, inp, stats):
             st["ball_endings"] += 1
             if astra_pick and astra_pick != be[0]:
                 st["ball_disagree_astra"] += 1
-        end = match_ending(inp, r)
+        end = inp.ending_for(r["ext"]["astra_id"])
         e_pick = None
         if end is not None:
             st["endings_matched"] += 1

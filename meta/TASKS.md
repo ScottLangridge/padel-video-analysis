@@ -56,7 +56,7 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 ## Tidy-up follow-ups (user decisions; behaviour changes deliberately not made in the 2026-12-17 tidy-up)
 Details: meta/reviews/2026-12-17-tidy/PLAN.md "Deferred" and STATUS.md "Behaviour issues".
 - [ ] P-6 set breaks: two sources with three predicates (no-Astra mode and the score model disagree when there is no changeover record). Parked (user 2026-12-17): part of a bigger match-structure effort later.
-- [ ] P-17 run.py stage inputs miss real dependencies (players ← overview/match_config; ball ← players.json, ball_flight/verify/weights, `ball_*.py`, court.py).
+- [x] P-17 run.py stage inputs miss real dependencies (players ← overview/match_config; ball ← players.json, ball_flight/verify/weights, `ball_*.py`, court.py). Done round 2 (code inputs derived from imports, data inputs completed and checked by a static scan in test_stage_inputs.py; players reruns its export).
 - [ ] W-1 player rename saves overrides by hand (can resurrect an unsaved revert; races a result save).
 - [ ] W-5 rally text formats disagree in edge cases; W-22 stale scoreboard tooltip.
 - [x] A-2/A-4/A-5/A-11 latent Astra merge-safety bugs (no current output affected). Done round 2 (overview skips/merges only status ok or legacy parts; ask re-points tag files on a cache hit; adjudication merges drop frames_complete false; rebuilt answers get the delivery check).
@@ -66,7 +66,7 @@ Details: meta/reviews/2026-12-17-tidy/PLAN.md "Deferred" and STATUS.md "Behaviou
 - [x] hits_audit.py `default_match()` evaluated at parse time (latent crash with 2 matches); fps 50 default in the ball code. Done round 2 (match_cli.add_match_arg/match_arg; ball_cache.source_fps from match_config or ffprobe, no 50 fps default left).
 - [x] Ball scripts' `--match` now defaults to `config.default_match()` instead of the hard-coded court7 id (identical today: court7 is the only match with a match_config). Done round 2 (accepted: identical today, correct for one-match repos).
 - [ ] Repo: commit or gitignore data/court7_2026-12-16/overrides.json (real names; the tests and UI baseline read it); empty .aws/.codex/.agents dirs; prototype zip in git; optional package.json / ruff / Playwright smoke test.
-- [ ] fuse: no-Astra ball events keyed by ext.astra_id (last-rally fallback); endings matched by id in trimming but by time in evidence; the line-up lookup raises IndexError before the first from_s.
+- [x] fuse: no-Astra ball events keyed by ext.astra_id (last-rally fallback); endings matched by id in trimming but by time in evidence; the line-up lookup raises IndexError before the first from_s. Done round 2 (ball events by ball.json's rally id only when the source's rallies are Astra's, else by time; endings by id everywhere via FuseInputs.ending_for; a time before the first line-up gets the first line-up).
 - [ ] Astra jobs use different "usable answer" rules (kept, commented "deliberately preserved"). Parked: see "Broken answers" under Astra tooling.
 - [ ] Committed shots.json / rallies_local.json outputs are stale versus the current code; refreshing them changes outputs.
 - [ ] UI: two 404s on the synthetic match (/api/status, overrides.json).

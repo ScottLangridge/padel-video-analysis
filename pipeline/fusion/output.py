@@ -67,19 +67,24 @@ def bounce_in(r, shot, hit, court):
     return True
 
 
-def ball_events(works, ball):
+def ball_events(works, ball, by_rally_id: bool):
     """ball.json bounce / wall / net events -> match.json events, assigned to rallies and shots;
-    the first bounce after a hit gets `in`. Returns (events, stats)."""
+    the first bounce after a hit gets `in`. Returns (events, stats).
+
+    The rally of an event: with by_rally_id (the source's rallies are the ones the ball stage
+    tracked: its ext.rally_id is their source id, w.ann["id"]) that rally, else the rally whose
+    window (+- RALLY_EVENT_PAD_S) holds the event's time. Without Astra the rallies are the local
+    windows, which ball.json's rally ids do not name: by time only."""
     out, stats = [], Counter()
     if not ball:
         return out, stats
     win = [(w["t0"], w["t1"]) for w in ball.get("windows", [])]
     stats["windows"] = len(win)
     stats["seconds"] = round(sum(b - a for a, b in win), 1)
-    by_astra = {w.out["ext"].get("astra_id"): w for w in works}
+    by_id = {w.ann["id"]: w for w in works} if by_rally_id else {}
     rally_time = lambda t: next((w for w in works if w.out["start_t"] - RALLY_EVENT_PAD_S <= t
                                  <= w.out["end_t"] + RALLY_EVENT_PAD_S), None)
-    rally_at = lambda e: by_astra.get((e.get("ext") or {}).get("rally_id")) or rally_time(e["t"])
+    rally_at = lambda e: by_id.get((e.get("ext") or {}).get("rally_id")) or rally_time(e["t"])
     astra_hits = [(e["t"], w) for w in works for e in w.events]
     ball_hits = [e for e in ball["events"] if e["type"] == "hit"]
     in_win = [t for t, _ in astra_hits if any(a <= t <= b for a, b in win)]

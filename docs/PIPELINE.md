@@ -53,10 +53,18 @@ python3 pipeline/run.py --match ID                    # stale local stages only 
 **stale** when one of its inputs is newer than its oldest output, **incomplete** when its own
 check says so (planned Astra chunks without an answer). Local stages rerun when stale. Astra
 stages run only when missing or incomplete, never because they are stale (a stale one is
-reported; name it with `--stage`), and always behind the cost confirmation. Cheap stages list
-their own script as an input, so a code change reruns them. `players`, `ball` and `calibrate` do
-not: players and ball have finer caches (per 60 s chunk or per rally) and a re-calibration would
-invalidate both; rerun them on purpose with `--stage`. CV stages use `.venv/bin/python` (CPU
+reported; name it with `--stage`), and always behind the cost confirmation. A stage's inputs are
+the data its code reads (stage outputs, `match_config.json`, model files) plus its code: its
+scripts and every `pipeline/` module they import, derived from the imports (`run.code_inputs`), so
+a code change reruns the stage. `calibrate`, `players` and the Astra stages leave their code out
+(a re-calibration would invalidate players and ball; players keeps per-60 s-chunk caches; Astra
+answers are cached by prompt), and the Astra stages also leave out `match_config.json`; rerun
+them on purpose with `--stage`. `players` runs `players.py all` and then `export` on its own, so
+a new overview (naming) or config (warm-up end) reaches players.json. The ball stage reruns
+`track` (which keeps existing per-rally checkpoints) and `export`. An edit to `match_config.json`
+therefore makes every stage after `calibrate` stale except the Astra ones.
+`tests/pipeline/test_stage_inputs.py` scans each stage's code for the files it reads and fails
+when one is not an input. CV stages use `.venv/bin/python` (CPU
 torch, OpenCV, OpenVINO); `model.py`, `fuse.py` (with its `fusion/` package) and `run.py` need only the standard library.
 `GET /api/status?match=<id>` (src/server.js) serves `run.py status --json --match <id>`: stage
 states, output files, coverage, Astra usage (summed over the cached answers), calibration.
@@ -69,14 +77,14 @@ states, output files, coverage, Astra usage (summed over the cached answers), ca
 | 1 | calibrate | `pipeline/calib_setup.py` + `pipeline/calibrate.py` | `calibration_points.json` or a same-camera match's guides -> `data/<m>/calibration_guides.json`, source frames | `data/<m>/calibration.json` (+ copy in `work/<m>/`), overlays in `work/<m>/calib_check/` | ~1 min |
 | 2 | activity | `pipeline/activity.py` | 360p proxy, audio, court region (match_config `activity` or from the calibration) | `work/<m>/activity.csv`, `rallies_candidates.csv` (court7: `work/`) | minutes |
 | 3 | astra_overview | `pipeline/astra_annotate.py overview`, `astra_merge.py overview` | 360p proxy, `prompts/overview_*_v1.txt` | `work/<m>/astra/overview_<k>.json`, `data/<m>/astra/overview.json` | 1 call per 45 min |
-| 4 | players | `pipeline/players.py all` | source video, calibration (overview for naming, optional) | `work/<m>/players.json` (5 Hz tracks, line-ups, changeovers) | ~1.6 h detect + appearance |
-| 5 | rallies_local | `pipeline/rallies_local.py` | activity, players.json, `rallies_local_model.json` | `work/<m>/rallies_local.json` (in-play windows, no Astra) | seconds |
+| 4 | players | `pipeline/players.py all`, then `export` | source video, calibration, match_config, overview (naming, optional) | `work/<m>/players.json` (5 Hz tracks, line-ups, changeovers) | ~1.6 h detect + appearance |
+| 5 | rallies_local | `pipeline/rallies_local.py` | activity, players.json, match_config, overview (warm-up end), `rallies_local_model.json` | `work/<m>/rallies_local.json` (in-play windows, no Astra) | seconds |
 | 6 | astra_annotate | `pipeline/astra_annotate.py plan` / `run` | activity, overview, players.json, prompts | `data/<m>/astra/chunks.json`, raw answers `work/<m>/astra/chunk_*.json` (cached forever) | Astra credits |
-| 7 | astra_merge | `pipeline/astra_merge.py all` | cached overview + chunk answers | `data/<m>/astra/overview.json`, `annotations.json` | seconds |
-| 8 | ball | `pipeline/ball.py track`, then `export` | source video, calibration, annotations (rally windows + hits), person boxes | `work/<m>/ball/rallies/*.json`, `work/<m>/ball.json` | ~2-4 h full match |
-| 8b | shots | `pipeline/shots.py pose`, then `run` | ball.json, players.json, calibration, source frames (pose) | `work/<m>/shots.json` (per-hit features, type, confidence), pose cache `work/<m>/shots/pose/*.json` | pose ~1-2 h on a loaded 8-thread CPU (cached per rally); rules seconds |
-| 9 | astra_endings | `pipeline/astra_endings.py plan` / `build` / `run` / `merge` | annotations, source video, calibration | `data/<m>/astra/endings.json` (per-rally ending: last hitter, end type, winner, confidence) | Astra credits |
-| 10 | fuse | `pipeline/fuse.py` (the `pipeline/fusion/` package, + `score_model.py`) | annotations, overview, chunks, endings, adjudication (or `rallies_local.json` without Astra), calibration, match_config, players.json, ball.json, shots.json | `data/<m>/match.json`, `tracks.json`, `work/<m>/fuse_report.md` | ~5-10 s |
+| 7 | astra_merge | `pipeline/astra_merge.py all` | cached overview + chunk answers, chunks.json, players.json (line-ups), match_config | `data/<m>/astra/overview.json`, `annotations.json` | seconds |
+| 8 | ball | `pipeline/ball.py track`, then `export` | source video, 720p proxy, calibration, annotations (rally windows + hits), players.json (person boxes), match_config, `pipeline/models/ball_verifier.pt` | `work/<m>/ball/rallies/*.json`, `work/<m>/ball.json` | ~2-4 h full match |
+| 8b | shots | `pipeline/shots.py pose`, then `run` | ball.json, players.json, overview (line-ups without players.json), calibration, match_config, source frames (pose) | `work/<m>/shots.json` (per-hit features, type, confidence), pose cache `work/<m>/shots/pose/*.json` | pose ~1-2 h on a loaded 8-thread CPU (cached per rally); rules seconds |
+| 9 | astra_endings | `pipeline/astra_endings.py plan` / `build` / `run` / `merge` | annotations, source video, calibration, players.json + overview (line-ups) | `data/<m>/astra/endings.json` (per-rally ending: last hitter, end type, winner, confidence) | Astra credits |
+| 10 | fuse | `pipeline/fuse.py` (the `pipeline/fusion/` package, + `score_model.py`) | annotations, overview, chunks, endings, adjudication (or `rallies_local.json` + overview without Astra), calibration, match_config, players.json, ball.json, shots.json | `data/<m>/match.json`, `tracks.json`, `work/<m>/fuse_report.md` | ~5-10 s |
 
 Details per stage: docs/CALIBRATION.md, docs/PLAYERS.md, docs/BALL.md, meta/ASTRA.md. Proxy encode
 settings and timings: meta/ENVIRONMENT.md.
@@ -201,13 +209,15 @@ Deterministic: the same inputs give byte-identical outputs (`provenance.generate
 input's mtime, not the clock). It tolerates partial inputs: missing player tracks mean no contact
 positions and sides from the overview; ball data only where `ball.json` has windows; endings only
 for the rallies `endings.json` has answered (`--no-endings` ignores the file, for A/B runs). It
-never reads Astra rally ids except to join `endings.json`, so a re-merge that drops or renumbers
-rallies only changes the output rallies.
+never reads Astra rally ids except to join `endings.json` (by id only, in every step:
+`FuseInputs.ending_for`) and `ball.json` (its `ext.rally_id`), so a re-merge that drops or
+renumbers rallies only changes the output rallies.
 
 **Without Astra** (no `annotations.json`): the rallies are the `rallies_local.json` windows, the
 players, line-ups, ends and changeovers come from players.json and match_config
-(`lineup_rules.lineups`), and every rally is flagged `no_astra` with no shots, server, winner or
-score (`format.golden_point` null; the score model does not run). The report says so. With
+(`lineup_rules.lineups`), ball events go to the rally whose window holds their time (ball.json's
+rally ids are Astra's, not the local windows'), and every rally is flagged `no_astra` with no
+shots, server, winner or score (`format.golden_point` null; the score model does not run). The report says so. With
 Astra this file is ignored (and not an input of `provenance.generated_at`).
 
 `rallies_local.py`: a logistic in-play score per second from the player tracks (net displacement
@@ -221,8 +231,9 @@ set `warmup_end_s` in match_config.json to drop windows before it.
 
 1. **Players.** P1-P4 with the overview's appearance (first sentence; full text and the tracker's
    colours in `ext`). `players[].team` is the starting line-up.
-2. **Line-up and ends per rally.** `rally.teams` is Astra's line-up at the rally start (partners
-   rotate for set 3: P1+P4 vs P2+P3), cross-checked against the tracker's `lineups` (195/195
+2. **Line-up and ends per rally.** `rally.teams` is Astra's line-up at the rally start (a rally
+   before the first line-up's `from_s` gets the first line-up; partners rotate for set 3: P1+P4
+   vs P2+P3), cross-checked against the tracker's `lineups` (195/195
    agree). `rally.sides` comes from the player tracks when every player's median half over the
    rally agrees with the line-up, else from the overview (`prov.sides` says which).
 3. **Shots and hits.** One shot per Astra hit; Astra's serve results become serve shots
@@ -390,7 +401,7 @@ disagreed. Fuse v2 without endings (after the review fixes):
   points stay uncertain, which the confidences now say. 3 suspected missing points (set 3) and 5
   suspected non-points (no winner; R001, a P3 serve before the first game, is one).
 * Ball tracker (padel-ball/2): only events with `conf >= 0.5` are used, matched to rallies by
-  `ext.rally_id`; a bounce with `ext.before_hit` goes to the previous shot. New winner source
+  `ext.rally_id` (else by time, rally window +- 0.5 s); a bounce with `ext.before_hit` goes to the previous shot. New winner source
   `ball`: the outcome of the flight from the rally's last hit (`in` on a terminal flight = the
   hitter won; net, out or serve fault = the other team; quality >= 0.5), calibrated by EM.
   Ball-only (no endings) the median winner confidence rose to 0.84, but set 1 flipped to 3-6.

@@ -33,6 +33,13 @@ import artefacts  # noqa: E402
 MAX_FAILS_IN_A_ROW = 2   # non-quota failures or unusable answers in a row before a run stops (exit 4)
 
 
+def overview_usable(r: dict) -> bool:
+    """Can an overview part's answer be used (skipped by astra_annotate run, merged by astra_merge,
+    counted as answered by run.py's estimate)? Status ok, or no status at all: answers cached
+    before ask() had a status (court7's, accepted by hand)."""
+    return r.get("status") in (None, "ok") and bool(r.get("answer"))
+
+
 class AstraJobError(Exception):
     """A job cannot go on (bad plan, broken clip). The CLIs turn it into SystemExit(message)."""
 
