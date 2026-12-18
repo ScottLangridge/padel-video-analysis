@@ -1,0 +1,66 @@
+{
+ "_doc": "Exceptions of the structural fitness tests (tests/structure/test_*.py). Ratchet: every entry records something that existed when the test was added (2026-12-18), with its reason; entries may only be lowered or removed, never added for new code. The tests fail when an entry is no longer needed.",
+ "size": {
+  "_doc": "file -> {max_lines: ceiling, reason}. Budget: .py 800 lines, .js/.mjs/.cjs 500 (test_size.py).",
+  "pipeline/ball_flight.py": {"max_lines": 1129, "reason": "the ball flight model and fitter (paths, drag integration, fits, events) in one module; split candidates: Chain/physics, fitting, events/outcome"},
+  "pipeline/calibrate.py": {"max_lines": 844, "reason": "camera calibration (homography, distortion, 3x4 projection, landmark detection); split candidate: landmark detection"},
+  "pipeline/run.py": {"max_lines": 841, "reason": "orchestrator: stage table, caching, Astra cost gate, new/status CLIs; split candidate: the cost estimate and status reporting"},
+  "scripts/ui-snapshots.mjs": {"max_lines": 516, "reason": "the UI regression gate (server, browser, determinism, capture, compare); split candidate: the image compare"},
+  "tools/ball/labels.py": {"max_lines": 1197, "reason": "research tool: ball label sheets, merge and audit in one CLI; never imported by the pipeline"},
+  "web/js/model.js": {"max_lines": 612, "reason": "the web match model: fetch, prepare, finish (shared by the main thread and the analysis worker); split candidate: fetching vs preparing"}
+ },
+ "layering": {
+  "_doc": "\"<rule> <importer> -> <imported>\" -> reason (test_layering.py).",
+  "py-stage-packages pipeline/shots.py -> pipeline/ball_flight.py": "shots rebuilds the ball stage's flights from ball.json with ball_flight.Chain (the flight model's own parser); a ball.json reader module (like player_tracks.py for players.json) would remove it",
+  "py-stage-scripts pipeline/astra_merge.py -> pipeline/astra_annotate.py": "the Astra scripts share their Match / prompt / answer-path helpers by importing each other; astra_annotate.py's helpers belong in a library module (astra_job.py)",
+  "py-stage-scripts pipeline/astra_endings.py -> pipeline/astra_merge.py": "game_fit_counts uses astra_merge.game_ends_exactly (padel game scoring); it belongs in a library module (score.py or lineup_rules.py)",
+  "py-stage-scripts pipeline/astra_adjudicate.py -> pipeline/astra_endings.py": "astra_adjudicate.Match subclasses astra_endings.Match (same clip technique, the annotations and rally windows it loads); the shared part belongs in astra_clips.py or astra_job.py",
+  "js-analyses-pure web/js/analyses/client.js -> fetch": "client.js is the main-thread loader of the analyses, not a plugin: it fetches the match files and hands the bytes to the worker"
+ },
+ "artefacts": {
+  "_doc": "artefacts.ARTEFACTS name declared by no stage in run.py -> reason (test_artefact_owners.py).",
+  "calibration_guides": "an input of the calibrate stage, written before it by `run.py new` / `run.py calibrate` (calib_setup.py) or by hand (docs/CALIBRATION.md)",
+  "calibration_points": "the landmarks a person clicks in web/calibrate.html (saved by src/server.js), not a pipeline stage",
+  "adjudication": "astra_adjudicate.py is never automatic: its questions are written per match from the fuse report (docs/PIPELINE.md), so it is not in run.py's stage table; fuse reads its output when present"
+ },
+ "facts": {
+  "_doc": "\"<file> <number>\" -> {max_count: ceiling, reason} (test_shared_facts.py).",
+  "pipeline/calib_setup.py 6.95": {"max_count": 10, "reason": "the LINES / LANDMARKS tables restate the court lines (and their 5 / 10 m ends) as literals; should be built from schema.COURT"},
+  "pipeline/player_tracking/check.py 6.95": {"max_count": 4, "reason": "the debug minimap draws the service lines with literals; should use court.SERVICE_LINE"},
+  "pipeline/player_tracking/check.py 0.88": {"max_count": 1, "reason": "not a net height: a fraction of the video duration (sample times 0.12 .. 0.88)"},
+  "pipeline/synth.py 6.95": {"max_count": 4, "reason": "the synthetic match's eyeballed calibration points at the service-line ends; should use COURT[\"service_line\"]"},
+  "pipeline/validation.py 6.95": {"max_count": 4, "reason": "the homography round-trip test points include the service-line corners; should use COURT[\"service_line\"]"}
+ },
+ "complexity": {
+  "_doc": "\"<file>::<function>\" -> {max: McCabe complexity ceiling, reason}. Limit: ruff.toml [lint.mccabe] max-complexity (test_complexity.py).",
+  "pipeline/astra_merge.py::game_check": {"max": 18, "reason": "groups rallies into games and checks the winners against padel scoring"},
+  "pipeline/astra_merge.py::merge_annotations": {"max": 30, "reason": "the chunk-answer merge in one 187-line function (owners, overlaps, fallbacks)"},
+  "pipeline/ball_flight.py::refine": {"max": 16, "reason": "final robust flight fit with its fallbacks"},
+  "pipeline/ball_flight.py::outcome_of": {"max": 18, "reason": "events and outcome of a flight: one branch per event kind"},
+  "pipeline/ball_rally.py::track_rally": {"max": 17, "reason": "fits every flight of one rally, with the per-flight fallbacks"},
+  "pipeline/ball_seeds.py::build_tracklets": {"max": 17, "reason": "greedy 2D tracklet growth"},
+  "pipeline/calib_setup.py::guides_from_points": {"max": 17, "reason": "builds guide lines from the clicked landmarks, one branch per line kind"},
+  "pipeline/fusion/adjudication.py::read_answers": {"max": 17, "reason": "parses the adjudication answers (rounds 1 and 2, legacy fields)"},
+  "pipeline/fusion/evidence.py::evidence": {"max": 16, "reason": "collects the winner evidence per rally, one branch per source"},
+  "pipeline/fusion/hitters.py::choose_hitters": {"max": 22, "reason": "hitter choice between Astra and the tracks, many cases"},
+  "pipeline/fusion/rallies.py::build": {"max": 21, "reason": "builds the rallies with their shots and hit events from the source"},
+  "pipeline/fusion/rallies.py::trim_tail": {"max": 19, "reason": "trims phantom hits after the end of the point"},
+  "pipeline/fusion/score_fit.py::fit_match": {"max": 16, "reason": "the score model over every set"},
+  "pipeline/fusion/score_fit.py::calibrate": {"max": 16, "reason": "one EM step over the observation types"},
+  "pipeline/fusion/score_fit.py::apply_fit": {"max": 18, "reason": "writes the fit back to every rally (winner, score, provenance)"},
+  "pipeline/overrides.py::apply_overrides": {"max": 27, "reason": "applies the overrides layer, one branch per override kind"},
+  "pipeline/player_tracking/tracklets.py::build_tracklets": {"max": 16, "reason": "player tracklet linking"},
+  "pipeline/score.py::_plan_set": {"max": 16, "reason": "plans one set's games and tie-break"},
+  "pipeline/score.py::tally": {"max": 24, "reason": "padel scoring tally (points, games, sets, golden point, tie-break)"},
+  "pipeline/score_model.py::__init__": {"max": 16, "reason": "sets up the score model's observation tables"},
+  "pipeline/shots.py::flight_features": {"max": 17, "reason": "features of one hit, one branch per available input"},
+  "pipeline/synth.py::build": {"max": 27, "reason": "builds one synthetic rally, one branch per ending"},
+  "pipeline/synth.py::generate": {"max": 21, "reason": "generates the synthetic match"},
+  "pipeline/validation.py::validate": {"max": 95, "reason": "match.json validation as one 264-line function of checks; the first split candidate (one function per section)"},
+  "scripts/golden.py::main": {"max": 16, "reason": "the golden gate's CLI: record/check per section"},
+  "tests/pipeline/test_astra_cache.py::__enter__": {"max": 20, "reason": "the test sandbox stubs every side effect"},
+  "tests/pipeline/test_merge.py::check_cached": {"max": 16, "reason": "checks a cached merge, one branch per field"},
+  "tools/ball/diag.py::panel": {"max": 17, "reason": "research tool: one diagnostic panel with its layers"},
+  "tools/ball/labels.py::merge_labels": {"max": 20, "reason": "research tool: label merge with its conflict rules"}
+ }
+}

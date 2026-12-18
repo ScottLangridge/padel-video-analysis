@@ -66,7 +66,8 @@ serialised under an in-process lock and use a unique temp file, so PATCHes never
 Tests: `scripts/test.sh` runs every `tests/**/*.mjs`, every `tests/**/test_*.py` and
 `model.py validate` on each match. The app's suites are under `tests/server/`, `tests/viewer/`,
 `tests/views/`, `tests/review/`, `tests/analyses/`, `tests/model/` and `tests/geometry/`; run one with
-`node tests/<area>/<file>.mjs`.
+`node tests/<area>/<file>.mjs`. `tests/structure/` checks the web code's layering (analyses pure, tabs
+independent), file sizes and that every import is tracked (docs/PIPELINE.md "Structural fitness tests").
 
 ## Architecture
 
@@ -488,6 +489,9 @@ user sees unchanged. It uses Playwright from the project or `~/browser-tools` (l
 node scripts/ui-snapshots.mjs record     # before the change: work/golden/ui/baseline/
 node scripts/ui-snapshots.mjs check      # after it: work/golden/ui/current/, exit 1 on any difference
 ```
+
+`scripts/gate.sh` runs `check` with `UI_OUT` in a temp dir and `UI_REF` defaulting to this repo's
+`work/golden/ui/baseline`, alongside the other gates (AGENTS.md "Regression gates").
 
 * **Worktrees and parallel checks**:
   * `UI_REF` is the baseline to read. It defaults to `<repo>/work/golden/ui/baseline`.

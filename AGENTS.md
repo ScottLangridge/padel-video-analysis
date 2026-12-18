@@ -25,7 +25,8 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - Web (`web/js/`): `viewer/` (player, overlay, timeline, rally card), `views/` (one file per tab, shared parts in `views/kit/`), `ui/` (shell pieces), `analyses/` (pure plugins, run in a Web Worker; shared helpers in `analyses/common/`), `insights/` (rules engine). `docs/WEB.md` "Module map".
 
 ## Regression gates
-- `scripts/test.sh`: every commit.
+- `scripts/test.sh`: every commit. It includes the structural fitness tests (`tests/structure/`: size budget, layering, one writer per artefact, tracked sources, court facts, complexity): when one fails, fix the code as its message says; `tests/structure/allowlist.json` only records old exceptions and may only shrink.
+- `scripts/gate.sh` (`npm run gate`): every gate below plus test.sh and a clean-tree check, one summary table; outputs in a temp dir, baselines read from `work/golden` (works in a worktree). Run it from a clean tree before merging.
 - `scripts/golden.sh check` (pipeline outputs, every analysis, ball bench; docs/PIPELINE.md "Golden regression check"), `node scripts/ui-snapshots.mjs check` (DOM text, console, screenshots; docs/WEB.md "UI regression snapshots") and `.venv/bin/python tests/pipeline/test_astra_cache.py --check <snapshot>` (Astra cache keys and calls; zero credits).
 - A behaviour-preserving change (refactor, tidy-up) must keep golden and UI output identical and every Astra cache key unchanged. A change that is meant to alter output re-records the baselines (`record`) deliberately, as its own step, with the user's OK. Baselines live in `work/golden/` (gitignored).
 
