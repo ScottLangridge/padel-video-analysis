@@ -13,7 +13,9 @@ __pycache__/
 *.pt
 !pipeline/models/*.pt
 *.onnx
-meta/scratch/
+meta/scratch/*
+# ...except a must-read note, which must show up in git status until it is read and removed
+!meta/scratch/*-MUST-READ-IF-LEFT-UNCOMMITTED*
 
 # Agent worktrees (Claude Code)
 .claude/

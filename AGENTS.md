@@ -3,8 +3,9 @@
 Analyses a fixed-camera padel match video: condensed playback, rally timeline, ball/player overlays, per-player stats, dedicated views.
 
 ## Start here
+- **First, run `git status`.** If any `meta/scratch/*-MUST-READ-IF-LEFT-UNCOMMITTED*` file exists, read it, alert Scott and wait for his answer before doing anything else. He deletes it once it is dealt with.
 - `meta/PLAN.md` (vision, architecture as built), `meta/TASKS.md` (open work), `meta/LOGBOOK.md` (history with measured results).
-- Session history: `meta/sessions/` (detailed session reports + condensed transcripts; latest: 2026-12-17, ball overlay: `2026-12-17-ball-overlay-blind-benchmark.md`).
+- Session history: `meta/sessions/` (detailed session reports + condensed transcripts; latest: 2026-12-17/18 tidy-up: `2026-12-17-tidy-up.md`; before it, ball overlay: `2026-12-17-ball-overlay-blind-benchmark.md`).
 - Data model: `docs/SCHEMA.md`. Environment and setup: `meta/ENVIRONMENT.md` (venv, Node, Playwright, proxies, CPU speeds).
 - GPT 6.3 Astra (video model): read `meta/ASTRA.md` before any Astra call. Log every call in `meta/ASTRA_USAGE.md`.
 - The earlier throwaway prototype is summarised in `meta/PROTOTYPE_NOTES.md` (the zip is only in git history). Never reuse its data or assume its decisions.

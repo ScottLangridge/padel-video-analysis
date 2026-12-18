@@ -497,3 +497,18 @@ Plan, audits and status: [meta/reviews/2026-12-17-tidy/](reviews/2026-12-17-tidy
   contradiction removed), PLAN.md architecture as built, TASKS.md reduced to open work, README
   figures refreshed with sources.
 - Behaviour changes found but not made: TASKS.md "Tidy-up follow-ups (user decisions)".
+
+## 2026-12-18 01:30 Tidy-up round 2: the follow-ups (session report: meta/sessions/2026-12-17-tidy-up.md)
+- Five worktree agents (meta/reviews/2026-12-17-tidy/round2/): ball (net tape height = schema parabola
+  0.88/0.92 everywhere, seeded per-flight RNG, sync-skip warnings, source fps from the match), fusion
+  and run.py (stage code inputs from imports, input scan test, no-Astra ball events by time, endings
+  by id, line-up before the first from_s), Astra (frozen KEY_FLAGS, stale local-video flag dropped,
+  every key unchanged; A-2/A-4/A-5/A-11), web (one rally formatter, rename through the serialised
+  overrides writer, visible save errors, no synthetic 404s, caches invalidated on correction and
+  rename), lint (ruff, lint suite in test.sh). Plus package.json, prototype zip out of the tree,
+  astra_merge stage no longer rewrites overview.json.
+- court7 rerun (no Astra; ball track 195 rallies in 20 min): result unchanged; winners R040 A→B,
+  R044 B→A (score model, ball evidence dropped out; logged), R056 end reason unknown→net; agreement
+  with adjudication round 2: 31→33 of 63.
+- Gates before re-recording: 51/51 suites, golden 393/393 identical (frozen inputs), UI differences
+  only from the intended items and the new court7 data. Golden, UI and Astra baselines re-recorded.
