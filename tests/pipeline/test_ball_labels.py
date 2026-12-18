@@ -335,7 +335,7 @@ class ZoomSheet(unittest.TestCase):
         self.assertEqual(float(m.sum()), 255.)
         img = B.zoom_sheet([a, b, c], B.FAR, B.FAR_ZOOM, "x")
         x0, y0, x1, y1 = B.FAR
-        pw, ph = int(round((x1 - x0) * B.FAR_ZOOM)), int(round((y1 - y0) * B.FAR_ZOOM))
+        ph = int(round((y1 - y0) * B.FAR_ZOOM))
         self.assertLessEqual(img.shape[0] * img.shape[1], 1.15e6)
         # the pixel shows in the motion panel (below the frame panel) where the ticks say
         X = 36 + int((640 - x0 + .5) * B.FAR_ZOOM)

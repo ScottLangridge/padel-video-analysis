@@ -14,8 +14,6 @@ Run: python3 tests/pipeline/test_stage_inputs.py   (standard library only)
 """
 import ast
 import functools
-import os
-import sys
 import tempfile
 import unittest
 from pathlib import Path

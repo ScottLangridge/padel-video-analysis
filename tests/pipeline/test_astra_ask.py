@@ -18,7 +18,7 @@ import sys
 import tempfile
 from pathlib import Path
 
-from _lib import ROOT  # also puts pipeline/ on sys.path
+import _lib  # noqa: F401  (puts pipeline/ on sys.path)
 import astra  # noqa: E402
 
 # The exact invocation flags (what codex is given).

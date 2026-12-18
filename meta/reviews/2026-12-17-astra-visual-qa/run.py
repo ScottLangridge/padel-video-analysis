@@ -1,4 +1,5 @@
-import json, sys
+import json
+import sys
 sys.path.insert(0, "/home/scott/personal/padel-video-coach")
 from pathlib import Path
 from pipeline import astra

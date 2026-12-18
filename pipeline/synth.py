@@ -357,7 +357,7 @@ class RallyBuilder:
             last_pos = pb
             # the serving team moves up after the serve
             self.mode[steam] = "net"
-            prev_type, hitter_team, t = "serve", rteam, tb
+            prev_type, t = "serve", tb
             # receiver contacts after the bounce (maybe off the back glass)
             break
         else:
