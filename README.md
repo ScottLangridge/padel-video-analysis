@@ -16,6 +16,7 @@ is fully processed.
 node src/server.js          # http://localhost:3000   (no npm install: no dependencies)
 PORT=3001 node src/server.js
 scripts/test.sh             # every suite: node, python (.venv), match.json validation; -v for output
+scripts/gate.sh             # every regression gate (clean tree, test.sh, golden, UI, Astra cache), summary table
 ```
 
 Setup (once): Node >= 22, Python 3.12 in `.venv` from `requirements.txt` (only the pipeline and
@@ -203,8 +204,8 @@ re-requests a cached answer, so re-running anything on this match costs no credi
 | `work/<match>/` | Regenerable stage outputs, raw Astra cache, proxies (gitignored) |
 | `assets/` | Source videos (gitignored) |
 | `docs/` | [PIPELINE](docs/PIPELINE.md), [SCHEMA](docs/SCHEMA.md), [WEB](docs/WEB.md), [ANALYSES](docs/ANALYSES.md), [BALL](docs/BALL.md), [BALL_BENCH](docs/BALL_BENCH.md), [PLAYERS](docs/PLAYERS.md), [CALIBRATION](docs/CALIBRATION.md) |
-| `tests/` | Node and Python suites, run by `scripts/test.sh` |
-| `scripts/` | `test.sh` (all tests), `golden.sh` (pipeline/analysis regression check), `ui-snapshots.mjs` (UI regression check), `ball-bench.mjs` + `ballbench-lib.mjs` + `ball-marker.mjs` (ball overlay benchmark), `browser.cjs` (Playwright helper) |
+| `tests/` | Node and Python suites, run by `scripts/test.sh`; `tests/structure/` holds the structural fitness tests ([docs/PIPELINE.md](docs/PIPELINE.md#structural-fitness-tests)) |
+| `scripts/` | `gate.sh` (every regression gate), `test.sh` (all tests), `golden.sh` (pipeline/analysis regression check), `ui-snapshots.mjs` (UI regression check), `ball-bench.mjs` + `ballbench-lib.mjs` + `ball-marker.mjs` (ball overlay benchmark), `browser.cjs` (Playwright helper) |
 | `meta/` | Project notes, listed below |
 
 `meta/`: [PLAN](meta/PLAN.md) (architecture and decisions) · [TASKS](meta/TASKS.md) (what is

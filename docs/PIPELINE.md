@@ -521,11 +521,31 @@ main repo's `.venv` (`GOLDEN_PY` overrides it). `check` fails if it changes the 
 inputs/baseline or the repo's own data/ and work/. `record` refuses a `GOLDEN_REF` outside its own
 repo unless `GOLDEN_FORCE_RECORD=1`.
 
+`scripts/gate.sh` runs `check` with `GOLDEN_OUT` in a temp dir and `GOLDEN_REF` defaulting to this repo's
+`work/golden`, alongside the other gates (AGENTS.md "Regression gates").
+
 Not covered: `ball.py track`, `players`, `activity`, `shots.py pose`, `proxy`, `calibrate` (hours
 of detector work or video decoding) and
 the Astra stages' paid calls. Stripped as volatile: `provenance.generated_at` and
 `stages[].ran_at` of match.json, `made` of endings.json. Outputs: `work/golden/baseline/` and
 `work/golden/current/` (canonical JSON; diff them directly for more detail).
+
+## Structural fitness tests
+
+`tests/structure/test_*.py` (run by `scripts/test.sh`, standard library only) keep the code's structure
+from drifting back to what the 2026-12-17 tidy-up undid (`meta/sessions/2026-12-17-tidy-up.md`). Each is a
+ratchet: today's state passes, and it may only get better. Their exceptions are in
+`tests/structure/allowlist.json`, one reason each; an entry that is no longer needed (or whose ceiling is
+now too high) fails the test, so the list only shrinks. Each failure says what to do.
+
+| suite | enforces |
+|---|---|
+| `test_size.py` | Python files <= 800 lines, JS <= 500 (pipeline/, tools/, web/js/, src/, scripts/); listed files may not grow past their ceiling |
+| `test_layering.py` | pipeline/ never imports tools/; `fusion/`, `player_tracking/` and the `ball_*.py` modules are imported only by their own stage (fuse.py, players.py, ball.py); no module imports a script run.py runs as a stage; `web/js/analyses/**` uses no DOM/window/storage/fetch and imports no views/viewer/ui; tabs (registry.js's imports) never import each other, a tab's helper serves one tab, `views/kit/` imports only kit/ |
+| `test_artefact_owners.py` | no two stages in run.py `stages()` declare the same output; every `artefacts.ARTEFACTS` file has exactly one declaring stage; a module that writes an artefact directly is part of that stage's code |
+| `test_tracked_sources.py` | every in-repo Python import, relative JS import and web/*.html script/style path, and every pipeline/ stage input resolves to a file git tracks |
+| `test_shared_facts.py` | schema.py COURT and web/js/config.js COURT agree; no bare 6.95 / 0.88 / 0.92 (service line, net tape) and no court-dimension constant outside those two owners |
+| `test_complexity.py` | no function over the McCabe limit in ruff.toml `[lint.mccabe]` (ruff C901); today's offenders capped per function |
 
 ## Known limits
 

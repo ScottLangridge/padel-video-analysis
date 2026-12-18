@@ -71,8 +71,10 @@ src/server.js → web/ (vanilla ES modules, no build step; analyses run in a Web
 ### Regression gates
 `scripts/test.sh` (every suite), `scripts/golden.sh check` (recomputable pipeline outputs, every analysis,
 the ball bench: byte-identical to a baseline), `node scripts/ui-snapshots.mjs check` (DOM text, console,
-screenshots), `tests/pipeline/test_astra_cache.py --check` (Astra cache keys and calls, zero credits). When
-each must pass: AGENTS.md "Regression gates".
+screenshots), `tests/pipeline/test_astra_cache.py --check` (Astra cache keys and calls, zero credits);
+`scripts/gate.sh` runs them all. test.sh includes the structural fitness tests (`tests/structure/`, ratchets on
+file size, layering, artefact owners, tracked sources, court facts, complexity). When each must pass: AGENTS.md
+"Regression gates".
 
 ## Phases
 0. Setup: env, proxies, research, prototype review (prototype = reference only): done
