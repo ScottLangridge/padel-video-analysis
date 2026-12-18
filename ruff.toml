@@ -1,0 +1,21 @@
+# ruff: the Python linter (`.venv/bin/ruff check .`, run by scripts/test.sh and `npm run lint`).
+# Lint only: `ruff format` is not used (no mass reformat). Pinned in requirements-dev.txt.
+# A standalone ruff.toml rather than pyproject.toml: the repo is not a Python package.
+target-version = "py312"
+# The code's own width (99th percentile of line lengths ~116). E501 is not enabled: no forced reflow.
+line-length = 120
+extend-exclude = ["work", "assets", ".venv", "meta/scratch"]
+
+[lint]
+# ruff's defaults (pycodestyle errors E4/E7/E9, pyflakes F) plus the bugbear rules that point at real bugs.
+# Import sorting (I) is off: pipeline scripts and tests put pipeline/ on sys.path (sys.path.insert, `import _lib`)
+# before importing its modules, and isort reorders those imports past that line.
+select = ["E4", "E7", "E9", "F", "B"]
+ignore = [
+    "E702",  # several statements on one line (`a = 1; b = 2`): house style for short related assignments
+    "E731",  # lambda assigned to a name: house style for one-line helpers
+    "E741",  # the name `l` (33 sites, short names for a line / list item)
+    "B007",  # unused loop variable: style, not a bug
+    "B905",  # zip() without strict=: adding strict=True would change behaviour (raise on a length mismatch)
+    "B023",  # closure over a loop variable: all 26 sites (2026-12-18) call the closure inside the same iteration
+]

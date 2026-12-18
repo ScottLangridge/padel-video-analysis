@@ -1,6 +1,7 @@
 #!/usr/bin/env bash
 # Run every test suite: the node suites (every tests/**/*.mjs), the python tests (tests/**/test_*.py, with .venv/bin/python
-# when it exists: some need cv2/numpy), and `pipeline/model.py validate` on every data/<m>/match.json.
+# when it exists: some need cv2/numpy), `pipeline/model.py validate` on every data/<m>/match.json, and the Python lint
+# (`ruff check .`, config in ruff.toml; ruff comes from requirements-dev.txt, the suite is skipped when it is missing).
 #   scripts/test.sh            run everything
 #   scripts/test.sh -v         also print the output of passing suites
 # Exit code: 0 when every suite passed or was skipped, 1 otherwise. A failing suite's output is printed.
@@ -97,6 +98,14 @@ for m in data/*/match.json; do
   run "validate $m" python3 pipeline/model.py validate "$m"
   run "validate $m --overrides" python3 pipeline/model.py validate "$m" --overrides
 done
+
+echo "lint"
+lint() {  # ruff check . (fails on any finding); exit 77 (skip) when ruff is not installed
+  local ruff=.venv/bin/ruff
+  [[ -x $ruff ]] || ruff=$(command -v ruff) || { echo "SKIP: ruff not installed (pip install -r requirements-dev.txt)"; return 77; }
+  "$ruff" check .
+}
+run "ruff check ." lint
 
 if (( ${#orphans[@]} )); then
   echo "orphan test files (not a suite and not a known helper: rename to test_*.py / .mjs, or list in HELPERS)"

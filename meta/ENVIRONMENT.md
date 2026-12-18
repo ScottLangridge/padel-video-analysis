@@ -21,13 +21,15 @@ in AGENTS.md "Regression gates".
 # create (once)
 ~/.local/bin/uv venv --python 3.12 .venv
 VIRTUAL_ENV=.venv ~/.local/bin/uv pip install -r requirements.txt
+VIRTUAL_ENV=.venv ~/.local/bin/uv pip install -r requirements-dev.txt   # dev tools: the ruff linter
 # use
 source .venv/bin/activate        # or call .venv/bin/python directly
 ```
 
 `requirements.txt` pins every package (CPU wheels of torch and torchvision from
 https://download.pytorch.org/whl/cpu, OpenCV, ultralytics, OpenVINO, ...). `torch.cuda.is_available()`
-is False, as expected.
+is False, as expected. `requirements-dev.txt` pins the development tools: ruff, the Python linter
+(`.venv/bin/ruff check .` or `npm run lint`; config in `ruff.toml`, lint only, no `ruff format`; `scripts/test.sh` runs it).
 YOLO weights (`yolo11n.pt`, `yolov8n.pt`) download automatically to whatever folder you run in. Keep them in
 `work/models/` (`*.pt` is gitignored).
 

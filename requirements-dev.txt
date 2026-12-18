@@ -1,0 +1,3 @@
+# Development tools (not needed to run the pipeline or the app). Install into .venv next to requirements.txt:
+#   VIRTUAL_ENV=.venv ~/.local/bin/uv pip install -r requirements-dev.txt
+ruff==0.17.8    # Python linter: `.venv/bin/ruff check .` (config: ruff.toml; run by scripts/test.sh)
