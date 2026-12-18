@@ -512,3 +512,18 @@ Plan, audits and status: [meta/reviews/2026-12-17-tidy/](reviews/2026-12-17-tidy
   with adjudication round 2: 31→33 of 63.
 - Gates before re-recording: 51/51 suites, golden 393/393 identical (frozen inputs), UI differences
   only from the intended items and the new court7 data. Golden, UI and Astra baselines re-recorded.
+
+## 2026-12-18 Tidy little and often (proposal: meta/reviews/2026-12-17-tidy/little-and-often-proposal.md)
+Scott approved the proposal written after the tidy-up; set up so a tidy-up day is not needed again.
+- `scripts/gate.sh` (`npm run gate`): clean tree, test.sh, golden, UI, Astra cache in one command, summary table.
+- `tests/structure/` (6 ratchet suites in test.sh, exceptions in `allowlist.json`, which may only shrink): file size
+  budgets (py 800, js 500), layering, one owner per artefact, every import tracked by git, court constants with one
+  owner, complexity (C901 > 15 capped per function). Each check was shown to fail on a planted violation
+  (round2/G6-status.md). The allowlist's debt is in TASKS "Structure ratchets".
+- AGENTS.md "Tidy little and often": refactor first, a definition of done every agent brief carries, shape review of
+  every merge, baselines kept current, a tidy slice per session on `git diff tidy-checkpoint..HEAD` with
+  `meta/TIDY_CHECKLIST.md`. Tag `tidy-checkpoint` set at 9ebc7a8 (end of the tidy-up).
+- Hook (`.claude/settings.json`, now tracked; `scripts/hooks/tidy-status.sh`): SessionStart prints the commits since
+  the tag and any open MUST-READ note; Stop shows a reminder when a note is open or more than 10 commits are past the tag.
+- Gates on main after the merge: test.sh 57/57, golden 393 identical, UI 160 identical, Astra snapshot identical.
+

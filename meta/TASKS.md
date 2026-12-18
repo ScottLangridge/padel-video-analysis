@@ -73,3 +73,10 @@ Details: meta/reviews/2026-12-17-tidy/PLAN.md "Deferred" and STATUS.md "Behaviou
 - [x] Committed shots.json / rallies_local.json outputs are stale versus the current code; refreshing them changes outputs. Done round 2 (all local stages rerun on court7 after the round-2 fixes; baselines re-recorded).
 - [x] UI: two 404s on the synthetic match (/api/status, overrides.json). Done round 2 (server answers 204 for a not-yet-written overrides.json; /api/matches has `pipeline`, and the Pipeline tab shows a note instead of calling /api/status for a match without match_config.json).
 - [x] Court constants drift: net height 0.90 (ball flight fitter) vs model.COURT 0.88/0.92 vs players 0.9. Done round 2 (court.net_tape_height from schema.COURT, parabolic sag, used by the fitter and the players' net-tape row).
+
+## Structure ratchets (tests/structure/allowlist.json: each entry is debt; remove it when fixed)
+- [ ] Split the 6 over-budget files: ball_flight.py 1129, tools/ball/labels.py 1197, calibrate.py 844, run.py 841, web/js/model.js 612, scripts/ui-snapshots.mjs 516. Do it refactor-first when a feature next touches one.
+- [ ] Layering: shots.py uses ball_flight.Chain (move Chain behind a public ball reader); the Astra scripts import each other (astra_merge→astra_annotate, astra_endings→astra_merge, astra_adjudicate→astra_endings: shared code belongs in astra_job.py or a small module).
+- [ ] astra_adjudicate.py is not a stage in run.py, so adjudication.json has no declared owner. Make it a stage, or record why not.
+- [ ] 29 functions above complexity 15 are capped at their current value (test_complexity.py); bring them down as they are touched.
+- [ ] Gaps in the checks (G6-status.md "Left out"): writes through paths built by hand, one script shared by two stages (astra_merge.py), no layering rules for viewer/, ui/, insights/, src/.
