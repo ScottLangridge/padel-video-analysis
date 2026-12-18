@@ -185,7 +185,7 @@ def stages(m: str) -> list[dict]:
          "inputs": [f"{w}/astra/chunk_*.json", f"{w}/astra/overview_*.json", a("chunks"), a("overview"),
                     a("players"), mc,
                     *code_inputs("pipeline/astra_merge.py")],
-         "outputs": [ann], "cmds": [[PY, "pipeline/astra_merge.py", "all", "--match", m]]},
+         "outputs": [ann], "cmds": [[PY, "pipeline/astra_merge.py", "annotations", "--match", m]]},   # overview.json belongs to astra_overview (its post step)
         {"name": "ball", "kind": "needs_astra",
          "inputs": [src, md["p720"], a("calibration"), ann, a("players"), mc,
                     "pipeline/models/ball_verifier.pt", *code_inputs("pipeline/ball.py")],
