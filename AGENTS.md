@@ -38,6 +38,30 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - Tests must not pin values from real-match outputs (they change on every fuse improvement). Test invariants on real data; pin exact values only on synthetic fixtures.
 - Browser video QA (Playwright recording, then Astra watches the WebM): recipe and who does which step in `docs/WEB.md` "Browser video inspection".
 
+## Tidy little and often
+The 2026-12-17 tidy-up took a day and ~30 agents to undo one day of features added to the nearest file
+(`meta/sessions/2026-12-17-tidy-up.md`). Structure is part of every change, not a later clean-up.
+- **Refactor first, then the feature.** If a feature would add a second responsibility to a file, or push it
+  over its size budget (the structure tests in `scripts/test.sh` say), first split or extract
+  (behaviour-preserving: gates identical, its own commit), then add the feature.
+- **Definition of done** for every change; the orchestrator pastes it into every agent brief and does not
+  merge a hand-back that does not answer it:
+  1. Did you extend an existing module or create a new one, and why? Does any file now have a second
+     responsibility?
+  2. Did you grep for an existing helper, constant or rule before writing one? Are new constants, paths and
+     vocabularies in their owner module (`meta/TIDY_CHECKLIST.md` §2)?
+  3. Did any allowlist in the structure tests grow? Why is that right?
+  4. Docs, `meta/TASKS.md` and the LOGBOOK updated for what changed?
+  5. `scripts/gate.sh` output from a clean tree: identical, or every difference explained as intended.
+- **Orchestrator reviews shape, not only results.** On every merge read the diffstat: a file that grew by
+  more than ~100 lines, a new import across layers, a new file in the wrong layer go back to the agent.
+- **Keep the baselines current.** After an intended output change (with Scott's OK), re-record the golden,
+  UI and Astra baselines in the same session, so the next refactor has a valid gate.
+- **A tidy slice at the end of every session**, and after ~10 commits past the `tidy-checkpoint` tag: one
+  fresh-eyes reviewer on `git diff tidy-checkpoint..HEAD` with `meta/TIDY_CHECKLIST.md`, fix what preserves
+  behaviour, log the rest to TASKS, move the tag. About 15 minutes; never a day. A hook reminds you
+  (`.claude/settings.json`).
+
 ## Lessons learned the hard way (append new ones to the matching group)
 
 ### Astra delivery and cost

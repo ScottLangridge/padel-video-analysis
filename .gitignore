@@ -17,8 +17,9 @@ meta/scratch/*
 # ...except a must-read note, which must show up in git status until it is read and removed
 !meta/scratch/*-MUST-READ-IF-LEFT-UNCOMMITTED*
 
-# Agent worktrees (Claude Code)
-.claude/
+# Claude Code: agent worktrees and local settings stay out; the project hooks (settings.json) are tracked
+.claude/*
+!.claude/settings.json
 # Temporary match folders of running tests (TEMP_PREFIX in tests/lib/harness.mjs, tests/pipeline/_lib.py)
 data/zz-test-*/
 # Empty folders some CLIs create in the repo; tool caches
