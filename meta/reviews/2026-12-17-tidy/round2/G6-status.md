@@ -84,7 +84,19 @@ functions). Instead test_complexity.py runs C901 and enforces per-function ceili
 
 ## Gate output (from a clean tree, final commit)
 
-FINAL_GATE_OUTPUT
+`scripts/gate.sh` at commit 90d338c (tree clean), exit 0:
+
+```
+gate     result           seconds
+clean    PASS                  0
+test     PASS                 49      (57 suites, incl. the 6 tests/structure suites)
+golden   PASS                 36      393 identical, 0 different file(s)
+ui       PASS                 85      identical
+astra    PASS                 11      snapshot identical (74 cached answers re-keyed, 34 commands)
+all gates passed
+```
+
+This commit only fills in this section (a doc), so the result stands.
 
 ## Proof that each check bites (throwaway edits, reverted, not committed)
 
