@@ -60,14 +60,14 @@ Details: meta/reviews/2026-12-17-tidy/PLAN.md "Deferred" and STATUS.md "Behaviou
 - [ ] W-1 player rename saves overrides by hand (can resurrect an unsaved revert; races a result save).
 - [ ] W-5 rally text formats disagree in edge cases; W-22 stale scoreboard tooltip.
 - [x] A-2/A-4/A-5/A-11 latent Astra merge-safety bugs (no current output affected). Done round 2 (overview skips/merges only status ok or legacy parts; ask re-points tag files on a cache hit; adjudication merges drop frames_complete false; rebuilt answers get the delivery check).
-- [ ] B-2 shared default-argument RNG in contact_grid (track not reproducible); B-12 silent skip of the proxy sync.
+- [x] B-2 shared default-argument RNG in contact_grid (track not reproducible); B-12 silent skip of the proxy sync. Done round 2 (per-flight seeded RNG from rally id + flight index; export prints a per-reason count of sync skips, WARNING for match-wide causes).
 - [x] Stale codex flag `local-video` (see Astra tooling; needs the frozen cache-key constant first, A-1). Done round 2 (frozen `astra.KEY_FLAGS` hashed instead of CODEX_FLAGS; flag dropped; every key unchanged).
 - [ ] Silent excepts that change error reporting (corrections.js "server not reachable", review.js undo).
-- [ ] hits_audit.py `default_match()` evaluated at parse time (latent crash with 2 matches); fps 50 default in the ball code.
-- [ ] Ball scripts' `--match` now defaults to `config.default_match()` instead of the hard-coded court7 id (identical today: court7 is the only match with a match_config).
+- [x] hits_audit.py `default_match()` evaluated at parse time (latent crash with 2 matches); fps 50 default in the ball code. Done round 2 (match_cli.add_match_arg/match_arg; ball_cache.source_fps from match_config or ffprobe, no 50 fps default left).
+- [x] Ball scripts' `--match` now defaults to `config.default_match()` instead of the hard-coded court7 id (identical today: court7 is the only match with a match_config). Done round 2 (accepted: identical today, correct for one-match repos).
 - [ ] Repo: commit or gitignore data/court7_2026-12-16/overrides.json (real names; the tests and UI baseline read it); empty .aws/.codex/.agents dirs; prototype zip in git; optional package.json / ruff / Playwright smoke test.
 - [ ] fuse: no-Astra ball events keyed by ext.astra_id (last-rally fallback); endings matched by id in trimming but by time in evidence; the line-up lookup raises IndexError before the first from_s.
 - [ ] Astra jobs use different "usable answer" rules (kept, commented "deliberately preserved"). Parked: see "Broken answers" under Astra tooling.
 - [ ] Committed shots.json / rallies_local.json outputs are stale versus the current code; refreshing them changes outputs.
 - [ ] UI: two 404s on the synthetic match (/api/status, overrides.json).
-- [ ] Court constants drift: net height 0.90 (ball flight fitter) vs model.COURT 0.88/0.92 vs players 0.9.
+- [x] Court constants drift: net height 0.90 (ball flight fitter) vs model.COURT 0.88/0.92 vs players 0.9. Done round 2 (court.net_tape_height from schema.COURT, parabolic sag, used by the fitter and the players' net-tape row).

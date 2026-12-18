@@ -32,7 +32,7 @@ from dataclasses import dataclass, field
 
 import numpy as np
 
-from court import G, HL, HW, K_DRAG, NET_H_FLAT as NET_H, SERVICE_LINE as SERVICE
+from court import G, HL, HW, K_DRAG, SERVICE_LINE as SERVICE, net_tape_height
 
 # contact kinds
 HIT, END, FLOOR, BACK_NEAR, BACK_FAR, LEFT, RIGHT, NET = "hit", "end", "F", "BN", "BF", "L", "R", "N"
@@ -291,17 +291,19 @@ def violations(path: Path, theta, net_ok=False, dt=0.02, cam_c=None):
         cross = np.nonzero((np.sign(y[:-1]) * np.sign(y[1:]) < 0) & (pk[:-1] == pk[1:]))[0]
         for j in cross:
             jj = j if abs(y[j]) < abs(y[j + 1]) else j + 1
-            if X[jj, 2] < NET_H + 0.05 and abs(X[jj, 0]) < HW:
-                tot += NET_H + 0.05 - X[jj, 2]
-                out.append(Prior(A[jj, 2], NET_H + 0.15 - bb[jj, 2], 0.05))
+            tape = net_tape_height(X[jj, 0])
+            if X[jj, 2] < tape + 0.05 and abs(X[jj, 0]) < HW:
+                tot += tape + 0.05 - X[jj, 2]
+                out.append(Prior(A[jj, 2], tape + 0.15 - bb[jj, 2], 0.05))
     else:
         # a net contact is below the tape
         for k in range(1, path.np_):
             if path.kinds[k] == NET:
                 z = float(path.M[k][2] @ theta + path.m[k][2])
-                if z > NET_H:
-                    tot += z - NET_H
-                    out.append(Prior(path.M[k][2], NET_H - 0.1 - path.m[k][2], 0.05))
+                tape = net_tape_height(float(path.M[k][0] @ theta + path.m[k][0]))
+                if z > tape:
+                    tot += z - tape
+                    out.append(Prior(path.M[k][2], tape - 0.1 - path.m[k][2], 0.05))
     return out, tot
 
 
@@ -611,7 +613,7 @@ class Fitter:
     # -- a whole flight ----------------------------------------------------
     def fit_flight(self, t_start, t_end, terminal, start_prior, end_prior, hyps, seed_idx,
                    t0_bounds, t1_bounds, t_start_anchor=None, t_end_anchor=None, contact_cands=None,
-                   penalty_fn=None, seed_xyz=None):
+                   penalty_fn=None, seed_xyz=None, seed=0):
         """Model selection over contact sequences `hyps` for one flight.
         start_prior/end_prior: (mean xyz, sigma xyz) of the ball at the start/end hit (end_prior None
         for a terminal flight). seed_idx: candidate indices of the trusted pieces (v1 segments)
@@ -619,8 +621,12 @@ class Fitter:
         Stage 1 scores hypotheses on the seeds (a fixed set: comparable), refining all times; stage 2
         re-associates every candidate around the best few and refines the contact times.
         penalty_fn(FitResult) -> extra cost (rally-level knowledge, e.g. the point went on).
+        seed: seeds this call's own random generator (the contact-time sub-sample of contact_grid),
+        so the result does not depend on which flights were fitted before (track_rally passes one
+        per rally and flight).
         Returns (best FitResult, stage-2 results sorted by cost)."""
         prm = self.prm
+        rng = np.random.default_rng(seed)
         penalty = penalty_fn or (lambda r: 0.0)
         ts_a = t_start if t_start_anchor is None else t_start_anchor
         te_a = t_end if t_end_anchor is None else t_end_anchor
@@ -642,7 +648,7 @@ class Fitter:
         for kinds in hyps:
             full = (HIT,) + tuple(kinds) + ((END,) if terminal else (HIT,))
             best = None
-            for ct in contact_grid(kinds, t_start, t_end, cands):
+            for ct in contact_grid(kinds, t_start, t_end, cands, rng):
                 T = [t_start] + list(ct) + [t_end]
                 if not gaps_ok(full, T):
                     continue
@@ -692,14 +698,11 @@ class Fitter:
         return results[0], results
 
 
-def contact_grid(kinds, t_start, t_end, cands, max_combos=30, rng=np.random.default_rng(0)):
+def contact_grid(kinds, t_start, t_end, cands, rng: np.random.Generator, max_combos=30):
     """Initial contact times for a contact sequence: per contact, the times where a trusted piece
     of flight extrapolates into that contact's surface (`cands[kind]`), plus a coarse even grid;
-    all increasing combinations (sub-sampled to max_combos).
-
-    Known issue, kept on purpose (meta/reviews/2026-12-17-tidy, B-2): the default `rng` is created
-    once at import and shared by every call in the process, so a flight's sub-sample depends on
-    the flights fitted before it in that worker. Changing it changes every `track` output."""
+    all increasing combinations (sub-sampled to max_combos with `rng`, which the caller owns: no
+    shared generator, so a flight's sub-sample never depends on the flights fitted before it)."""
     K = len(kinds)
     if K == 0:
         return [[]]
@@ -900,7 +903,7 @@ def refine(cam, C: WindowCands, res: FitResult, start_prior, end_prior, sigma_px
             e, se, a_t, sa = REST[kind]
             r = [(Pk[ax] - val) / 0.003]
             if kind == NET:         # the net is a wall below the tape only
-                r.append(max(0.0, float(Pk[2]) - NET_H) / 0.02)
+                r.append(max(0.0, float(Pk[2]) - net_tape_height(float(Pk[0]))) / 0.02)
                 r.append(max(0.0, abs(float(Pk[0])) - HW) / 0.02)
             for d in range(3):
                 if d == ax:
@@ -919,7 +922,7 @@ def refine(cam, C: WindowCands, res: FitResult, start_prior, end_prior, sigma_px
             pen += [np.maximum(0, np.abs(X[:, 0]) - (HW + 0.3)), np.maximum(0, np.abs(X[:, 1]) - (HL + 0.3))]
         if not net_ok:
             cross = np.sign(X[:-1, 1]) * np.sign(X[1:, 1]) < 0
-            pen.append(np.maximum(0, NET_H - X[:-1, 2]) * cross * (np.abs(X[:-1, 0]) < HW))
+            pen.append(np.maximum(0, net_tape_height(X[:-1, 0]) - X[:-1, 2]) * cross * (np.abs(X[:-1, 0]) < HW))
         out.append(np.concatenate(pen) / 0.03)
         return np.concatenate(out)
 
@@ -1034,7 +1037,7 @@ def energy_gain(chain: "Chain") -> float:
     return g
 
 
-def ray_aligned_s(cam, chain: "Chain", min_speed=4.0, max_img_px=1.0, fps=50.0) -> float:
+def ray_aligned_s(cam, chain: "Chain", *, fps: float, min_speed=4.0, max_img_px=1.0) -> float:
     """Seconds of the path that move fast in 3D (> min_speed m/s) but barely in the image
     (< max_img_px px per frame): motion along the camera ray. A real ball does that only for an
     instant; a long stretch is a degenerate fit that explains a still blob (or nothing) by a ball

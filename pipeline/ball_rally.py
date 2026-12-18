@@ -5,9 +5,8 @@
               resumable: a rally with a record in work/<match>/ball/rallies/ is skipped)
   hits_all    the hit-support test on existing records
 
-Statement order inside track_rally matters beyond its data flow: the flight fitter draws from a
-process-wide random generator (ball_flight.contact_grid), so the order of the fit_flight calls is
-part of the result.
+Every fit_flight call gets its own seeded random generator (flight_seed: rally id and flight
+index), so re-tracking one rally gives the same record as the full parallel run.
 """
 from __future__ import annotations
 
@@ -15,6 +14,7 @@ import json
 import os
 import sys
 import time
+import zlib
 
 import cv2
 import numpy as np
@@ -22,7 +22,8 @@ import numpy as np
 import ball_flight as bf
 import ball_config
 import jsonio
-from ball_cache import BallCache, find_video, load_calibration, load_person_boxes, load_rallies, players_path, window_tag
+from ball_cache import (BallCache, find_video, load_calibration, load_person_boxes, load_rallies, players_path,
+                        source_fps, window_tag)
 from ball_camera import Camera
 from ball_detect import detect_all, load_window_cands
 from ball_params import P
@@ -147,6 +148,12 @@ def restart_bounds(specs: list, k: int, T0: float, dtm: float):
     return float(np.clip(T0, *b0)), b0
 
 
+def flight_seed(rally_id: str, flight_i: int) -> int:
+    """The random seed of one flight's fits: fixed by the rally id and the flight's index (crc32,
+    stable across processes, unlike hash())."""
+    return zlib.crc32(f"{rally_id}/{flight_i}".encode())
+
+
 def track_rally(rally: dict, cam: Camera, players: PlayerTracks, match: str, pad=1.0, log=True,
                 cache: BallCache | None = None) -> dict | None:
     """Fit every flight of one Astra rally. Returns the rally record (see docs/BALL.md)."""
@@ -154,7 +161,7 @@ def track_rally(rally: dict, cam: Camera, players: PlayerTracks, match: str, pad
     cache = cache or BallCache(match)
     dtm = bf.P2["hit_dt_max"]
     t0, t1 = round(rally["start_s"] - pad, 2), round(rally["end_s"] + pad, 2)
-    C = load_window_cands(cache, t0, t1, cam)
+    C = load_window_cands(cache, t0, t1, cam, source_fps(match))
     if C is None:
         return None
     C.mark_people(load_person_boxes(match, t0, t1))
@@ -203,7 +210,8 @@ def track_rally(rally: dict, cam: Camera, players: PlayerTracks, match: str, pad
             return fitter.fit_flight(T0, T1, terminal, start_prior, end_prior,
                                      flight_hypotheses(terminal, opp), sp["seed"], b0, b1,
                                      t_start_anchor=ta, t_end_anchor=None if terminal else te,
-                                     contact_cands=cc, penalty_fn=penalty, seed_xyz=seed_points(sp["segs"]))
+                                     contact_cands=cc, penalty_fn=penalty, seed_xyz=seed_points(sp["segs"]),
+                                     seed=flight_seed(rally["id"], sp["i"]))
 
         best, allr = fit(T0, b0, (sp_mean, sp_sig))
         if prev is not None and (best is None or best.n_inl < max(5, 0.15 * best.n_frames)):
@@ -280,7 +288,7 @@ def _flight_record(fitter, best, allr, chain, hit, side, terminal, players, i, e
         "outcome": outcome, "first_bounce_in": first_in, "obs_share": round(n_in / max(1, nfr), 3),
         "inliers": [int(W.fr[j]) for j in inl],
         "inlier_vs": [round(float(W.vs[j]), 2) for j in inl],
-        "ray_s": round(bf.ray_aligned_s(fitter.cam, chain), 2),
+        "ray_s": round(bf.ray_aligned_s(fitter.cam, chain, fps=fitter.C.fps), 2),
         "energy_gain": round(bf.energy_gain(chain), 2),
         "evidence": None if evidence is None else [None if not np.isfinite(e) else round(e, 1) for e in evidence],
     }
@@ -444,7 +452,7 @@ def _hits_job(args):
         rec = json.load(fh)
     if "error" in rec:
         return rid, 0
-    C = load_window_cands(cache, rec["t0"], rec["t1"], _W["cam"])
+    C = load_window_cands(cache, rec["t0"], rec["t1"], _W["cam"], rec["fps"])
     C.mark_people(load_person_boxes(match, rec["t0"], rec["t1"]))
     W = bf.WindowCands(C.fr, C.uv, C.n, C.q, C.inp.astype(float), C.fps, C.vs)
     fitter = bf.Fitter(_W["cam"], W)

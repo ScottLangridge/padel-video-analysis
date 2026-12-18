@@ -30,9 +30,9 @@ from artefacts import ROOT  # noqa: E402
 import ball_flight as bf  # noqa: E402
 import ball_config  # noqa: E402
 import match_cli  # noqa: E402
-from ball_cache import BallCache, find_video, load_calibration, load_person_boxes  # noqa: E402
+from ball_cache import BallCache, find_video, load_calibration, load_person_boxes, source_fps  # noqa: E402
 from ball_camera import Camera  # noqa: E402
-from ball_detect import SOURCE_FPS_DEFAULT, Cands, iter_frames, quality_prior  # noqa: E402
+from ball_detect import Cands, iter_frames, quality_prior  # noqa: E402
 from ball_verify import (HALF, MODEL_PATH, NCH, _torch, cand_features, frame_crops, load_scores, make_net,  # noqa: E402
                          predict)  # noqa: E402
 from tools.ball.check import crop_sheet  # noqa: E402
@@ -42,7 +42,7 @@ from tools.ball.check import crop_sheet  # noqa: E402
 # Weak labels from the frozen records of the earlier tracker (rallies_v2)
 # ---------------------------------------------------------------------------
 
-def label_rally(rec: dict, arr: np.ndarray, cam, inp: np.ndarray, fps=SOURCE_FPS_DEFAULT):
+def label_rally(rec: dict, arr: np.ndarray, cam, inp: np.ndarray, fps: float):
     """Weak labels for the raw candidate rows `arr` of a rally window from its rallies_v2 record.
     Returns (idx, label, kind) arrays; kind: 0 positive, 1 negative inside a person box, 2 other
     negative."""
@@ -87,7 +87,7 @@ def label_rally(rec: dict, arr: np.ndarray, cam, inp: np.ndarray, fps=SOURCE_FPS
 # ---------------------------------------------------------------------------
 
 def _person_flags(match, arr, cam, t0, t1):
-    C = Cands(arr, cam, SOURCE_FPS_DEFAULT)
+    C = Cands(arr, cam, source_fps(match))
     C.mark_people(load_person_boxes(match, t0, t1))
     inp = np.zeros(len(arr), bool)
     order = np.argsort(arr[:, 0], kind="stable")
@@ -134,7 +134,7 @@ def _dataset_job(args):
     t0, t1 = rec["t0"], rec["t1"]
     arr = np.load(cache.cands(t0, t1))["cands"]
     inp, q = _person_flags(match, arr, cam, t0, t1)
-    idx, y, kind = label_rally(rec, arr, cam, inp)
+    idx, y, kind = label_rally(rec, arr, cam, inp, source_fps(match))
     rng = np.random.default_rng(int(rid[1:]))
     # keep every positive, a third of the in-person negatives (about 20 per frame otherwise); other
     # negatives sampled, weighted towards the strong ones (weak blobs are easy)
@@ -273,12 +273,13 @@ def check_sheet(match: str, n=40, seed=1, out=None):
     rng.shuffle(items)
     items = items[:n]
     tiles = []
+    fps = source_fps(match)
     for rid, t0, t1, i, f, uv, sc in items:
-        tiles.append(dict(t=f / SOURCE_FPS_DEFAULT, win=(t0, t1), c=uv, marks=[(uv[0], uv[1], (0, 0, 255))],
+        tiles.append(dict(t=f / fps, win=(t0, t1), c=uv, marks=[(uv[0], uv[1], (0, 0, 255))],
                           label=f"#{len(tiles)} {rid}"))
     out = out or os.path.join(ROOT, "work", "ball_check", "v3", "verifier_check.jpg")
     os.makedirs(os.path.dirname(out), exist_ok=True)
-    crop_sheet(find_video(match), tiles, out, half=40, zoom=3, cols=8)
+    crop_sheet(find_video(match), tiles, out, half=40, zoom=3, cols=8, fps=fps)
     with open(out.replace(".jpg", ".json"), "w") as fh:
         json.dump([dict(n=k, rally=it[0], frame=it[4], uv=it[5], score=round(it[6], 3)) for k, it in enumerate(items)], fh, indent=1)
     return out

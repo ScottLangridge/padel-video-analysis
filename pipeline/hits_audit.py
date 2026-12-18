@@ -142,6 +142,18 @@ def decode(video, t0, dur, W, H, idx):
     return {i: got.get(i, got.get(last)) for i in idx}
 
 
+def source_geometry(match: str, video: str) -> tuple[int, int, float]:
+    """(width, height, fps) of the source video: match_config `video.source` (written by `run.py
+    new`), else probed from the video. No 1920x1080 / 50 fps guess: a wrong fps picks the wrong
+    frames for every crop."""
+    src = (C.load(match).get("video") or {}).get("source") or {}
+    if src.get("width") and src.get("height") and src.get("fps"):
+        return int(src["width"]), int(src["height"]), float(src["fps"])
+    w, h, rate = media.probe_csv(video, "stream=width,height,r_frame_rate")
+    num, den = rate.split("/")
+    return int(w), int(h), float(num) / float(den)
+
+
 def cmd_sheets(a):
     import cv2
     import numpy as np
@@ -151,9 +163,8 @@ def cmd_sheets(a):
     items = {h["key"]: h for h in fused_hits(m)}       # any fused hit can be drawn by key
     items.update({h["key"]: h for h in smp["random"] + smp["flagged"] + smp.get("extra", [])})
     keys = a.keys.split(",") if a.keys else list(items)
-    src = (C.load(a.match).get("video") or {}).get("source") or {}
-    W, H, FPS = int(src.get("width") or 1920), int(src.get("height") or 1080), float(src.get("fps") or 50)
     video = str(C.video(a.match))
+    W, H, FPS = source_geometry(a.match, video)
     fl = flight_index(b)
     lus = lineup_rules.lineups(a.match)
     ann = json.loads(artefacts.artefact(a.match, "annotations").read_text())
@@ -387,14 +398,12 @@ def main(argv=None):
     ap.add_argument("cmd", choices=["sample", "sheets", "collect", "fit", "eval"])
     ap.add_argument("files", nargs="*", help="collect: labelling answers (JSON lines)")
     ap.add_argument("--set-name", default="post_endings", help="collect: set of keys not in the sample")
-    # default resolved while the parser is built (unlike match_cli.add_match_arg/match_arg): with two
-    # match configs this exits even when --match is given. Known, kept (deferred in
-    # meta/reviews/2026-12-17-tidy/PLAN.md).
-    ap.add_argument("--match", default=match_cli.default_match())
+    match_cli.add_match_arg(ap)
     ap.add_argument("--n", type=int, default=60)
     ap.add_argument("--seed", type=int, default=1217)
     ap.add_argument("--keys")
     a = ap.parse_args(argv)
+    a.match = match_cli.match_arg(a)
     {"sample": cmd_sample, "sheets": cmd_sheets, "collect": cmd_collect, "fit": cmd_fit, "eval": cmd_eval}[a.cmd](a)
 
 

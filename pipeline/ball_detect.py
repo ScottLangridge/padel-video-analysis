@@ -1,7 +1,7 @@
 """Ball candidates: per-frame moving blobs of the source video, their cache, and the container the
 tracker reads them through (docs/BALL.md, Method §1).
 
-Every source frame (50 fps, full resolution): symmetric 3-frame difference on the green channel,
+Every source frame (full frame rate and resolution): symmetric 3-frame difference on the green channel,
 blobs on a 4x4 grid, quality prior from peak difference and crowding.
 """
 from __future__ import annotations
@@ -22,7 +22,6 @@ from ball_params import P
 CAND_FIELDS = ("frame", "u", "v", "npx", "w", "h", "dmax", "dmean", "rb", "gb", "crowd")
 # crowd: moving pixels of OTHER blobs within the same 16 px-grid region (player bodies, racket
 # swings, people on the neighbouring courts): an isolated blob is far more likely the ball
-SOURCE_FPS_DEFAULT = 50.0   # fps the candidate frames are counted in when a caller gives none
 
 
 def iter_frames(video: str, t0: float, t1: float, threads: int = 2):
@@ -244,9 +243,10 @@ def detect_all(video: str, cal: dict, windows: list, cache: BallCache, workers=5
             pass
 
 
-def load_window_cands(cache: BallCache, t0: float, t1: float, cam: Camera, fps=SOURCE_FPS_DEFAULT):
+def load_window_cands(cache: BallCache, t0: float, t1: float, cam: Camera, fps: float):
     """Candidates of the rally window [t0, t1) from its cache (None when there is none), with the
-    verifier scores when they exist, static blobs marked."""
+    verifier scores when they exist, static blobs marked. fps: the source video's
+    (ball_cache.source_fps), the rate the cached frame indices count in."""
     p = cache.cands(t0, t1)
     if not os.path.exists(p):
         return None

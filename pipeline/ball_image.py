@@ -11,8 +11,11 @@ import math
 import numpy as np
 
 # Units: positions in 1080p px (`scale` = image height / DECODER_REF_HEIGHT), time in 20 ms steps
-# (one 50 fps frame), so velocities are px per 20 ms. The overlay was tuned with these values.
+# (one TUNED_FPS frame), so velocities are px per 20 ms. The overlay was tuned with these values.
+# The video's own fps is always passed in (`fps`: the rally record's, i.e. the source video's);
+# TUNED_FPS only converts its frames into the decoder's time unit.
 DECODER_REF_HEIGHT = 1080
+TUNED_FPS = 50.0          # the decoder's time unit is one frame at this rate (20 ms); not a video fps
 VERIFIER_CUT = .44        # observations scoring below this are not used at all
 # _decode: path score in heuristic log weights
 REWARD_GAIN, REWARD_BIAS = 3.4, 1.65   # an observation adds REWARD_GAIN * score - REWARD_BIAS
@@ -30,18 +33,18 @@ MIN_RUN_PTP = 20          # a run must move this far (1080p px) ...
 STRONG_RUN = .97          # ... or have one observation scoring at least this; else a hand or a shoe
 HOLD_CONF = .45           # confidence decay per frame of an extrapolated (held / extended / joined) point
 NEAR_DECAY = .8           # interpolated confidence x NEAR_DECAY ** (frames to the nearest observation)
-SIDE_RUN = 12             # observations at 50 fps (about 0.25 s): shorter runs can be a neighbouring court's ball
+SIDE_RUN = 12             # observations at TUNED_FPS (about 0.25 s): shorter runs can be a neighbouring court's ball
 SIDE_X = 20.0             # m: floor projections this far out of the centre line are neighbouring courts
 
 
-def _decode(rows, scale=1.0, fps=50.0):
+def _decode(rows, scale, fps):
     """Second-order dynamic program, keeping the best path into each directed edge.
 
     Positions are normalised to 1080p and velocity to pixels per 20 ms. Scores are
     heuristic log weights. A high verifier score alone is insufficient because
     shoes and rackets sometimes score highly for several consecutive frames.
     """
-    dt = 50.0 / fps
+    dt = TUNED_FPS / fps
     nodes = [(int(f), x / scale, y / scale, p) for f, x, y, p in rows.tolist()]
     states = []
     best = (0., None)
@@ -100,7 +103,7 @@ def _decode(rows, scale=1.0, fps=50.0):
 
 def _extend(edge, fps, scale):
     """Up to 60 ms of continuation at a cut, only with a consistent local tangent."""
-    dt = 50. / fps
+    dt = TUNED_FPS / fps
     f, x, y, p = edge.T
     if len(edge) < 4 or abs(f[3] - f[0]) * dt > 5 or min(p[:3]) < .7:
         return edge
@@ -126,7 +129,7 @@ def _hold(edge, fps, scale, frames=3, reach=12., max_speed=None):
     viewer draws it as an uncertain ring. Also covers a one-frame proxy phase shift.
     max_speed (px per 20 ms, 1080p) optionally limits it to slow ends.
     """
-    dt = 50. / fps
+    dt = TUNED_FPS / fps
     f, x, y, p = edge.T
     if len(edge) < 3 or frames < 1:
         return edge
@@ -231,8 +234,9 @@ def _join(runs, scale, gap=6, tol=4.):
     return out
 
 
-def image_samples(rows, frames, scale=1., fps=50., hold=None, size=None, join=None, side=None):
-    """Sample [frame, u, v, verifier] observations at the given source frames.
+def image_samples(rows, frames, scale=1., *, fps, hold=None, size=None, join=None, side=None):
+    """Sample [frame, u, v, verifier] observations at the given source frames (fps: the frames'
+    rate, the source video's; no default).
 
     hold: kwargs for _hold, or False. size: (width, height) of the source image; samples outside it are dropped
     (a ball above the top edge gets no marker). join: kwargs for _join, or False.
@@ -249,7 +253,7 @@ def image_samples(rows, frames, scale=1., fps=50., hold=None, size=None, join=No
     # Long runs there are our lobs: their floor projection lies far out too.
     if side is not None:
         runs = [run for run in runs
-                if len(run) > SIDE_RUN * fps / 50. or np.mean(side(run[:, 1:3])) <= .5]
+                if len(run) > SIDE_RUN * fps / TUNED_FPS or np.mean(side(run[:, 1:3])) <= .5]
     if join is not False:
         runs = _join(runs, scale, **(join or {}))
     for run_id, run in enumerate(runs):

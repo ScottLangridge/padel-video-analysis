@@ -63,5 +63,30 @@ class Masks(unittest.TestCase):
                          ("r018", "r019", "r027", "r028", "r031", "r075", "r123", "r162", "r165", "r191"))
 
 
+class TestSourceFps(unittest.TestCase):
+    """The source fps comes from the match (match_config, else ffprobe), never a 50 fps default."""
+
+    def run_with(self, source, probed):
+        import ball_cache
+        import hits_audit
+        cfg = {"video": {"source": source}}
+        with mock.patch.object(config, "load", return_value=cfg), \
+             mock.patch.object(ball_cache, "find_video", return_value="v.mp4"), \
+             mock.patch("media.probe_csv", side_effect=lambda v, entries: [probed[k] for k in entries[7:].split(",")]) \
+                as probe:
+            return ball_cache.source_fps("m"), hits_audit.source_geometry("m", "v.mp4"), probe.call_count
+
+    def test_from_match_config(self):
+        fps, geo, probes = self.run_with({"width": 1280, "height": 720, "fps": 25}, {})
+        self.assertEqual((fps, geo, probes), (25.0, (1280, 720, 25.0), 0))
+
+    def test_probed_when_not_configured(self):
+        fps, geo, probes = self.run_with({}, {"width": "1280", "height": "720", "r_frame_rate": "30000/1001"})
+        self.assertAlmostEqual(fps, 29.97, places=2)
+        self.assertEqual(geo[:2], (1280, 720))
+        self.assertAlmostEqual(geo[2], 29.97, places=2)
+        self.assertEqual(probes, 2)
+
+
 if __name__ == "__main__":
     unittest.main()

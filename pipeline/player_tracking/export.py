@@ -11,6 +11,7 @@ import time
 import numpy as np
 
 import jsonio
+from court import net_tape_height
 from schema import COURT
 
 from .appearance import REG_DIM
@@ -39,7 +40,6 @@ SMOOTH = 3                    # centred moving-average window (samples) on court
 # tape's ground line).
 TRUNC_PX = 10                 # box bottom this close to the frame bottom: feet cut off (YOLO stops 1-8 px short)
 NET_TAPE_PX = (-2.0, 3.0)     # far box bottom within this of the net tape's image row: feet behind the tape
-NET_TAPE_Z = 0.9              # metres: height of the net tape (0.88 centre, 0.92 posts)
 REF_BAND_M = 0.75             # metres: band of visible feet next to a hidden region that calibrates z
 NET_MIN_Y = 0.3               # metres: a far player's feet cannot be closer than this to the net
 
@@ -61,9 +61,10 @@ def top_height_for(geo: Geometry, boxes: np.ndarray, feet: np.ndarray, n_max: in
 
 
 def net_tape_row(geo: Geometry, u: np.ndarray) -> np.ndarray:
-    """Image row of the net tape at image column u (raw px)."""
+    """Image row of the net tape at image column u (raw px); the tape sags from the posts to the
+    centre (court.net_tape_height)."""
     xs = np.linspace(-6, 6, 121)
-    tape = geo.project(np.c_[xs, np.zeros_like(xs), np.full_like(xs, NET_TAPE_Z)])
+    tape = geo.project(np.c_[xs, np.zeros_like(xs), net_tape_height(xs)])
     return np.interp(u, tape[:, 0], tape[:, 1])
 
 

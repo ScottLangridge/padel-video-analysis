@@ -103,15 +103,32 @@ def _centre(peaks, xy):
     return xy
 
 
+# Why align() did not sync a window. The first three mean the whole ball.json is unsynced (export
+# warns loudly); the last two are per window and expected now and then.
+SKIP_NO_PROXY_CONFIG = "no video.proxy in match_config"
+SKIP_NO_PROXY_FILE = "720p proxy file missing"
+SKIP_FPS = "source fps is not twice the proxy fps"
+SKIP_SHORT = "fewer than 5 samples"
+SKIP_NO_PEAKS = "no motion peaks in the proxy (or a frame-size mismatch)"
+MATCH_WIDE_SKIPS = (SKIP_NO_PROXY_CONFIG, SKIP_NO_PROXY_FILE, SKIP_FPS)
+
+
 def align(match, sm, rec):
+    """Shift and centre the image columns of sm (u, v, image_conf, image_run) onto the 720p proxy's
+    pictures. Returns None when synced, else the reason it was skipped (a SKIP_* string; sm is
+    then left as it was)."""
     video = config.load(match).get("video", {})
     proxy = config.media(match)["p720"]
-    if not proxy.is_file() or not video.get("proxy") or len(sm["t"]) < 5:
-        return
+    if not video.get("proxy"):
+        return SKIP_NO_PROXY_CONFIG
+    if not proxy.is_file():
+        return SKIP_NO_PROXY_FILE
+    if len(sm["t"]) < 5:
+        return SKIP_SHORT
     src, dst = video["source"], video["proxy"]
     fps, rate = rec["fps"], dst["fps"]
     if fps != 2 * rate:
-        return
+        return SKIP_FPS
     size = [dst[k] for k in ("width", "height")]
     scale = size / np.array([src[k] for k in ("width", "height")])
     times = sm["t"]
@@ -120,7 +137,7 @@ def align(match, sm, rec):
     candidates = (ix[:, None] + np.arange(-2, 3)).clip(0, len(times)-1)
     peaks = _peaks(match, proxy, round(times[ix[0]]*rate), len(ix), size)
     if peaks is None:
-        return
+        return SKIP_NO_PEAKS
     scores = _evidence(peaks, xy[candidates])
     shift = phases(scores)
     pick = np.arange(len(times)) + np.interp(np.arange(len(times)), ix, shift).round().astype(int)
@@ -129,3 +146,4 @@ def align(match, sm, rec):
 
     centred = _centre(peaks, np.column_stack((sm["u"][ix], sm["v"][ix])) * scale)
     sm["u"][ix], sm["v"][ix] = (centred / scale).T
+    return None
