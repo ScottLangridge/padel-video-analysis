@@ -50,7 +50,8 @@ class Rules:
         if key in self.allow:
             self.used.add(key)
             return
-        self.rep.fail(f"[{rule}] {importer}:{line} {verb} {imported}. {fix}")
+        at = f"{importer}:{line}" if line else importer
+        self.rep.fail(f"[{rule}] {at} {verb} {imported}. {fix}")
 
     def stale(self, prefix: str) -> None:
         for key in self.allow:
