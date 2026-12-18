@@ -19,3 +19,9 @@ ignore = [
     "B905",  # zip() without strict=: adding strict=True would change behaviour (raise on a length mismatch)
     "B023",  # closure over a loop variable: all 26 sites (2026-12-18) call the closure inside the same iteration
 ]
+
+[lint.mccabe]
+# The McCabe complexity limit. C901 is deliberately not in `select`: tests/structure/test_complexity.py runs
+# it (scripts/test.sh) with per-function ceilings for today's offenders in tests/structure/allowlist.json
+# "complexity", where per-file ignores here would exempt whole files.
+max-complexity = 15
