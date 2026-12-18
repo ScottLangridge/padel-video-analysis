@@ -23,7 +23,7 @@ def net_tape_height(x):
 
     Why a parabola: a tensioned cable under its own weight sags as a catenary, which is a parabola
     to well under a millimetre at this sag (4 cm over 5 m), and it is the tape shape calibrate.py
-    fits the camera to (calibrate.net_tape_height), so the 3D camera and the fitter agree on where
+    fits the camera to (calibrate.py uses this function), so the 3D camera and the fitter agree on where
     the tape is. Every caller has the ball's x, so no single "net height" is ever needed."""
     u = np.minimum(np.abs(x) / HW, 1.0)
     return NET_H_CENTRE + (NET_H_POST - NET_H_CENTRE) * u * u

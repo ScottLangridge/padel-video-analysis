@@ -21,8 +21,7 @@ class NetTape(unittest.TestCase):
             self.assertAlmostEqual(net_tape_height(x), COURT["net_height_post"])
         mid = COURT["net_height_centre"] + 0.25 * (COURT["net_height_post"] - COURT["net_height_centre"])
         self.assertAlmostEqual(net_tape_height(HW / 2), mid)
-        xs = np.linspace(-HW, HW, 41)
-        np.testing.assert_allclose(net_tape_height(xs), calibrate.net_tape_height(xs))
+        self.assertIs(calibrate.net_tape_height, net_tape_height)   # one tape model: the camera fit uses it too
         self.assertTrue(np.all(np.diff(net_tape_height(np.linspace(0, HW, 11))) > 0))
 
     def crossing(self, x, z_net):

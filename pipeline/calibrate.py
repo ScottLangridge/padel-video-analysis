@@ -45,6 +45,7 @@ import match_cli  # noqa: E402
 import media  # noqa: E402  ffmpeg / ffprobe
 import jsonio  # noqa: E402  atomic JSON writes
 from schema import COURT  # noqa: E402
+from court import net_tape_height  # noqa: E402  (the one tape-height model, shared with the ball fitter)
 
 # str and abspath on purpose (not artefacts.ROOT, a resolved Path): calibrate builds and reports
 # os.path strings from the unresolved location, as it always has.
@@ -53,7 +54,7 @@ VERSION = "1.0"
 
 # Court geometry (metres, docs/SCHEMA.md §2; schema.COURT is the one source)
 HW, HL, SL = COURT["half_width"], COURT["half_length"], COURT["service_line"]
-NET_H_CENTRE, NET_H_POST = COURT["net_height_centre"], COURT["net_height_post"]
+NET_H_POST = COURT["net_height_post"]
 # Lens / pose alternation (fit_camera): at most this many rounds, stop when K moves less than this
 LENS_POSE_ROUNDS = 4
 K_CONVERGED_PX = 0.5
@@ -454,7 +455,7 @@ def draw_overlay(img, H_c2p, cam, lm_detected, lm_court, masks, label):
             _poly(out, cam.raw_ground(dense), (0, 255, 0))
     if cam is not None:
         xs = np.linspace(-HW, HW, 41)
-        zt = NET_H_CENTRE + (NET_H_POST - NET_H_CENTRE) * (xs / HW) ** 2
+        zt = net_tape_height(xs)
         _poly(out, cam.raw(np.c_[xs, np.zeros_like(xs), zt]), (0, 255, 255))
         for x in (-HW, HW):
             _poly(out, cam.raw(np.array([[x, 0, 0], [x, 0, NET_H_POST]])), (0, 255, 255))
@@ -469,11 +470,6 @@ def draw_overlay(img, H_c2p, cam, lm_detected, lm_court, masks, label):
         cv2.drawMarker(out, tuple(np.round(q).astype(int)), (0, 0, 255), cv2.MARKER_CROSS, 10, 1)
     cv2.putText(out, label, (20, 40), cv2.FONT_HERSHEY_SIMPLEX, 1.0, (0, 255, 255), 2)
     return out
-
-
-def net_tape_height(x):
-    """Net tape top height (m) across the court: 0.92 at the posts, 0.88 at the centre."""
-    return NET_H_CENTRE + (NET_H_POST - NET_H_CENTRE) * (np.asarray(x, float) / HW) ** 2
 
 
 def detect_net_tape(img, cam: CameraModel, search=15):
