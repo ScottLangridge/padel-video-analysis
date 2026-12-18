@@ -28,3 +28,6 @@ data/zz-test-*/
 .agents/
 .ruff_cache/
 .pytest_cache/
+# Real match data stays local (tidiness: the public repo carries only synthetic data)
+data/*
+!data/synthetic/
