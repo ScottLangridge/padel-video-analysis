@@ -6,8 +6,11 @@
 // Routes
 //   GET   /                         web/ (static app)
 //   GET   /data/**                  data/ (match.json, tracks.json, overrides.json)
+//   GET   /data/<id>/overrides.json 204 (no body) when the match has no overrides yet: "nothing
+//                                   to apply" is a normal answer, not a missing file
 //   GET   /work/**                  work/ (proxy videos etc.), read-only
-//   GET   /api/matches              [{id, title, recorded_at, rallies, synthetic}] for every data/<id>/match.json
+//   GET   /api/matches              [{id, title, recorded_at, rallies, synthetic, pipeline}] for every
+//                                   data/<id>/match.json (pipeline: it has a match_config.json)
 //   PUT   /data/<id>/overrides.json replace user corrections (If-Match: <etag> optional, 412 on conflict)
 //   PATCH /data/<id>/overrides.json merge a patch into them server-side (no lost updates)
 //   GET   /api/status[?match=<id>]  pipeline state (`pipeline/run.py status --json`): per-stage state,
@@ -147,6 +150,21 @@ async function serveStatic(req, res, urlPath) {
   stream.pipe(res);
 }
 
+const exists = (file) => fsp.access(file).then(() => true, () => false);
+
+/**
+ * GET / HEAD of data/<id>/overrides.json: the file, or 204 when the match exists but nobody has
+ * corrected anything yet (the app then applies no override layer, without a failed request).
+ */
+async function readOverrides(req, res, id, urlPath) {
+  const dir = path.join(REPO, "data", id);
+  if (MATCH_ID.test(id) && !(await exists(path.join(dir, "overrides.json"))) && await exists(path.join(dir, "match.json"))) {
+    res.writeHead(204, { "Cache-Control": "no-cache" });
+    return res.end();
+  }
+  return serveStatic(req, res, urlPath);
+}
+
 async function listMatches(res) {
   // Only folders that hold a readable match.json are listed (a calibration-only folder is not a match).
   const dataDir = path.join(REPO, "data");
@@ -163,6 +181,7 @@ async function listMatches(res) {
         recorded_at: m.recorded_at ?? null,
         rallies: Array.isArray(m.rallies) ? m.rallies.length : null,
         synthetic: Boolean(m.ext?.synthetic),
+        pipeline: await exists(path.join(dataDir, d.name, "match_config.json")),
       });
     } catch { /* no or broken match.json: skip */ }
   }
@@ -377,6 +396,7 @@ const server = http.createServer(async (req, res) => {
     if (cp && req.method === "PUT") return await writeCalibrationPoints(req, res, cp[1]);
     const ov = /^\/data\/([^/]+)\/overrides\.json$/.exec(urlPath);
     if (ov && (req.method === "PUT" || req.method === "PATCH")) return await writeOverrides(req, res, ov[1], req.method);
+    if (ov && (req.method === "GET" || req.method === "HEAD")) return await readOverrides(req, res, ov[1], urlPath);
     if (req.method !== "GET" && req.method !== "HEAD") return send(res, 405, "Method not allowed", { Allow: "GET, HEAD" });
     await serveStatic(req, res, urlPath);
   } catch (err) {

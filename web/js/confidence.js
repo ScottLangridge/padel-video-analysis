@@ -2,7 +2,7 @@
 // Sources (SCHEMA.md §11): rally.prov.<field>.confidence, else the record's confidence;
 // a manual override (prov.<field>.source === "manual") is certain, and so is every field of a
 // rally a person verified (rally.verified, SCHEMA.md §5) except the derived score.
-import { CONFIDENCE, END_REASON_LABELS } from "./config.js";
+import { CONFIDENCE } from "./config.js";
 
 // Private copy of analyses/common/num.js isNum: the core modules never import the analyses.
 const isNum = (x) => typeof x === "number" && Number.isFinite(x);
@@ -62,4 +62,3 @@ export function scoreSure(r, threshold = CONFIDENCE.score) {
 /** "0.35" -> "35%" style label for a confidence, or "?" */
 export const confText = (c) => (isNum(c) ? `${Math.round(c * 100)}%` : "?");
 
-export const endReasonLabel = (er) => END_REASON_LABELS[er] ?? er ?? "?";

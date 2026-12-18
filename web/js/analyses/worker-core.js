@@ -25,8 +25,9 @@
 //        REVIEW_FIELDS) after the change. Applied in place and the score re-tallied (score.js
 //        rescore), as on the main thread; then every key is recomputed as generation `gen`
 //        (the client asks again for what it waits for).
-//   -> { type: "players", names: {P1: "Ann"} }
-//        renames (no recompute: the main thread does not recompute on a rename either)
+//   -> { type: "players", gen, names: {P1: "Ann"} }
+//        a player was renamed: the names are set, the caches forgotten (names are in some results
+//        and in the line-up slices' player copies) and every key recomputed as generation `gen`.
 //
 // One key per macrotask, so a "get" or a correction that arrives mid-run is handled at once.
 // The analysis modules are imported while the match is fetched, not before (static imports
@@ -54,7 +55,7 @@ export function createWorkerHandler(post, { schedule = (fn) => setTimeout(fn, 0)
     if (!b) return fetchJson(url, init);
     const msg = await b.promise;
     if (msg.error) throw new Error(`${url}: ${msg.error}`);
-    if (msg.status === 404) return null;
+    if (msg.status === 404 || msg.status === 204) return null;
     if (!(msg.status >= 200 && msg.status < 300)) throw new Error(`${url}: HTTP ${msg.status}`);
     return JSON.parse(new TextDecoder().decode(msg.buffer));
   }
@@ -142,10 +143,13 @@ export function createWorkerHandler(post, { schedule = (fn) => setTimeout(fn, 0)
       } catch (e) { console.error("analysis worker: applying a correction failed", e); }
       finally { invalidate(match); start(msg.gen); }
     } else if (msg.type === "players") {
-      for (const [id, name] of Object.entries(msg.names ?? {})) {
-        const p = match.index.players.get(id);
-        if (p) p.name = name;
-      }
+      // A rename: names are in some results and in the line-up slices' player copies.
+      try {
+        for (const [id, name] of Object.entries(msg.names ?? {})) {
+          const p = match.index.players.get(id);
+          if (p) p.name = name;
+        }
+      } finally { invalidate(match); start(msg.gen); }
     }
   }
   return onMessage;

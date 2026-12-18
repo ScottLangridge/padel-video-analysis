@@ -107,8 +107,15 @@ export function filterRecords(recs, f = {}) {
     && ok(f.phases, r.phase) && ok(f.zones, r.zone));
 }
 
-/** Height of the net tape at court x (0.88 m at the centre, 0.92 m at the posts). */
-export const netTape = (x) => COURT.netHeightCentre + (COURT.netHeightPost - COURT.netHeightCentre) * Math.min(1, Math.abs(x) / COURT.halfWidth);
+/**
+ * Height of the net tape at court x: 0.88 m at the centre rising to 0.92 m at the posts as a
+ * parabola in x / halfWidth (post height beyond them). Same shape as pipeline/court.py
+ * net_tape_height (a tensioned cable's sag), so the web and the pipeline agree on clearances.
+ */
+export const netTape = (x) => {
+  const u = Math.min(1, Math.abs(x) / COURT.halfWidth);
+  return COURT.netHeightCentre + (COURT.netHeightPost - COURT.netHeightCentre) * u * u;
+};
 
 const mean = (xs) => (xs.length ? xs.reduce((a, b) => a + b, 0) / xs.length : null);
 

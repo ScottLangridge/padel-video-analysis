@@ -85,7 +85,8 @@ const conf = await import("../../web/js/confidence.js");
 const corr = await import("../../web/js/corrections.js");
 const { rallyPasses, filtersActive } = await import("../../web/js/ui/rallyfilter.js");
 const { hasBallTrack } = await import("../../web/js/viewer/balltrack.js");
-const { scoreLine, shortPair } = await import("../../web/js/ui/scoreboard.js");
+const { scoreLine } = await import("../../web/js/ui/rallytext.js");
+const { shortPair } = await import("../../web/js/ui/names.js");
 const { readLocalOverrides } = await import("../../web/js/model.js");
 {
   const r = { id: "R1", winner_team: "A", end_reason: "net", confidence: 0.9,
@@ -151,6 +152,63 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
   check(res.saved === "server" && calls.join() === 'GET,PUT "e1"' && !server.rallies.R5 && server.rallies.R2.winner_team === "A" && server.rallies.R7.winner_team === "B",
         `pending removal replayed with the next save, earlier local edit too (${calls}, ${JSON.stringify(server)})`);
   check(readLocalOverrides("mx") === null && !("_pending_remove" in server), "local layer cleared, no annotation on the server");
+  // Only a fetch that fails is "server not reachable"; any other error is reported as itself.
+  {
+    const badJson = async (url, o = {}) => ((o.method ?? "GET") === "GET"
+      ? { ok: true, status: 200, headers: { get: () => '"e1"' }, json: async () => { throw new SyntaxError("Unexpected token <"); } }
+      : { ok: true, status: 200 });
+    const err = console.error; console.error = () => {};
+    const r1 = await corr.persist("mz", { rallyId: "R1", set: {}, remove: ["winner_team"] }, { fetchImpl: badJson });
+    console.error = err;
+    check(r1.saved === "local" && /Unexpected token/.test(r1.why) && !/not reachable/.test(r1.why), `a bad answer is not called a network problem (${r1.why})`);
+    const r2 = await corr.persist("mz", { rallyId: "R2", set: { winner_team: "A" } }, { fetchImpl: async () => { throw new TypeError("Failed to fetch"); } });
+    check(r2.saved === "local" && r2.why === "server not reachable", "a failed fetch is server not reachable");
+  }
+  // W-1: a rename saves through persist. A revert the server never got stays pending (even
+  // with nothing else in the local layer), and a later rename replays it instead of writing a
+  // "_pending_remove" key into overrides.json and dropping the removal.
+  {
+    const { rename } = await import("../../web/js/ui/players.js");
+    let srv = { schema: "padel-overrides/1", rallies: { R3: { winner_team: "A" } } };
+    const sent = [];
+    const ok = async (url, o = {}) => {
+      sent.push(o.method ?? "GET");
+      if ((o.method ?? "GET") === "GET") return { ok: true, status: 200, headers: { get: () => '"e1"' }, json: async () => structuredClone(srv) };
+      const body = JSON.parse(o.body);
+      srv = o.method === "PUT" ? body : { ...srv, ...body };
+      return { ok: true, status: 200 };
+    };
+    const down = async () => { throw new TypeError("Failed to fetch"); };
+    const res0 = await corr.persist("mr", { rallyId: "R3", set: {}, remove: ["winner_team"] }, { fetchImpl: down });
+    check(res0.saved === "local" && readLocalOverrides("mr")?._pending_remove?.R3?.join() === "winner_team", "a lone failed revert stays pending in the local layer");
+    const emitted = [], toasts = [];
+    const state = { emit: (e) => emitted.push(e) };
+    const pl = { id: "P2", name: "Old" };
+    const res = await rename({ id: "mr" }, state, pl, "Bea", { save: (id, ch) => corr.persist(id, ch, { fetchImpl: ok }), notify: (t) => toasts.push(t) });
+    check(res.saved === "server" && pl.name === "Bea" && srv.players?.P2?.name === "Bea", "rename saved to the server");
+    check(!srv.rallies?.R3 && !("_pending_remove" in srv) && sent.join() === "GET,PUT", `rename replays the pending revert, no annotation written (${sent}, ${JSON.stringify(srv)})`);
+    check(readLocalOverrides("mr") === null && emitted.join() === "players,players" && toasts.join() === "Renamed to Bea", "local layer cleared, labels redrawn, toast");
+    // A rename waits for a result save of the same match that is still in flight.
+    const seq = [];
+    const slow2 = async (url, o = {}) => { const b = JSON.parse(o.body ?? "{}"); seq.push(b.players ? "rename" : "result"); await new Promise((r) => setTimeout(r, 20)); return { ok: true, status: 200 }; };
+    const p1 = corr.persist("ms", { rallyId: "R1", set: { winner_team: "A" } }, { fetchImpl: slow2 });
+    const p2 = rename({ id: "ms" }, state, { id: "P1", name: "x" }, "Al", { save: (id, ch) => corr.persist(id, ch, { fetchImpl: slow2 }), notify: () => {} });
+    await Promise.all([p1, p2]);
+    check(seq.join() === "result,rename", `rename queued behind the result save (${seq})`);
+    const warn = [];
+    await rename({ id: "mt" }, state, { id: "P1", name: "x" }, "Al", { save: (id, ch) => corr.persist(id, ch, { fetchImpl: down }), notify: (t, o) => warn.push([t, o?.kind]) });
+    check(warn[0][0] === "Renamed to Al in this browser only (server not reachable)" && warn[0][1] === "warn" && readLocalOverrides("mt")?.players?.P1?.name === "Al", "rename with the server down: kept locally, warned");
+  }
+  // No overrides.json yet (the server answers 204): a removal PUTs a new file with If-Match "none".
+  {
+    const seen = [];
+    const fresh = async (url, o = {}) => {
+      seen.push(`${o.method ?? "GET"} ${o.headers?.["If-Match"] ?? ""}`.trim());
+      return (o.method ?? "GET") === "GET" ? { ok: true, status: 204, headers: { get: () => null }, json: async () => { throw new SyntaxError("no body"); } } : { ok: true, status: 200 };
+    };
+    const r = await corr.persist("mn", { rallyId: "R1", set: {}, remove: ["winner_team"] }, { fetchImpl: fresh });
+    check(r.saved === "server" && seen.join() === 'GET,PUT "none"', `204 means no file yet (${seen}, ${r.why ?? ""})`);
+  }
   // Saves of one match are serialised: two quick saves never clear each other's edits.
   const order = [];
   const slow = async (url, o = {}) => { order.push(JSON.parse(o.body ?? "{}").rallies ? Object.keys(JSON.parse(o.body).rallies).join("+") : "?"); await new Promise((r) => setTimeout(r, 20)); return { ok: true, status: 200 }; };
@@ -178,6 +236,21 @@ const { readLocalOverrides } = await import("../../web/js/model.js");
   }
 
   check(scoreLine({ sets: [[6, 4]], games: [2, 1], points: ["30", "15"] }) === "6–4 · 2–1 · 30–15", "scoreLine");
+  // One rally text for card, tooltip, toasts and review (W-5): same edge-case output everywhere.
+  {
+    const rt = await import("../../web/js/ui/rallytext.js");
+    const tm = { teams: { A: { name: "Reds" }, B: { name: "Blues" } }, players: [{ id: "P1", name: "Ann", team: "A" }, { id: "P3", name: "Cy", team: "B" }], rallies: [] };
+    check(rt.endedText(tm, { end_reason: "error", last_hitter: "P1" }) === "Error, Ann", "endedText: reason and hitter");
+    check(rt.endedText(tm, { end_reason: "error", last_hitter: "P9" }) === "Error", "endedText: unknown hitter id left out");
+    check(rt.endedText(tm, { last_hitter: "P1" }) === "?, Ann" && rt.endedText(tm, {}) === "?", "endedText: missing end reason is ?");
+    check(rt.endedText(tm, { end_reason: "let", last_hitter: "P1" }) === "Let (point replayed)", "endedText: no hitter on a let");
+    check(rt.resultSummary(tm, { winner_team: "A", end_reason: "error", error_type: "unforced", last_hitter: "P3" }) === "Reds won (unforced error, Cy)", "resultSummary: error with hitter");
+    check(rt.resultSummary(tm, { winner_team: "B", end_reason: "net", last_hitter: "P9" }) === "Blues won (net)", "resultSummary: unknown hitter left out");
+    check(rt.resultSummary(tm, { winner_team: null, end_reason: "let" }) === "let, point replayed", "resultSummary: let");
+    check(rt.resultSummary(tm, { winner_team: null, end_reason: "net" }) === "result unknown (net)" && rt.resultSummary(tm, { winner_team: null }) === "result unknown", "resultSummary: unknown winner");
+    check(rt.resultSummary(tm, { not_a_point: true, winner_team: "A" }) === "not a point", "resultSummary: not a point");
+    check(rt.endReasonLabel(undefined) === "?" && rt.endReasonLabel("out_back") === "Out back", "endReasonLabel");
+  }
   const sm = { players: [{ id: "P1", name: "Ann Lee" }, { id: "P2", name: "Bob Ray" }, { id: "P3", name: "Cy" }, { id: "P4", name: "Di" }] };
   sm.index = { players: new Map(sm.players.map((p) => [p.id, p])) };
   check(shortPair(sm, ["P1", "P2"]) === "Ann & Bob", "shortPair uses first names when unique");

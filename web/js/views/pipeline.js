@@ -80,6 +80,14 @@ export default function pipelineView() {
     clear(root).append(hAttr("p.pv-note", "Reading the pipeline state…"));
     let st;
     try {
+      // A match without data/<id>/match_config.json (synthetic or hand-made data) has no pipeline
+      // to report on: say so instead of asking /api/status for it (that answers 404).
+      const list = await fetch("/api/matches", { cache: "no-store" }).then((r) => (r.ok ? r.json() : null), () => null);
+      if (my !== seq || !root) return;
+      if (list?.find?.((m) => m.id === id)?.pipeline === false) {
+        clear(root).append(empty(`No pipeline for this match: data/${id}/ has no match_config.json (synthetic or hand-made data).`));
+        return;
+      }
       const r = await fetch(`/api/status?match=${encodeURIComponent(id)}`, { cache: "no-store" });
       if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
       st = await r.json();

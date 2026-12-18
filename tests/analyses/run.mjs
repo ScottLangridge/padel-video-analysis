@@ -193,6 +193,23 @@ console.log("rotating partners (rally.teams): line-ups, slices, partnerships, co
   check(S.players.find((p) => p.id === "P4").team === "A" && M.players.find((p) => p.id === "P4").team === "B", "slice re-teams P4, the match is untouched");
   check(S.index.rallies.size === S.rallies.length && S.segments.every((x) => x.kind === "play"), "slice index and play segments");
 
+  // The line-up cache is forgotten with the other match caches (index.js invalidate): a change in
+  // place (here: the set of the last rally, as a re-tally could) shows after invalidate, and
+  // the new slice has the same line-up key.
+  {
+    const { invalidate } = await import("../../web/js/analyses/index.js");
+    const M2 = buildModel({ ...structuredClone(rot), tracks });
+    const before = lineups(M2), last = M2.rallies.at(-1), oldSlice = sliceMatch(M2, before[1]);
+    const setsBefore = before[1].sets.join();
+    last.score_before = { ...(last.score_before ?? {}), sets: [[6, 0], [6, 0], [6, 0], [6, 0], [6, 0], [6, 0], [6, 0], [6, 0]] };
+    check(lineups(M2) === before, "line-ups memoised until invalidated");
+    invalidate(M2);
+    const after = lineups(M2);
+    check(after !== before && after[1].sets.includes(9) && after[1].sets.join() !== setsBefore, `line-ups recomputed after invalidate (sets ${setsBefore} -> ${after[1].sets})`);
+    const newSlice = sliceMatch(M2, after[1]);
+    check(newSlice !== oldSlice && after[1].key === before[1].key, "new slice, same line-up key");
+  }
+
   // Team values in a slice: P1+P4 hits = P1 + P4 hits in those rallies.
   const hS = byId.hits.compute(S);
   check(hS.teams.A.hits.v === hS.players.P1.hits.v + hS.players.P4.hits.v, "slice team hits = the pair's hits");

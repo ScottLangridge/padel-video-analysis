@@ -109,6 +109,29 @@ async function suite(id, { local = null } = {}) {
     compareAll(`${label} after verified verdicts`, W, S, keys);
     check(computedHere === 0, `${label}: nothing computed on the main thread after the verdicts (${computedHere})`);
   }
+
+  // A rename: results holding names (playlist labels, insight texts) and the line-up slices'
+  // player copies are recomputed, in the worker; the second "players" signal (after the save)
+  // changes nothing. On both sides the same in-place rename.
+  {
+    const handlers = [];
+    analyses.bind({ on: (e, f) => { if (e === "players") handlers.push(f); } });
+    const pid = W.players[0].id, old = W.players[0].name, fresh = "Zed Renamed";
+    const before = sent.filter((t) => t === "players").length;
+    W.index.players.get(pid).name = fresh;
+    for (const f of handlers) f();
+    check(!analyses.isReady(["insights"]), `${label}: results dropped at once after a rename`);
+    for (const f of handlers) f();
+    check(sent.filter((t) => t === "players").length === before + 1, `${label}: one recompute per rename, not per signal`);
+    S.index.players.get(pid).name = fresh;
+    invalidate(S);
+    await analyses.ready(keys);
+    const withName = keys.filter((k) => JSON.stringify(stored(W, k) ?? null).includes(fresh));
+    check(withName.length > 0, `${label}: the new name reaches the results (${withName.join(", ")})`);
+    check(!keys.some((k) => JSON.stringify(stored(W, k) ?? null).includes(`"${old}"`)), `${label}: no result keeps the old name`);
+    compareAll(`${label} after a rename`, W, S, keys);
+    check(computedHere === 0, `${label}: nothing computed on the main thread after the rename (${computedHere})`);
+  }
   onCompute(null);
 }
 

@@ -3,7 +3,7 @@
 // crosshair tooltip, click a marker to play that rally, and a playhead that
 // follows the video.
 import { run } from "../analyses/index.js";
-import { END_REASON_LABELS } from "../config.js";
+import { endReasonLabel } from "../ui/rallytext.js";
 import { hAttr, s, clear } from "./kit/dom.js";
 import { fmtTime, fmtNum } from "./kit/format.js";
 import { teamName, teamColour } from "./kit/labels.js";
@@ -142,7 +142,7 @@ export default function momentumView() {
       for (const el of [cross]) { el.setAttribute("x1", x); el.setAttribute("x2", x); el.setAttribute("visibility", "visible"); }
       focus.setAttribute("cx", x); focus.setAttribute("cy", Y(p.diff)); focus.setAttribute("visibility", "visible");
       const r = match.index.rallies.get(p.rally_id);
-      showTip(evt, [`Rally ${p.index ?? "?"} · ${fmtTime(p.t)}`, `Won by ${rallyTeamLabel(match, r, p.winner)} (${END_REASON_LABELS[p.end_reason] ?? p.end_reason ?? "?"})`,
+      showTip(evt, [`Rally ${p.index ?? "?"} · ${fmtTime(p.t)}`, `Won by ${rallyTeamLabel(match, r, p.winner)} (${endReasonLabel(p.end_reason)})`,
                     isTentative(r) ? `Unsure result (${confText(winnerConfidence(r))} sure)` : null,
                     `Differential ${p.diff > 0 ? "+" : ""}${p.diff}`, "Click to play"].filter(Boolean));
     });

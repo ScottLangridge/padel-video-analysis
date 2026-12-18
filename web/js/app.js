@@ -132,7 +132,7 @@ async function main() {
   host.show(params.get("view") ?? "viewer");
 
   bindKeys({ player, state, viewer, isViewerActive: () => host.active()?.id === "viewer" });
-  // Renames reach the worker; without one, the analyses are computed in idle time while the
+  // Renames recompute the analyses (in the worker when there is one); without a worker, the analyses are computed in idle time while the
   // video is paused (prewarm.js), so opening a stats tab later is instant.
   analyses.bind(state, { canRun: () => player.paused });
   // A deep link's playlist waits for the Highlights analysis; the seek waits for the playlist.

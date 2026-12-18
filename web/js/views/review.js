@@ -16,9 +16,9 @@ import {
   pipelineFlags, teamOf, loadSession, saveSession, restoreQueue, sessionId,
 } from "./review-data.js";
 import { writeRallyFields, undoRallyFields } from "../ui/results.js";
-import { winnerConfidence, winnerCandidates, confText, isVerified, endReasonLabel, scoreSure } from "../confidence.js";
+import { winnerConfidence, winnerCandidates, confText, isVerified, scoreSure } from "../confidence.js";
 import { rallyTeamLabel } from "../analyses/lineups.js";
-import { scoreLine } from "../ui/scoreboard.js";
+import { scoreLine, endReasonLabel, resultSummary } from "../ui/rallytext.js";
 import { ignoreKey, keyName, runShortcut } from "../ui/keys.js";
 import { videoUrl } from "../ui/urlstate.js";
 import { helpOpen } from "../ui/help.js";
@@ -137,17 +137,12 @@ export default function reviewView() {
     if (!r) return;
     undoRallyFields(match(), ctx.state, r, u.before)
       .then((res) => { if (res?.saved !== "server") setStatus(`Undo saved in this browser only (${res?.why ?? "?"})`, "warn"); })
-      .catch(() => {});
+      .catch((e) => setStatus(`Undo of rally ${r.index} not saved (${e.message})`, "warn"));
     setStatus(`Rally ${r.index}: undone, ${describe(r)}`);
     go(q.ids.indexOf(u.id) >= 0 ? q.ids.indexOf(u.id) : u.pos, { force: true });
   }
 
-  function describe(r) {
-    if (r.not_a_point === true) return "not a point";
-    if (!r.winner_team) return r.end_reason === "let" ? "let" : "result unknown";
-    const how = r.end_reason === "winner" ? "winner" : r.error_type ? `${r.error_type} error` : endReasonLabel(r.end_reason).toLowerCase();
-    return `${rallyTeamLabel(match(), r, r.winner_team)} won (${how}${r.last_hitter ? `, ${playerLabel(match(), r.last_hitter)}` : ""})`;
-  }
+  const describe = (r) => resultSummary(match(), r);
 
   function setStatus(text, kind = "info") {
     status = { text, kind };

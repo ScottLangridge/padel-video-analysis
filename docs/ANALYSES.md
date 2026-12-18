@@ -43,8 +43,8 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
   `ctx.deps`, and `ctx.depsOf(slice)` gives them on a line-up slice (the comparison uses both).
   Called directly (tests), a plugin gets no `ctx` and computes what it needs itself.
   A per-match cache goes through `common/cache.js matchCache()`: `index.invalidate(match)` clears every
-  such cache for the match and its slices (`forgetMatch`). The line-ups and slices (`lineups.js`)
-  are deliberately not cleared: a correction never changes `rally.teams` or the set of rallies.
+  such cache for the match and its slices (`forgetMatch`), the line-ups and slices of `lineups.js` too
+  (their sets come from the re-tallied `score_before`; new slices get the same line-up keys).
 * **Rotating partners** (`rally.teams`, SCHEMA.md §5; the real match has P1+P4 vs P2+P3 in set 3).
   `analyses/lineups.js` finds the line-ups (`lineups(match)`) and cuts the match into one slice
   per line-up (`sliceMatch`: its rallies, shots, events and play segments, players re-teamed to
@@ -108,7 +108,9 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
    key from its loaded match (no re-fetch, no rebuild); answers of an older generation are dropped.
    Every correction recomputes, a `verified` verdict included (it feeds `confidence.js`, so
    tentative clips and confidences change). Views that stay open re-render once their keys are
-   back (`views/kit/lifecycle.js rerenderOn`). Renames go to the worker too (no recompute, as before).
+   back (`views/kit/lifecycle.js rerenderOn`). A rename (state `"players"`, `client.js namesChanged`) goes the
+   same way: names are in some results (playlist labels, insight texts) and in the line-up slices' player
+   copies, so the caches are dropped and every key recomputed with the new names (once per actual change).
 
 Fallback: without module workers, or when the worker fails to start or dies, the client loads the
 match on the page (`loadMatch`) and computes there: `ready(keys)` one key per task, plus

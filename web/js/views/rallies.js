@@ -1,7 +1,7 @@
 // Rallies view: rally length distribution (with who won by length) and a
 // sortable table of every rally. Click a row to play it.
 import { run } from "../analyses/index.js";
-import { END_REASON_LABELS } from "../config.js";
+import { endReasonLabel } from "../ui/rallytext.js";
 import { hAttr, s, clear } from "./kit/dom.js";
 import { fmtTime, fmtNum, fmtStat } from "./kit/format.js";
 import { teamName, teamColour, playerTag, teamTag } from "./kit/labels.js";
@@ -53,7 +53,7 @@ export default function ralliesView() {
     const filters = hAttr("div.pv-toolbar",
       chips("Winner", [{ id: "all", label: "All" }, { id: "A", label: teamName(match, "A"), colour: teamColour("A") }, { id: "B", label: teamName(match, "B"), colour: teamColour("B") }, { id: "none", label: "None (let/unknown)" }],
         state.winner, (v) => { state.winner = v; render(ctx); }),
-      chips("End", [{ id: "all", label: "All" }, ...reasons.map((r) => ({ id: r, label: END_REASON_LABELS[r] ?? r }))], state.reason,
+      chips("End", [{ id: "all", label: "All" }, ...reasons.map((r) => ({ id: r, label: endReasonLabel(r) }))], state.reason,
         (v) => { state.reason = v; render(ctx); }),
       chips("Result", [{ id: "all", label: "All" }, { id: "unsure", label: "Unsure" }, { id: "checked", label: "Checked by you" }], state.sure,
         (v) => { state.sure = v; render(ctx); }));
@@ -81,7 +81,7 @@ export default function ralliesView() {
         hAttr("td.pv-num", fmtNum(r.index)), hAttr("td.pv-num", fmtTime(r.start_t)), hAttr("td.pv-num", fmtNum(r.duration, "s")), hAttr("td.pv-num", fmtNum(r.shots)),
         hAttr("td", r.server ? playerTag(match, r.server) : "n/a"),
         hAttr("td", winnerCell(match, rec(r), r)),
-        hAttr("td", END_REASON_LABELS[r.end_reason] ?? r.end_reason,
+        hAttr("td", endReasonLabel(r.end_reason),
           r.point ? null : hAttr("span.pv-nap", { title: "Not a point (a let, judged not a point, or skipped by the score): shown here, left out of every stat" }, " · not a point")),
         hAttr("td", r.last_hitter ? playerTag(match, r.last_hitter) : "n/a"),
         hAttr("td.pv-muted", r.score ?? "", r.score && !scoreSure(rec(r)) ? hAttr("span.pv-q", { title: "Score reconstructed from uncertain results" }, " ?") : null));

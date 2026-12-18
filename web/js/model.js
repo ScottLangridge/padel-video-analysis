@@ -48,7 +48,7 @@ export async function loadMatch(matchId, opts = {}) {
  * The fetching half of loadMatch (same options): resolves to { raw (tracks inlined), layers
  * (the override layers to apply, in order), warnings }. The analysis worker uses it with
  * prepareModel / finishModel to hand the match to the main thread in parts.
- * opts.fetchJson(url, init): JSON or null on a 404 (default: fetch); the worker's reads bytes
+ * opts.fetchJson(url, init): JSON or null on a 404 / 204 (default: fetch); the worker's reads bytes
  * the page fetched (analyses/client.js).
  */
 export async function fetchMatch(matchId, opts = {}) {
@@ -99,10 +99,10 @@ export function matchUrls(matchId, base = DATA_BASE) {
   return { match: `${dir}/match.json`, tracks: `${dir}/${TRACKS_GUESS}`, overrides: `${dir}/overrides.json` };
 }
 
-/** GET a JSON file: the parsed body, or null on a 404. */
+/** GET a JSON file: the parsed body, or null on a 404 or 204 (no content). */
 export async function fetchJson(url, init) {
   const res = await fetch(url, init);
-  if (res.status === 404) return null;
+  if (res.status === 404 || res.status === 204) return null;   // 204: overrides.json not written yet (server.js)
   if (!res.ok) throw new Error(`${url}: HTTP ${res.status}`);
   return res.json();
 }
@@ -175,17 +175,10 @@ export function readLocalOverrides(matchId, warnings = null) {
   }
 }
 
-/** Merge a patch into the stored local layer, e.g. {players: {P1: {name: "Scott"}}}. */
-export function saveLocalOverride(matchId, patch) {
-  const cur = readLocalOverrides(matchId) ?? { schema: "padel-overrides/1", match_id: matchId };
-  const next = mergePatch(cur, patch, { keepNulls: true });
-  globalThis.localStorage?.setItem(LOCAL_KEY(matchId), JSON.stringify(next));
-  return next;
-}
-
 /** Replace the stored local layer (null or an empty layer removes it). */
 export function writeLocalOverrides(matchId, layer) {
-  const empty = !layer || COLLECTIONS.every((c) => !layer[c] || !Object.keys(layer[c]).length) && !layer.match;
+  // A layer that only holds removals the server has not confirmed (corrections.js) is not empty.
+  const empty = !layer || COLLECTIONS.every((c) => !layer[c] || !Object.keys(layer[c]).length) && !layer.match && !layer._pending_remove;
   if (empty) globalThis.localStorage?.removeItem(LOCAL_KEY(matchId));
   else globalThis.localStorage?.setItem(LOCAL_KEY(matchId), JSON.stringify(layer));
 }

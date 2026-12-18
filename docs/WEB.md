@@ -42,9 +42,9 @@ The app opens on the Viewer in condensed mode at the first rally (condensed is r
 | Route | What |
 |---|---|
 | `GET /` | `web/` |
-| `GET /data/**` | `data/` (match.json, tracks.json, overrides.json) |
+| `GET /data/**` | `data/` (match.json, tracks.json, overrides.json); `overrides.json` of a match nobody corrected yet answers 204 (no body: no override layer), so a clean match loads without a failed request |
 | `GET /work/**` | `work/` (proxy videos), read-only |
-| `GET /api/matches` | `[{id, title, recorded_at, rallies, synthetic}]` for each `data/<id>/match.json` |
+| `GET /api/matches` | `[{id, title, recorded_at, rallies, synthetic, pipeline}]` for each `data/<id>/match.json` (`pipeline`: it has a `match_config.json`) |
 | `PUT /data/<id>/overrides.json` | replace user corrections; optional `If-Match: <ETag>` (412 if the file changed) |
 | `PATCH /data/<id>/overrides.json` | merge a patch into them on the server (RFC 7386, nulls kept as delete instructions) |
 | `GET /api/status[?match=<id>]` | pipeline state from `pipeline/run.py status --json` (stages, outputs, coverage, Astra usage, calibration); without `match`: the matches that have a `match_config.json` |
@@ -111,14 +111,18 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
   sets one canvas transform, so a layer never scales anything itself. `f.px(court)` and
   `f.px3([x, y, z])` use the model's lens-aware projection, so court lines are drawn as densified
   polylines (they curve like the picture). Events with only `court` (no `px`) are projected.
-* **Corrections.** Renaming a player writes the localStorage override layer (`model.js`
-  `saveLocalOverride`), then PATCHes that whole layer into `overrides.json` on the server. On
-  success the local layer is cleared (otherwise it would mask later hand edits forever); on
+* **Corrections.** Every edit (a rename, a result, a review answer) is saved by
+  `corrections.js persist`, the app's only writer of `overrides.json`: one queue per match, the
+  localStorage override layer first, then the server (a rename is the change
+  `{patch: {players: {P1: {name}}}}`). On success the local layer is cleared (otherwise it would mask later hand edits forever); on
   failure it stays as the fallback and a toast says why. "Reset local edits" in the Players panel
   drops it. Load problems the model survives (`match.warnings`: bad override layers, keys that
   match nothing) show as a toast, with the full list in the console.
 * **Rally results.** `winner_team: null` is a let only when `end_reason` is `"let"`; otherwise
-  the ribbon, tooltip and rally card show it as "Result unknown". "Min shots" counts shots the
+  the ribbon, tooltip and rally card show it as "Result unknown". All rally result text
+  (result, "Ended" with the last hitter, "NN% sure", the one-line summary of toasts and the review
+  queue, the score line) comes from `ui/rallytext.js`: a missing end reason reads "?", and a last
+  hitter id that names no player is left out. "Min shots" counts shots the
   way the Rallies view does (`rally.rally_length`: no faulted or let serves; `model.js rallyShotCount`).
 * **Confidence** (`confidence.js`, thresholds `CONFIDENCE` in config.js). A rally is *unsure*
   when its winner confidence (`prov.winner_team.confidence`, else `rally.confidence`) is below
@@ -132,11 +136,11 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
   (or confirm) the winner of the rally on screen. A correction is applied to the loaded match in
   place (`prov.<field> = manual`, the ribbon gets a white cap), the analyses are recomputed
   (`analyses/client.js rallyChanged`, in the analysis worker) and the state signal `"results"` redraws the ribbon, scoreboard, filters and card
-  (open analysis views re-render when their recomputed results arrive). It is saved like a rename (local layer, then PATCH of the whole
+  (open analysis views re-render when their recomputed results arrive). It is saved by `persist` (local layer, then PATCH of the whole
   layer). Undo (in the toast) and "Back to the detected result" must *remove* override keys:
   in an override a null deletes the field, and the server's PATCH keeps nulls. So a change is
   `{rallyId, set, remove}`; a removal reads `overrides.json`, applies the local layer and the
-  change, and PUTs it back with `If-Match` (one retry on 412). A removal the server did not get stays in the local layer as `_pending_remove` (loadMatch strips those keys from `overrides.json`; the next save replays them). Saves of one match run one at a time; a held A / B key does not repeat. The pipeline values for revert
+  change, and PUTs it back with `If-Match` (one retry on 412). A removal the server did not get stays in the local layer as `_pending_remove`, even when the layer holds nothing else (loadMatch strips those keys from `overrides.json`; the next save of any kind, a rename too, replays them). Saves of one match run one at a time; a held A / B key does not repeat. The pipeline values for revert
   are kept at load in `match.pipelineResults`. A fast review loop: filter bar "Result: Unsure
   only" (condensed playback then plays only those), watch, press A or B; the corrected rally
   leaves the playlist and playback moves on. The score follows the corrections: `commit` runs
@@ -165,7 +169,7 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
 |---|---|
 | `web/index.html` | the app; loads `css/app.css` and `js/app.js` |
 | `web/calibrate.html`, `js/calibrate.js`, `css/calibrate.css` | court calibration for a new match: click landmarks on `work/<id>/calib/background.jpg`, live homography preview, save (docs/CALIBRATION.md "New match") |
-| `web/js/views/pipeline.js` | Pipeline tab: stage states, coverage, Astra usage, calibration, fuse report counts (`/api/status`) |
+| `web/js/views/pipeline.js` | Pipeline tab: stage states, coverage, Astra usage, calibration, fuse report counts (`/api/status`); a match with `pipeline: false` in `/api/matches` (no `match_config.json`, e.g. synthetic) gets a note instead |
 | `web/css/app.css` | all shell + viewer styles; design tokens at the top (`--team-a`, `--ball`, ...) |
 | `web/js/app.js` | boot: match list, load, header (match picker, tabs, scoreboard), view registry, ctx, deep-link restore |
 | `web/js/ui/viewhost.js` | tab panes: unmount, "Computing …" note, wait for `needs`, mount on the next frame, `?view` |
@@ -187,7 +191,7 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
 | `web/js/viewer/keyboard.js` | global shortcuts |
 | `web/js/viewer/viewer.js` | Viewer tab: assembles the parts above plus the side panels |
 | `web/js/viewer/rallycard.js`, `banner.js` | the "On court" rally card (shot list, result editor, review link); the playlist banner on the picture |
-| `web/js/ui/*.js` | `dom` (the shell's h/svg, format helpers, `ensureStylesheet`), `emitter`, `store`, `rallyfilter`, `filters`, `scoreboard`, `players` (rename), `results` (correct a rally result), `names` (short names), `tooltip`, `toast` (with an optional action), `help`, `keys` (shared shortcut-handler pieces), `urlstate` (deep links, `videoUrl`), `viewhost`, `tabs`, `share` (clipboard, file download), `csv` (CSV tables) |
+| `web/js/ui/*.js` | `dom` (the shell's h/svg, format helpers, `ensureStylesheet`), `emitter`, `store`, `rallyfilter`, `filters`, `scoreboard`, `rallytext` (pure: every text about a rally's result, the same in the card, tooltip, toasts, review and tables), `players` (rename), `results` (correct a rally result), `names` (short names), `tooltip`, `toast` (with an optional action), `help`, `keys` (shared shortcut-handler pieces), `urlstate` (deep links, `videoUrl`), `viewhost`, `tabs`, `share` (clipboard, file download), `csv` (CSV tables) |
 | `web/js/views/kit/*.js` | the views' building blocks: `dom` (`hAttr`, `s`: attribute-setting, unlike ui/dom.js `h`), `format`, `labels`, `tooltip` (`.pv-tip`), `play`, `controls` (chips, sections, tiles), `export` (export bar), `court` (SVG court, markers, heat ramp), `outcomes`, `lifecycle`, `uncertainty` |
 | `web/js/ballpath.js` | pure: ball samples, runs (break at gaps and flight changes), confidence pieces (`CONFIDENT` = 0.5), net crossing, a shot's own flight |
 | `web/js/views/camera3d.js` | pure: orbit perspective camera, near-plane clipping, the orbit view of the calibrated video camera |

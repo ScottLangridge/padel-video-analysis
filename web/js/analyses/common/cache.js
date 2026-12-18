@@ -5,11 +5,11 @@
 //   forgetMatch(match)             // drop the entries of every matchCache for this match
 //
 // analyses/index.js invalidate(match) calls forgetMatch on the match and each of its line-up
-// slices after the match changed in place (a corrected result). Users besides the analyses: the
+// slices after the match changed in place (a corrected result, a rename). Users besides the analyses: the
 // Shot Explorer records (views/shotdata.js) and the Insights report (insights/engine.js).
-// Exempt on purpose: lineups.js (the line-ups and slices of a match; a correction never changes
-// rally.teams or the set of rallies, and keeping the slice objects keeps every slice key stable)
-// and its per-rally line-up memo (checked against the rally's teams and the players on every read).
+// The line-ups and slices of lineups.js are one of these caches (invalidate lists the slices
+// first, then forgets them with the match). Exempt: lineups.js's per-rally line-up memo, checked
+// against the rally's teams and the players on every read.
 const registry = [];
 
 /** A cache with one Map per match object (WeakMap: dropped with the match), cleared by forgetMatch. */

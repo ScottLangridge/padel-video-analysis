@@ -1,16 +1,16 @@
 // Player roster with click-to-rename names.
 //
 // A rename updates the loaded match in place, emits state "players" (labels everywhere
-// redraw), saves to the localStorage override layer, then PATCHes the whole local layer
-// into data/<id>/overrides.json through the server (merge under a lock, localhost only).
-// On success the local layer is cleared: the file holds the edits, and a local layer that
-// lingers would mask later hand edits of the same field forever. On failure the local
-// layer stays as the fallback and is retried with the next rename.
+// redraw) and saves through corrections.js persist, the one writer of overrides.json: the
+// localStorage layer first, then the server, queued behind any result save of the match, with
+// unconfirmed removals kept and replayed. On success the local layer is cleared: the file holds
+// the edits, and a local layer that lingers would mask later hand edits of the same field
+// forever. On failure the local layer stays as the fallback and is retried with the next save.
 // "Reset local edits" drops the local layer and reloads.
 
 import { h } from "./dom.js";
-import { saveLocalOverride, readLocalOverrides, clearLocalOverrides } from "../model.js";
-import { DATA_BASE as DATA_BASE_URL } from "../config.js";
+import { readLocalOverrides, clearLocalOverrides } from "../model.js";
+import { persist } from "../corrections.js";
 import { toast } from "./toast.js";
 import { lineups, pairName, setsLabel } from "../analyses/lineups.js";
 
@@ -73,24 +73,13 @@ export function renderPlayers(el, match, state) {
   return resetBtn;
 }
 
-export async function rename(match, state, p, name) {
+/** Rename a player in place and save it (persist: one queue per match). Resolves to persist's answer. */
+export async function rename(match, state, p, name, { save = persist, notify = toast } = {}) {
   p.name = name;
-  const layer = saveLocalOverride(match.id, { players: { [p.id]: { name } } });
   state.emit("players");
-  let why = "";
-  try {
-    // PATCH merges on the server under a lock, so concurrent edits (or a hand edit) are not lost.
-    const url = `${DATA_BASE_URL}/${match.id}/overrides.json`;
-    const res = await fetch(url, { method: "PATCH", headers: { "Content-Type": "application/json" }, body: JSON.stringify(layer) });
-    if (res.ok) {
-      clearLocalOverrides(match.id);
-      state.emit("players");
-      toast(`Renamed to ${name}`);
-      return;
-    }
-    why = res.status === 403 ? " (the server only accepts edits from localhost)"
-        : res.status === 409 ? " (overrides.json has a syntax error; fix it by hand)"
-        : ` (server said ${res.status})`;
-  } catch { why = " (server not reachable)"; }
-  toast(`Renamed to ${name} in this browser only${why}`, { kind: "warn", ms: 5000 });
+  const res = await save(match.id, { patch: { players: { [p.id]: { name } } } });
+  state.emit("players");   // the "Reset local edits" button follows the local layer
+  if (res.saved === "server") notify(`Renamed to ${name}`);
+  else notify(`Renamed to ${name} in this browser only (${res.why})`, { kind: "warn", ms: 5000 });
+  return res;
 }

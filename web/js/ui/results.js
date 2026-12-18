@@ -1,16 +1,10 @@
 // Correcting rally results from the UI: apply in place, refresh everything that shows
 // results (state signal "results"), save (corrections.js persist), toast with Undo.
 import { resultFields, applyResult, revertResult, snapshotResult, restoreResult, removeFields, persist, REVIEW_FIELDS } from "../corrections.js";
-import { rallyTeamLabel } from "../analyses/lineups.js";
-import { endReasonLabel } from "../confidence.js";
+import { resultSummary } from "./rallytext.js";
 import { toast } from "./toast.js";
 import { rescore } from "../score.js";
 import { rallyChanged } from "../analyses/client.js";
-
-function describe(match, r) {
-  if (r.winner_team) return `${rallyTeamLabel(match, r, r.winner_team)} won (${endReasonLabel(r.end_reason)})`;
-  return r.end_reason === "let" ? "let, point replayed" : `result unknown (${endReasonLabel(r.end_reason)})`;
-}
 
 /**
  * Save a change, re-tally the score, recompute the analyses (in the worker when there is one,
@@ -40,9 +34,9 @@ export function setResult(match, state, r, choice) {
   const patch = applyResult(r, fields);
   const undo = () => {
     const back = restoreResult(r, before);
-    commit(match, state, r, back, `Rally ${r.index}: back to ${describe(match, r)}`);
+    commit(match, state, r, back, `Rally ${r.index}: back to ${resultSummary(match, r)}`);
   };
-  return commit(match, state, r, patch, `Rally ${r.index}: ${describe(match, r)}`, undo);
+  return commit(match, state, r, patch, `Rally ${r.index}: ${resultSummary(match, r)}`, undo);
 }
 
 /** Drop the manual result: the pipeline's values come back. */
@@ -51,9 +45,9 @@ export function revertToPipeline(match, state, r) {
   const patch = revertResult(match, r);
   const undo = () => {
     const back = restoreResult(r, before);
-    commit(match, state, r, back, `Rally ${r.index}: ${describe(match, r)}`);
+    commit(match, state, r, back, `Rally ${r.index}: ${resultSummary(match, r)}`);
   };
-  return commit(match, state, r, patch, `Rally ${r.index}: pipeline result restored, ${describe(match, r)}`, undo);
+  return commit(match, state, r, patch, `Rally ${r.index}: pipeline result restored, ${resultSummary(match, r)}`, undo);
 }
 
 /**
