@@ -107,6 +107,8 @@ function exercise(match, label) {
   check(got.length && got.every((p) => p.flight === 1), "shotFlight skips the incoming flight when the boundary is after the stored hit");
   check(isConfident({ conf: null }) && !isConfident({ conf: 0.3 }) && !isConfident(null), "isConfident: missing conf = detector track");
   check(Math.abs(netTape(0) - 0.88) < 1e-9 && Math.abs(netTape(5) - 0.92) < 1e-9, "net tape height");
+  check(Math.abs(netTape(2.5) - 0.89) < 1e-9 && Math.abs(netTape(-2.5) - 0.89) < 1e-9 && Math.abs(netTape(7) - 0.92) < 1e-9,
+        "net tape sags as a parabola (pipeline/court.py net_tape_height): 0.89 m half way, post height beyond the posts");
   check(heightColour(0) !== heightColour(4) && heightColour(NaN) === "#8a8f8e" && /^#[0-9a-f]{6}$/.test(heightColour(2.2)), "height colours");
 }
 
