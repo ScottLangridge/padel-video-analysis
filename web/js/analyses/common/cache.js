@@ -5,7 +5,7 @@
 //   forgetMatch(match)             // drop the entries of every matchCache for this match
 //
 // analyses/index.js invalidate(match) calls forgetMatch on the match and each of its line-up
-// slices after the match changed in place (a corrected result). Users besides the analyses: the
+// slices after the match changed in place (a corrected result, a rename). Users besides the analyses: the
 // Shot Explorer records (views/shotdata.js) and the Insights report (insights/engine.js).
 // The line-ups and slices of lineups.js are one of these caches (invalidate lists the slices
 // first, then forgets them with the match). Exempt: lineups.js's per-rally line-up memo, checked

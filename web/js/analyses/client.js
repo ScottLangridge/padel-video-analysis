@@ -107,6 +107,9 @@ export function connect(matchId, port) {
   return { opened, onMessage, onError };
 }
 
+const namesOf = (match) => Object.fromEntries((match.players ?? []).map((p) => [p.id, p.name]));
+const isDeepStrictEqualNames = (a, b) => Object.keys(a).length === Object.keys(b).length && Object.entries(a).every(([k, v]) => b[k] === v);
+
 class Client {
   constructor(match, worker) {   // worker: a port { post, terminate } or null (main thread)
     this.match = match;
@@ -119,11 +122,14 @@ class Client {
     this.timing = {};             // key -> ms in the worker (console: padel.analyses.timing)
     this.jobs = null;             // jobs.js, loaded on the first ready() (it imports every analysis)
     this.loading = null;
+    this.index = null;            // index.js once loaded (invalidate, synchronously on a rename)
+    this.names = namesOf(match);  // the names the results were computed with
   }
 
   load() {
-    this.loading ??= import("./jobs.js").then((j) => {
+    this.loading ??= Promise.all([import("./jobs.js"), import("./index.js")]).then(([j, index]) => {
       this.jobs = j;
+      this.index = index;
       this.planned = new Set(j.planKeys(this.match));
       if (this.mode !== "worker") return;
       // A view that calls run() for something it did not declare gets it computed here: correct,
@@ -135,14 +141,27 @@ class Client {
     return this.loading;
   }
 
-  /** Renames go to the worker; on the main thread, prewarm while canRun() (e.g. video paused). */
+  /** Renames recompute the results (names are in some); on the main thread, prewarm while canRun() (e.g. video paused). */
   bind(state, { canRun = () => true } = {}) {
     this.canRun = canRun;
-    state.on("players", () => {
-      if (this.mode !== "worker") return;
-      this.worker.post({ type: "players", names: Object.fromEntries((this.match.players ?? []).map((p) => [p.id, p.name])) });
-    });
+    state.on("players", () => this.namesChanged());
     if (this.mode === "main") this.startPrewarm();
+  }
+
+  /**
+   * A player was renamed in place (ui/players.js, state "players"): memoised results and line-up
+   * slices hold names (playlist labels, insight texts, slice player copies), so they are dropped
+   * and recomputed, in the worker when there is one. Synchronous when index.js is loaded, so a
+   * view's ready() in the same "players" signal waits for the new results. A rename signals
+   * twice (before and after the save): only a real change of names recomputes.
+   */
+  namesChanged() {
+    const names = namesOf(this.match);
+    if (isDeepStrictEqualNames(names, this.names)) return;
+    this.names = names;
+    const msg = { type: "players", names };
+    if (this.index) this.restart(this.index, msg);
+    else import("./index.js").then((index) => this.restart(index, msg));
   }
 
   startPrewarm() {
@@ -206,15 +225,19 @@ class Client {
   }
 
   async rallyChanged(r) {
-    const { invalidate } = await import("./index.js");
-    invalidate(this.match);
+    this.restart(await import("./index.js"), { type: "rally", rallyId: r.id, snap: snapshotResult(r, REVIEW_FIELDS) });
+  }
+
+  /** The match changed in place: forget its caches, then recompute (msg tells the worker what changed). */
+  restart(index, msg) {
+    index.invalidate(this.match);
     if (this.mode === "worker") {
       this.gen++;
       this.asked = new Set();
       this.failed = new Set();
-      this.worker.post({ type: "rally", gen: this.gen, rallyId: r.id, snap: snapshotResult(r, REVIEW_FIELDS) });
+      this.worker.post({ ...msg, gen: this.gen });
       this.wake(true);   // waiting ready() calls ask again, in the new generation
-    } else this.startPrewarm();
+    } else if (this.mode === "main") this.startPrewarm();
   }
 
   /** The worker died after the load: compute here from now on. */

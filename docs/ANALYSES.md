@@ -108,7 +108,9 @@ Run the tests with `node tests/analyses/run.mjs` (also `node tests/model/run.mjs
    key from its loaded match (no re-fetch, no rebuild); answers of an older generation are dropped.
    Every correction recomputes, a `verified` verdict included (it feeds `confidence.js`, so
    tentative clips and confidences change). Views that stay open re-render once their keys are
-   back (`views/kit/lifecycle.js rerenderOn`). Renames go to the worker too (no recompute, as before).
+   back (`views/kit/lifecycle.js rerenderOn`). A rename (state `"players"`, `client.js namesChanged`) goes the
+   same way: names are in some results (playlist labels, insight texts) and in the line-up slices' player
+   copies, so the caches are dropped and every key recomputed with the new names (once per actual change).
 
 Fallback: without module workers, or when the worker fails to start or dies, the client loads the
 match on the page (`loadMatch`) and computes there: `ready(keys)` one key per task, plus
