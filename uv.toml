@@ -1,0 +1,3 @@
+# requirements.txt adds the PyTorch CPU index; it also serves common packages (idna, requests, ...)
+# at old versions, which uv's default first-index strategy would pick. Consider every index.
+index-strategy = "unsafe-best-match"
