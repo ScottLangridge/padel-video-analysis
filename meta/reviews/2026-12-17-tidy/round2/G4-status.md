@@ -13,6 +13,7 @@ Branch: the G4 worktree branch, on top of f1b0708. Scope: web/, src/server.js, t
 | 404s on the synthetic match (/api/status, overrides.json) | done | 204ba3e |
 | Line-ups cache never invalidated | done (found: `analyses/lineups.js`) | 1bb0cd1 |
 | Extra (coordinator): Shot Explorer net tape parabola | done | 4f76770 |
+| Extra (coordinator): a rename invalidates what holds names | done | 317c9fb |
 
 - **W-5 / W-22.** New pure `web/js/ui/rallytext.js` (`resultColour`, `resultText`, `endReasonLabel`,
   `hitterName`, `endedText`, `sureText`, `resultSummary`, `scoreLine`), used by the rally card, ribbon
@@ -45,19 +46,34 @@ Branch: the G4 worktree branch, on top of f1b0708. Scope: web/, src/server.js, t
   cleared. They read `score_before` (line-up sets; rescore re-tallies them) and the slices copy the
   players. Now a `common/cache.js matchCache`, so `index.invalidate` (on every result correction)
   forgets it with the slices. New slices keep the same line-up keys (jobs keys unchanged). Test in
-  tests/analyses/run.mjs (fails on the old code). Not changed, pre-existing: a rename invalidates no
-  cache at all (names in memoised results / slice player copies stay old until the next correction or
-  reload).
+  tests/analyses/run.mjs (fails on the old code). Renames: see the next item.
+- **Rename invalidation (extra).** Names are in memoised results (highlights playlist labels, insights
+  texts, the comparison) and in the slices' player copies. A rename only copied the names into the
+  worker, so these stayed stale until a correction or a reload. `client.js namesChanged`, bound to state
+  "players", now uses the correction path (`restart`: `index.invalidate`, a new generation, the worker
+  sets the names, invalidates and recomputes every key). It clears everything because that is simple, and
+  a rename is rare. It runs synchronously once index.js is loaded, so a view's `ready()` in the same
+  signal waits for the new results. It runs only when the names really changed: a rename signals
+  "players" twice (before and after the save). Test in tests/analyses/worker.mjs (synthetic and court7):
+  results dropped at once, one recompute per rename, new name in the results, old name in none, worker
+  equals the main thread. It fails on the old code.
 - **Net tape (extra).** `views/shotdata.js netTape` now uses the parabola of pipeline/court.py
   `net_tape_height` (u = min(1, |x|/halfWidth); centre + (post − centre)·u²). The constants come from
   web/js/config.js `COURT` (the documented parity copy of model.py COURT). The court constants do not
   reach the web through match.json, so no second copy was added. Test in tests/views/run.mjs.
 
 ## Gates (after all commits, clean tree)
-1. scripts/test.sh: all 48 suites passed (re-run after the last commit).
+Re-run after the rename-invalidation commit (317c9fb), from a clean tree:
+1. scripts/test.sh: all 48 suites passed.
 2. test_astra_cache --check: snapshot identical, zero calls.
-3. golden check: IDENTICAL (393/393). No web golden output reads the changed code paths.
-4. UI snapshots: the differences are all intended (list below).
+3. golden check: IDENTICAL (393/393) at 4f76770, so every commit except the last is covered. After
+   317c9fb the full check twice stopped with "real data/ or work/ files changed during the run". Other
+   work was writing the shared work/court7_2026-12-16 (ball/rallies, then shots/pose); this branch
+   writes nothing there. 317c9fb changes only the "players" message path of worker-core.js and
+   client.js, which golden never sends. I confirmed this by A/B: `scripts/golden-analyses.mjs` on
+   synthetic and court7 (frozen golden inputs, with and without overrides), with worker-core.js at
+   317c9fb and at 4f76770, gave 0 of 144 files different. Re-run gate 3 once nothing else writes work/.
+4. UI snapshots: 16 differences, all intended (list below). Identical before and after 317c9fb.
 
 ### Intended UI differences
 - `synthetic/{1280x800,1920x1080}/log.json`: `console` is now `[]` and `http_errors` is empty. The
