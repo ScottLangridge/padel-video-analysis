@@ -1,0 +1,85 @@
+#!/usr/bin/env bash
+# Git hook (activate once per clone: git config core.hooksPath scripts/git-hooks). AGENTS.md "Branches and review".
+# Pushes of other branches pass at once. A push that updates refs/heads/main is refused unless
+#   1. every commit it adds to main's first-parent chain is a two-parent merge with a trailer
+#      `Reviewed: meta/reviews/<file>.md`; that file exists in the merge, says `Verdict: approve`, and its
+#      `Head: <sha>` is the merged branch's head, or an ancestor of it that differs from the head only in that file
+#      (the commit that adds the review itself); and the merge's tree is exactly the conflict-free merge of its two
+#      parents (`git merge-tree`), so nothing unreviewed enters in the merge commit (conflicts are resolved on the
+#      branch, which is then reviewed again);
+#   2. the pushed commit is checked out (HEAD), the tree is clean (meta/scratch/ aside), and scripts/gate.sh passes.
+# Only commits not yet on the remote's main (or, when the remote has no main, on no remote-tracking ref of
+# <remote>) are checked. So pushes to the existing origin never re-check old history, but a first push of main to a
+# new or empty remote, or to a remote given as a URL, checks all of main's history and refuses its old direct
+# commits: Scott pushes that one-off with --no-verify.
+# Bypass: git push --no-verify (Scott only, never an agent).
+set -euo pipefail
+remote=${1:-origin}
+cd "$(git rev-parse --show-toplevel)"
+
+refuse() { echo "pre-push: $*" >&2; exit 1; }
+trim() { sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
+field() {  # field <name> <text>: the value of the first "<name>: value" line (case-insensitive name)
+  { grep -m1 -i "^$1:" <<<"$2" || true; } | sed 's/^[^:]*:[[:space:]]*//' | trim
+}
+
+check_merge() {  # check_merge <commit>: refuse unless it is a reviewed merge (rule 1)
+  local c=$1 short parents review text verdict head reviewed tip changed merged
+  short=$(git rev-parse --short "$c")
+  read -ra parents <<<"$(git rev-list --parents -n1 "$c")"
+  (( ${#parents[@]} >= 3 )) ||
+    refuse "$short is not a merge: main only advances by git merge --no-ff <branch> with a Reviewed: trailer"
+  (( ${#parents[@]} == 3 )) || refuse "merge $short has more than two parents: merge one reviewed branch at a time"
+  review=$(git log -1 --format='%(trailers:key=Reviewed,valueonly,separator=%x0A)' "$c" | head -n1 | trim)
+  local redo="undo the merge (git reset --hard $remote/main) and redo it: git merge --no-ff <branch> -m <msg> -m 'Reviewed: meta/reviews/<file>.md'"
+  [[ -n $review ]] || refuse "merge $short has no 'Reviewed: meta/reviews/<file>.md' trailer: $redo"
+  [[ $review == meta/reviews/*.md ]] || refuse "merge $short: Reviewed: '$review' is not a meta/reviews/*.md path: $redo"
+  git cat-file -e "$c:$review" 2>/dev/null ||
+    refuse "merge $short: $review is not in the merged tree: the reviewer commits it on the branch before the merge"
+  text=$(git show "$c:$review")
+  verdict=$(field Verdict "$text")
+  [[ ${verdict,,} == approve ]] || refuse "merge $short: $review has 'Verdict: $verdict', not 'approve': address the findings and get a new review"
+  head=$(field Head "$text")
+  reviewed=$(git rev-parse -q --verify "${head:-none}^{commit}") ||
+    refuse "merge $short: $review has no valid 'Head: <sha>' line (the branch head that was reviewed)"
+  tip=${parents[2]}
+  git merge-base --is-ancestor "$reviewed" "$tip" ||
+    refuse "merge $short: the reviewed head ${head:0:12} is not on the merged branch: review the branch that is merged"
+  changed=$(git diff --name-only "$reviewed" "$tip" | grep -vxF "$review" | head -n3 | paste -sd ' ' - || true)
+  [[ -z $changed ]] ||
+    refuse "merge $short: the branch changed after its review (${changed}...): have the new head reviewed"
+  merged=$(git merge-tree --write-tree "${parents[1]}" "$tip" 2>/dev/null | head -n1) && [[ -n $merged ]] ||
+    refuse "merge $short: its parents conflict: merge main into the branch, resolve there, get the new head reviewed"
+  [[ $(git rev-parse "$c^{tree}") == "$merged" ]] ||
+    refuse "merge $short adds changes of its own (not the plain merge of main and the branch): redo it with git merge --no-ff; resolve conflicts on the branch and get it reviewed"
+}
+
+pushed=()
+while read -r _lref lsha rref rsha; do
+  [[ $rref == refs/heads/main ]] || continue
+  [[ $lsha =~ ^0+$ ]] && refuse "refusing to delete main on $remote"
+  if [[ $rsha =~ ^0+$ ]]; then
+    range=("$lsha" --not --remotes="$remote")
+  else
+    git cat-file -e "$rsha^{commit}" 2>/dev/null ||
+      refuse "$remote's main ($rsha) is not in this repo: git fetch $remote, merge $remote/main, push again"
+    range=("$lsha" "^$rsha")
+  fi
+  mapfile -t new < <(git rev-list --first-parent "${range[@]}")
+  (( ${#new[@]} )) || continue
+  for c in "${new[@]}"; do check_merge "$c"; done
+  pushed+=("$lsha")
+done
+
+for sha in "${pushed[@]}"; do   # rule 2: the gate, on the commit being pushed
+  [[ $(git rev-parse HEAD) == "$sha" ]] ||
+    refuse "the gate runs on the checked-out tree: check out the commit being pushed to main ($(git rev-parse --short "$sha")) and push again"
+  dirty=$(git status --porcelain | grep -v '^.. "\{0,1\}meta/scratch/' || true)
+  [[ -z $dirty ]] || refuse "the tree is not clean: commit or remove the changes (git status), then push again"
+  echo "pre-push: main is advancing: running scripts/gate.sh" >&2
+  gate=(scripts/gate.sh)
+  # node may be off PATH in a non-interactive shell on this machine; mise provides it (meta/ENVIRONMENT.md)
+  command -v node >/dev/null || ! command -v mise >/dev/null || gate=(mise exec -- scripts/gate.sh)
+  "${gate[@]}" </dev/null >&2 || refuse "scripts/gate.sh failed: fix the failures on a branch, review, merge, push again"
+done
+exit 0

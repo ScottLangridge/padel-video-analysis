@@ -546,3 +546,16 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
 - Cutover: systemd `padel-video.service` stopped and disabled (unit kept), `padel-video-web-1` serves :3000;
   the checks above repeated on :3000 and after `docker restart`. Rollback: ENVIRONMENT "Docker".
 - UI baselines re-recorded on homeserver (Scott's OK): the WSL ones failed only on fonts (70 PNGs, header title and italic text; DOM text and console identical). Old set in `work/golden/ui-wsl-backup-2026-12-19/`; the new `api-status.json` has homeserver's file times (court7 Pipeline tab: 8 stages not done, `pipeline/schema.py` newer). `gate.sh`: all gates pass.
+
+## 2026-12-19 Review gate: no unreviewed code into main (Claude subagent; branch review-gate)
+- AGENTS.md "Branches and review": work on branches; a different agent reviews the diff cold (TIDY_CHECKLIST §0
+  open-ended pass, then the checklist) and commits `meta/reviews/<date>-<branch>.md`; main only advances by
+  `git merge --no-ff` with a `Reviewed:` trailer.
+- Versioned git hooks `scripts/git-hooks/` (`core.hooksPath`, not yet activated): pre-commit refuses direct commits
+  on main; pre-push to main checks every new first-parent commit is a merge whose review approves the merged head
+  (later commits may only touch meta/reviews/), then runs `scripts/gate.sh` on the checked-out, clean pushed commit.
+  `tests/hooks/test_git_hooks.py` covers the accept/refuse cases in a throwaway repo with a stub gate.
+- Review (meta/reviews/2026-12-19-review-gate.md, changes needed) fixed: pre-push also requires the merge's tree to
+  be the plain `git merge-tree` of its parents (no content added in the merge commit; conflicts are resolved on the
+  branch), allows only the named review file to change after `Head:`, trims the trailer without xargs; the
+  first-push-to-an-empty-remote case is documented (--no-verify, Scott); 6 more test cases.

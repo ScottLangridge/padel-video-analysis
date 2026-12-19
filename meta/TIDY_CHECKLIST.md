@@ -1,10 +1,17 @@
 # Tidy checklist
 
-One page, for the tidy slice at the end of every session (AGENTS.md "Tidy little and often") and for a
-reviewer of any merge. It condenses the seven audits of the 2026-12-17 tidy-up
-(`meta/reviews/2026-12-17-tidy/`); each line names the kind of mess that cost a day to undo.
+One page, for the tidy slice at the end of every session (AGENTS.md "Tidy little and often") and for the
+reviewer of every branch before it is merged (AGENTS.md "Branches and review"). It condenses the seven audits
+of the 2026-12-17 tidy-up (`meta/reviews/2026-12-17-tidy/`); each line names the kind of mess that cost a day
+to undo.
 
-Scope: the diff since the `tidy-checkpoint` tag (`git diff tidy-checkpoint..HEAD`), plus any file it touched.
+## 0. Open-ended pass (first, before the checklist)
+Read the diff cold: the code only, not the author's rationale or hand-back. Ask: **what would make a good senior
+developer wince here, and why?** Look for smells that fit no category below. Each finding gets fixed (by the author), or
+logged in `meta/TASKS.md` with the reason it waits. Then go through §1-7.
+
+Scope: for a branch review `git diff main...<branch>`; for a tidy slice the diff since the `tidy-checkpoint` tag
+(`git diff tidy-checkpoint..HEAD`); plus any file it touched.
 What a machine checks (file size budgets, layering, one writer per artefact, tracked imports, shared facts,
 complexity) is in `scripts/test.sh` already: do not re-check it by hand, but do read why an allowlist grew.
 
@@ -49,6 +56,24 @@ complexity) is in `scripts/test.sh` already: do not re-check it by hand, but do 
 
 ## Doing the slice
 1. One fresh-eyes reviewer agent (and `/simplify`) on the diff since `tidy-checkpoint`, with this file.
-2. Fix behaviour-preserving findings at once; `scripts/gate.sh` must stay identical.
+2. Fix behaviour-preserving findings at once, on a branch that is reviewed and merged like any other;
+   `scripts/gate.sh` must stay identical.
 3. Findings that change output, or need a decision, go to `meta/TASKS.md` for Scott.
 4. Move the tag: `git tag -f tidy-checkpoint HEAD`. Log one line in `meta/LOGBOOK.md`.
+
+## Review record
+The reviewer commits `meta/reviews/<YYYY-MM-DD>-<branch>.md` (`/` in the branch name becomes `-`) on the branch;
+the merge commit names it in a `Reviewed:` trailer, and `scripts/git-hooks/pre-push` reads the `Head:` and
+`Verdict:` lines. The head may move past `Head:` only by commits that touch that record file alone.
+```
+# Review: <branch>
+Head: <full sha of the reviewed branch head>
+Range: <merge-base>..<head>
+Reviewer: <agent, not the author>
+Verdict: approve | changes needed
+
+## Findings
+- <file:line>: <what would make a senior dev wince, and why> -> fixed in <sha> | TASKS "<item>" (<reason>) | open
+```
+`approve` only when no finding is open. The reviewer does not edit code: the author fixes, then asks for a new
+review of the new head.

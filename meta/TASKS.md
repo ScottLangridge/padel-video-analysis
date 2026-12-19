@@ -58,6 +58,13 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 - [x] UI snapshot baselines re-recorded on homeserver (2026-12-19, LOGBOOK): the WSL ones differed only in fonts;
   `gate.sh` passes here. WSL set kept in `work/golden/ui-wsl-backup-2026-12-19/`.
 - [ ] Optional: a Playwright dev image, only if the UI baselines are re-recorded with it (they are host-Chromium screenshots).
+- [ ] Review gate (branch review-gate): once merged, Scott activates the hooks in the main checkout
+  (`git config core.hooksPath scripts/git-hooks`; AGENTS.md "Branches and review").
+- [ ] `gate.sh` from a bare worktree (no `.venv`, `work/` or real `data/<m>`): the test gate fails (test.sh uses only a local
+  `.venv`, gate.sh falls back to the main checkout's), and golden/ui/astra need `GOLDEN_REF`/`UI_REF`/`ASTRA_SNAPSHOT`
+  or a `work/` symlink. Make test.sh use the same fallback, document the worktree setup in one place (docs/PIPELINE.md
+  "Worktrees" still names the old `/home/scott/personal/padel-video-coach` path). The pre-push gate is unaffected: main
+  is pushed from the main checkout.
 
 ## Reviews
 - [ ] Adversarial review of ball v4 + shots.py (the pipeline-3 review covered ball v2/v3 + fuse).
