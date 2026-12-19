@@ -576,3 +576,18 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
 - Docs: Docker binds 0.0.0.0 (LAN/tailnet read-only), data/<m>/ is local only, ENVIRONMENT leads with homeserver.
 - bench_machine.py's proxy step now uses the real proxy args, incl. `-movflags +faststart`: its timings are not
   comparable with the earlier 42.5 / 40.8 s (Docker entry above).
+
+## 2026-12-19 Content-based staleness in run.py (Claude subagent; branch content-staleness)
+- Refactor first (behaviour-preserving): run.py (837 lines, allowlisted over budget) is now the CLI (~110 lines) over
+  the `pipeline/orchestrator/` package, one module per responsibility (stage_table, code_deps, staleness, astra_cost,
+  execute, new_match, report, local_stages, common). Its size allowlist entry is gone. `status --json`, `--status`
+  and the `all --no-astra --dry-run` plan on court7 matched a5c9b86 (paths normalised).
+- Staleness by content: a stage that completes records its input and output fingerprints (size + SHA-256; a file
+  whose size and mtime are unchanged keeps its recorded hash unread) in `work/<m>/stage_state.json`; stale = the
+  inputs' content differs from the record. Without a record (every existing match until accepted), or when the
+  outputs changed since the record, the old mtime rule decides and the reason says so. `/api/status` gains `rule`
+  and `changed` per stage. `run.py accept --match <m> [--stage S]` records the current fingerprints, for use only
+  after the golden gate showed identical outputs (docs/PIPELINE.md "Fingerprints").
+- Why: on court7 `status` showed 8 stages "not done" (`pipeline/schema.py is newer`) with current outputs, and
+  `all --no-astra` would have re-run the multi-hour ball stage for identical output. To do after the merge: golden
+  check, then `run.py accept --match court7_2026-12-16`.

@@ -49,9 +49,11 @@ python3 pipeline/run.py --match ID --stage fuse       # one stage, always reruns
 python3 pipeline/run.py --match ID                    # stale local stages only (never Astra)
 ```
 
-`run.py` compares modification times: a stage is **missing** when an output does not exist,
-**stale** when one of its inputs is newer than its oldest output, **incomplete** when its own
-check says so (planned Astra chunks without an answer). Local stages rerun when stale. Astra
+`run.py` compares content: a stage is **missing** when an output does not exist, **incomplete**
+when its own check says so (planned Astra chunks without an answer), **stale** when the content of
+its inputs differs from the fingerprint recorded when it last completed (see "Fingerprints" below;
+without a usable fingerprint, the old rule: one of its inputs is newer than its oldest output, and
+the reason ends in "(mtime rule: ...)"). Local stages rerun when stale. Astra
 stages run only when missing or incomplete, never because they are stale (a stale one is
 reported; name it with `--stage`), and always behind the cost confirmation. A stage's inputs are
 the data its code reads (stage outputs, `match_config.json`, model files) plus its code: its
@@ -68,6 +70,31 @@ when one is not an input. CV stages use `.venv/bin/python` (CPU
 torch, OpenCV, OpenVINO); `model.py`, `fuse.py` (with its `fusion/` package) and `run.py` need only the standard library.
 `GET /api/status?match=<id>` (src/server.js) serves `run.py status --json --match <id>`: stage
 states, output files, coverage, Astra usage (summed over the cached answers), calibration.
+Each stage there has `state`, `why`, and, for fresh and stale stages, `rule` (`fingerprint` or
+`mtime`) and, when stale by fingerprint, `changed` (the input files whose content changed).
+
+### Fingerprints
+
+When a stage completes (`all`, or a named `--stage`; not `--dry-run`), `run.py` records in
+`work/<m>/stage_state.json` (written by `run.py` only; `orchestrator/fingerprints.py`) the size
+and SHA-256 of each of its input and output files (globs expanded, code inputs included). A same-bytes
+rewrite (a rerun that writes identical output, a git checkout or merge, a refactor's touched
+modules) therefore leaves the later stages fresh, and a content change of any data or code input
+makes the stage stale, with the files named ("inputs changed: pipeline/schema.py"). A file whose
+size and mtime equal the recorded ones keeps its recorded hash without being read: the same trust
+the mtime rule placed in modification times, and it keeps `status` (and /api/status) at a few
+`stat` calls even with a multi-GB source video; a file whose mtime moved is hashed. The mtime rule
+still decides a stage that has no record yet (matches processed before 2026-12-19) or whose outputs
+changed since its record (rewritten outside `run.py`, e.g. a stage script run by hand). Astra
+stages keep their rule: never re-run because stale, only by name with `--stage`.
+
+**Accepting the current outputs.** `python3 pipeline/run.py accept --match <id> [--stage S ...]`
+records the current fingerprints of the (named, default all) stages whose outputs exist and are
+complete, so the outputs count as made from today's inputs and code. Use it only when the outputs
+are known to be what the current code would produce: after a behaviour-preserving change (refactor,
+tidy-up, a merge) for which `scripts/golden.sh check` (or `scripts/gate.sh`) showed identical
+outputs, or to give an existing match its first fingerprints under the same proof. Never to silence
+a stale stage whose inputs really changed: run it instead. `accept` reruns nothing and costs nothing.
 
 ## Stages
 
@@ -195,8 +222,8 @@ the first five, 42/55 over all nine; the current rule is picked in 54-55 of 55 f
 from 46 is not the pose cache: pose wins 3 side calls and loses 1 against the ball offset alone,
 and a keypoint-confidence gate changes nothing (the near-half hitters' wrists are confidently
 detected). The current rule stays. run.py lists the pose cache
-(`work/<m>/shots/pose/*.json`) as an input of the stage, so a pose run in the background makes
-shots stale.
+(`work/<m>/shots/pose/*.json`) as an input of the stage, so a pose run in the background that
+changes the cache makes shots stale.
 
 "Coarse" groups forehand/backhand as groundstroke and smash/bandeja as overhead. The validation set
 is small (95 % interval roughly 55-95 %). The remaining misses: rebound-only flights, smashes from
