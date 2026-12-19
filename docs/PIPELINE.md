@@ -55,7 +55,7 @@ check says so (planned Astra chunks without an answer). Local stages rerun when 
 stages run only when missing or incomplete, never because they are stale (a stale one is
 reported; name it with `--stage`), and always behind the cost confirmation. A stage's inputs are
 the data its code reads (stage outputs, `match_config.json`, model files) plus its code: its
-scripts and every `pipeline/` module they import, derived from the imports (`run.code_inputs`), so
+scripts and every `pipeline/` module they import, derived from the imports (`orchestrator/code_deps.py` `code_inputs`), so
 a code change reruns the stage. `calibrate`, `players` and the Astra stages leave their code out
 (a re-calibration would invalidate players and ball; players keeps per-60 s-chunk caches; Astra
 answers are cached by prompt), and the Astra stages also leave out `match_config.json`; rerun
@@ -542,7 +542,7 @@ now too high) fails the test, so the list only shrinks. Each failure says what t
 |---|---|
 | `test_size.py` | Python files <= 800 lines, JS <= 500 (pipeline/, tools/, web/js/, src/, scripts/); listed files may not grow past their ceiling |
 | `test_layering.py` | pipeline/ never imports tools/; `fusion/`, `player_tracking/` and the `ball_*.py` modules are imported only by their own stage (fuse.py, players.py, ball.py); no module imports a script run.py runs as a stage; `web/js/analyses/**` uses no DOM/window/storage/fetch and imports no views/viewer/ui; tabs (registry.js's imports) never import each other, a tab's helper serves one tab, `views/kit/` imports only kit/ |
-| `test_artefact_owners.py` | no two stages in run.py `stages()` declare the same output; every `artefacts.ARTEFACTS` file has exactly one declaring stage; a module that writes an artefact directly is part of that stage's code |
+| `test_artefact_owners.py` | no two stages in `orchestrator/stage_table.py` `stages()` declare the same output; every `artefacts.ARTEFACTS` file has exactly one declaring stage; a module that writes an artefact directly is part of that stage's code |
 | `test_tracked_sources.py` | every in-repo Python import, relative JS import and web/*.html script/style path, and every pipeline/ stage input resolves to a file git tracks |
 | `test_shared_facts.py` | schema.py COURT and web/js/config.js COURT agree; no bare 6.95 / 0.88 / 0.92 (service line, net tape) and no court-dimension constant outside those two owners |
 | `test_complexity.py` | no function over the McCabe limit in ruff.toml `[lint.mccabe]` (ruff C901); today's offenders capped per function |

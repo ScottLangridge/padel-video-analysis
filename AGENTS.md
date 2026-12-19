@@ -17,7 +17,7 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - New match: `python3 pipeline/run.py new --video <file>`, then `python3 pipeline/run.py all --match <id> --no-astra` (free) or without `--no-astra` (prints the Astra cost and asks; never pass `--yes-astra` without the user's OK). Guide: `docs/PIPELINE.md` "Process a new match"; calibration by clicks or same-camera reuse: `docs/CALIBRATION.md` "New match"; state: `run.py status --match <id>` or the app's Pipeline tab.
 
 ## Layout
-- `pipeline/run.py`: orchestrator (stages, caching, cost gate). `pipeline/config.py`: per-match facts from `data/<m>/match_config.json`.
+- `pipeline/run.py`: orchestrator CLI (stages, caching, cost gate); its code is the `pipeline/orchestrator/` package (stage table, staleness, Astra cost, status report, new match). `pipeline/config.py`: per-match facts from `data/<m>/match_config.json`.
 - `pipeline/model.py`: facade over `schema.py` (constants), `geometry.py` (projection), `overrides.py`, `validation.py`.
 - `pipeline/fuse.py`: CLI of the fusion stage; the code is the `pipeline/fusion/` package (+ `score_model.py`).
 - `pipeline/players.py`: CLI of player tracking; the code is `pipeline/player_tracking/`. Readers of players.json use `player_tracks.py`.

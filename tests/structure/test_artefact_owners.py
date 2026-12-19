@@ -1,6 +1,6 @@
 """One writer per artefact: every file a pipeline stage writes has exactly one owning stage.
 
-* declared: in run.py's stage table (run.stages(m), for every match in data/), no two stages declare the
+* declared: in run.py's stage table (orchestrator/stage_table.stages(m), for every match in data/), no two stages declare the
   same output (globs compared with fnmatch both ways).
 * covered: every shared stage output in artefacts.ARTEFACTS is declared by exactly one stage, or is listed
   in tests/structure/allowlist.json "artefacts" (written by a person, a web page or a script outside the
@@ -8,7 +8,7 @@
 * direct writes: a pipeline/ module that writes an ARTEFACTS file directly
   (jsonio.write_json / write_text / .write_text / open(..., "w") on artefacts.artefact(m, "<name>") or on a
   local variable assigned from it in the same function) belongs to the code of the stage that declares
-  it: run.code_closure of the scripts that stage runs.
+  it: code_deps.code_closure of the scripts that stage runs.
 
 Not covered (a static test cannot see it): writes through paths built another way (data_dir / "x.json"),
 and which subcommand of a script shared by two stages writes what (astra_merge.py runs in astra_overview
@@ -26,7 +26,8 @@ import fitness as F  # noqa: E402
 
 sys.path.insert(0, str(F.PIPELINE))
 import artefacts  # noqa: E402
-import run as R  # noqa: E402
+from orchestrator.code_deps import code_closure  # noqa: E402
+from orchestrator.stage_table import stages  # noqa: E402
 
 ROOT = F.ROOT
 WRITERS = {"write_json", "write_text", "write_bytes"}
@@ -54,7 +55,7 @@ def overlap(a: str, b: str) -> bool:
 def check_declared(rep: F.Report) -> None:
     """no two stages of run.py's stage table declare the same output"""
     for m in matches():
-        outs = [(st["name"], o, norm(o)) for st in R.stages(m) for o in st["outputs"]]
+        outs = [(st["name"], o, norm(o)) for st in stages(m) for o in st["outputs"]]
         for i, (s1, o1, n1) in enumerate(outs):
             for s2, o2, n2 in outs[i + 1:]:
                 if s1 != s2 and overlap(n1, n2):
@@ -66,7 +67,7 @@ def check_declared(rep: F.Report) -> None:
 def owners(m: str) -> dict:
     """ARTEFACTS name -> [stages that declare it] for match m."""
     out = {name: [] for name in artefacts.ARTEFACTS}
-    for st in R.stages(m):
+    for st in stages(m):
         decl = [norm(o) for o in st["outputs"]]
         for name in artefacts.ARTEFACTS:
             if any(overlap(norm(artefacts.artefact_rel(m, name)), d) for d in decl):
@@ -84,7 +85,7 @@ def check_covered(rep: F.Report) -> None:
                          "code writes it)")
             elif not sts and name not in allow:
                 rep.fail(f"{m}: artefact {name!r} ({artefacts.ARTEFACTS[name]}) is declared by no stage in "
-                         "pipeline/run.py stages(). Add it to the outputs of the stage that writes it, or, if no "
+                         "pipeline/orchestrator/stage_table.py stages(). Add it to the outputs of the stage that writes it, or, if no "
                          f"stage writes it (a person or a web page does), list it in {F.ALLOWLIST_REL} \"artefacts\" "
                          "with the reason")
             elif sts and name in allow:
@@ -141,12 +142,12 @@ def check_direct_writes(rep: F.Report) -> None:
     m = matches()[0]
     own = owners(m)
     closures = {}
-    for st in R.stages(m):
+    for st in stages(m):
         scripts = {c for key in ("cmds", "prep", "pay", "post") for cmd in st.get(key) or [] for c in cmd
                    if isinstance(c, str) and SCRIPT.fullmatch(c)}
         if st.get("fn"):
             scripts.add("pipeline/run.py")                              # in-process stages (proxy, calibrate)
-        closures[st["name"]] = {F.rel(p) for p in R.code_closure(*sorted(scripts))}
+        closures[st["name"]] = {F.rel(p) for p in code_closure(*sorted(scripts))}
     allow = F.allowlist("artefacts")
     n_writes = 0
     for f in F.source_files(("pipeline",), (".py",)):
@@ -156,7 +157,7 @@ def check_direct_writes(rep: F.Report) -> None:
             if not sts:
                 if name not in allow:
                     rep.fail(f"{f}:{line} writes artefact {name!r}, which no stage declares. Declare it as an "
-                             "output of the stage that runs this code (pipeline/run.py stages())")
+                             "output of the stage that runs this code (pipeline/orchestrator/stage_table.py stages())")
                 continue
             if f not in closures[sts[0]]:
                 rep.fail(f"{f}:{line} writes artefact {name!r}, owned by stage {sts[0]}, but {f} is not part of "

@@ -26,7 +26,7 @@ src/server.js → web/ (vanilla ES modules, no build step; analyses run in a Web
 ```
 
 ### Pipeline (Python 3.12, CPU only)
-- **Stages** (`run.py stages()`, in order): proxy, calibrate, activity, astra_overview, players, rallies_local,
+- **Stages** (`orchestrator/stage_table.py` `stages()`, in order): proxy, calibrate, activity, astra_overview, players, rallies_local,
   astra_annotate, astra_merge, ball, shots, astra_endings, fuse. Kinds: `local` (free), `astra` (paid; runs only
   when its output is missing, after a cost estimate and the user's yes), `needs_astra` (local but reads Astra
   output; skipped by `--no-astra`). CLI: `run.py new | calibrate | all [--no-astra] | status`, or `--stage S`.

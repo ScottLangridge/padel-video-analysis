@@ -21,7 +21,7 @@ from pathlib import Path
 RAW_BGR24 = ["-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
 
 # The match proxies' encode args (after `-i <source>`): 360p10 (activity, Astra clips), 720p25 (the browser),
-# 16 kHz mono wav (activity). Used by run.py make_proxies and scripts/bench_machine.py.
+# 16 kHz mono wav (activity). Used by orchestrator/local_stages.py make_proxies and scripts/bench_machine.py.
 # yuv420p: the camera writes full-range yuvj420p, which browsers may refuse to decode
 PROXY_ARGS = {
     "p360": ["-vf", "scale=-2:360,fps=10,format=yuv420p", "-c:v", "libx264", "-crf", "28", "-preset", "veryfast",

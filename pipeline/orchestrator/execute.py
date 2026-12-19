@@ -1,0 +1,102 @@
+"""`run.py all` and the legacy runner: which stages run, in order, and how (local commands, or an
+Astra stage's free planning, confirmed paid calls and free merge).
+
+Standard library only.
+"""
+from __future__ import annotations
+
+import os
+import subprocess
+import sys
+
+import artefacts
+from artefacts import ROOT
+
+from .astra_cost import confirm_stage, print_estimate
+from .stage_table import stages
+from .staleness import status
+
+
+def run_cmds(cmds: list, dry: bool) -> int:
+    for cmd in cmds:
+        print("  $", " ".join(cmd))
+        if dry:
+            continue
+        rc = subprocess.call(cmd)
+        if rc != 0:
+            return rc
+    return 0
+
+
+def run_stage(st: dict, m: str, dry: bool) -> int:
+    if "fn" in st:
+        return st["fn"](m, dry)
+    return run_cmds(st["cmds"], dry)
+
+
+def run_astra_stage(st: dict, m: str, dry: bool, yes: bool) -> int:
+    """Free planning first, then the exact count of paid calls is confirmed, then the paid
+    commands, then the free merge."""
+    rc = run_cmds(st["prep"], dry)
+    if rc:
+        return rc
+    if dry:
+        for cmd in st["pay"]:
+            print("  $", " ".join(cmd), "   # paid: confirmed with the exact call count first")
+        return run_cmds(st["post"], True)
+    if not confirm_stage(st, m, yes):
+        return 2
+    return run_cmds(st["pay"], dry) or run_cmds(st["post"], dry)
+
+
+# run modes: `all`, `all --no-astra`, and the old interface without a subcommand
+MODE_ALL, MODE_NO_ASTRA, MODE_LEGACY = "all", "all_no_astra", "legacy"
+
+
+def wanted(st: dict, state: str, named: list[str] | None, mode: str) -> bool:
+    """mode: MODE_ALL | MODE_NO_ASTRA | MODE_LEGACY (stale local stages only, never Astra; the
+    stages that need Astra only once annotations.json exists)."""
+    if named:
+        return st["name"] in named
+    if st["kind"] == "astra":
+        return mode == MODE_ALL and state in ("missing", "incomplete")
+    if st["kind"] == "needs_astra" and (mode == MODE_NO_ASTRA or (
+            mode == MODE_LEGACY and not artefacts.artefact(st["match"], "annotations").exists())):
+        return False
+    return state != "fresh"
+
+
+def execute(m: str, named: list[str] | None, mode: str, dry: bool, yes_astra: bool) -> int:
+    """Run the wanted stages in order. Each stage's state is read just before it runs, so a stage
+    made stale by an earlier one in the same run is rerun too. Before the first Astra stage the
+    whole run's estimate is printed; each Astra stage then runs its free planning, asks its runner
+    how many paid calls it would make and confirms that number (--yes-astra or a terminal "y")."""
+    os.chdir(ROOT)
+    first = [(st, *status(st, m)) for st in stages(m)]
+    astra_names = [st["name"] for st, state, _ in first if st["kind"] == "astra" and wanted(st, state, named, mode)]
+    shown = False
+    for name in [st["name"] for st, _, _ in first]:
+        st = next(s for s in stages(m) if s["name"] == name)      # paths can depend on earlier outputs
+        state, why = status(st, m)
+        if not wanted(st, state, named, mode):
+            if st["kind"] != "local" and state != "fresh":
+                if mode == MODE_NO_ASTRA:
+                    print(f"[{name}] skipped (--no-astra)")
+                elif st["kind"] == "astra":
+                    print(f"[{name}] {state} ({why}); Astra stage: name it with --stage {name} to rerun")
+            continue
+        if st["kind"] == "astra" and not shown:
+            shown = True        # the whole run's estimate once, so the user sees the total up front
+            print_estimate(m, astra_names)
+            if not dry and not yes_astra and not sys.stdin.isatty():
+                print("  Not confirmed: rerun with --yes-astra to spend the credits, or --no-astra to skip Astra.")
+                return 2
+        print(f"[{name}] running ({'requested' if named else why})")
+        rc = run_astra_stage(st, m, dry, yes_astra) if st["kind"] == "astra" else run_stage(st, m, dry)
+        if rc != 0:
+            print(f"[{name}] failed with exit code {rc}")
+            return rc
+    if mode == MODE_NO_ASTRA and not dry:
+        print(f"\nDone without Astra: {m} has rallies but no shots, winners or scores. "
+              f"`run.py all --match {m}` adds them after showing the cost.")
+    return 0

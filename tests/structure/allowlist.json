@@ -4,7 +4,6 @@
   "_doc": "file -> {max_lines: ceiling, reason}. Budget: .py 800 lines, .js/.mjs/.cjs 500 (test_size.py).",
   "pipeline/ball_flight.py": {"max_lines": 1129, "reason": "the ball flight model and fitter (paths, drag integration, fits, events) in one module; split candidates: Chain/physics, fitting, events/outcome"},
   "pipeline/calibrate.py": {"max_lines": 844, "reason": "camera calibration (homography, distortion, 3x4 projection, landmark detection); split candidate: landmark detection"},
-  "pipeline/run.py": {"max_lines": 841, "reason": "orchestrator: stage table, caching, Astra cost gate, new/status CLIs; split candidate: the cost estimate and status reporting"},
   "scripts/ui-snapshots.mjs": {"max_lines": 516, "reason": "the UI regression gate (server, browser, determinism, capture, compare); split candidate: the image compare"},
   "tools/ball/labels.py": {"max_lines": 1197, "reason": "research tool: ball label sheets, merge and audit in one CLI; never imported by the pipeline"},
   "web/js/model.js": {"max_lines": 612, "reason": "the web match model: fetch, prepare, finish (shared by the main thread and the analysis worker); split candidate: fetching vs preparing"}
