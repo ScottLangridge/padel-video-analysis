@@ -1,0 +1,5 @@
+# The image needs only the dependency pins; the code, data/, work/ and assets/ are bind-mounted (compose.yaml).
+*
+!requirements.txt
+!requirements-dev.txt
+!uv.toml
