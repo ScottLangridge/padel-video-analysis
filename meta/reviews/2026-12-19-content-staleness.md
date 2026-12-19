@@ -1,8 +1,8 @@
 # Review: content-staleness
-Head: 0a762b36c1c04f36df77397a32476885bbec8314
-Range: a5c9b867bf6d765151a46f52ec9f090706570690..0a762b36c1c04f36df77397a32476885bbec8314
+Head: ef66468a2d9402680a61ff88cd5edd464d3c4030
+Range: a5c9b867bf6d765151a46f52ec9f090706570690..ef66468a2d9402680a61ff88cd5edd464d3c4030 (round 1 at 0a762b3; round 2 reviewed d59a36a..ef66468)
 Reviewer: Claude subagent (fresh-eyes reviewer, not the author)
-Verdict: changes needed
+Verdict: approve
 
 ## What was checked
 - Split is behaviour-preserving. Every top-level function and constant of the old run.py exists byte-identical in
@@ -40,7 +40,7 @@ Verdict: changes needed
 ## Findings
 - meta/LOGBOOK.md:579 (end of file): the branch no longer merges into main (a480a28). Both sides appended a
   2026-12-19 section, so the merge conflicts. AGENTS.md says to resolve it on the branch: merge main into it, keep
-  both entries, then ask for a re-review. -> open
+  both entries, then ask for a re-review. -> fixed in cf93c7e
 - pipeline/orchestrator/staleness.py:80 (`accept`), docs/PIPELINE.md:91-97, meta/TASKS.md:96: `accept` defaults to
   every stage. The docs and the TASKS follow-up ("golden check, then `run.py accept` on court7") treat a passing
   golden check as proof that the outputs in work/<m> are current. golden.py does not prove that: it recomputes from
@@ -49,30 +49,65 @@ Verdict: changes needed
   today, activity, ball, shots and others are stale by mtime because pipeline/schema.py, media.py and validation.py
   are newer. A blanket `accept` would mark them fresh without proving it, which is the silent wrong "not stale" an
   unattended worker must never see. Fix: require `--stage` (no default of all stages), and list in docs/PIPELINE.md
-  "Fingerprints" which stages a golden pass actually vouches for. Correct the TASKS follow-up the same way. -> open
+  "Fingerprints" which stages a golden pass actually vouches for. Correct the TASKS follow-up the same way. -> fixed in ef66468
 - pipeline/orchestrator/execute.py:101, staleness.py:69-76: inputs are fingerprinted after the run. A concurrent
   change to an input during the run (another `run.py`, a hand edit, the planned worker) is recorded as already
   consumed, so the stage stays fresh with stale output. The old mtime rule had most of the same hole, so this is
   not a regression, but fingerprints could close it. There is also no per-match lock, and `fingerprints.save` is
   load-modify-write, so two runs lose each other's stage records (that falls back to the mtime rule). Fix before the
   background worker: fingerprint inputs before the run, and re-take only the inputs the stage writes itself (the
-  shots pose cache) afterwards; add a per-match flock around `all`/`accept`. -> TASKS (author to add, with the
-  worker as its reason)
+  shots pose cache) afterwards; add a per-match flock around `all`/`accept`. -> fixed in ef66468
 - pipeline/orchestrator/staleness.py:57, fingerprints.py:63: a same-bytes rewrite of an input leaves the stage fresh,
   but the record keeps the old mtime. Every later status call therefore re-hashes that file, and each /api/status
   call is a new process, so the lru_cache does not help. For a touched or copied 2.7 GB source video, or the 0.8 GB
   720p proxy under ball while `--no-astra` never reruns it, that is seconds per page load forever. Fix: when `all`
-  finds a stage fresh by fingerprint, refresh that record's size and mtime (status stays read-only). -> TASKS
-  (author to add; performance only)
+  finds a stage fresh by fingerprint, refresh that record's size and mtime (status stays read-only). -> fixed in ef66468
 - pipeline/orchestrator/staleness.py:48-62, fingerprints.py:74-78: a record that is missing `inputs`, `outputs`,
   `at` or `how` (an older format or a hand edit) raises KeyError from `explain`. `status_doc` does not guard it, so
   /api/status fails. A corrupt file is swallowed silently (`load` returns {}). Fix: treat a malformed record as no
-  record, and say so in `why` ("mtime rule: unreadable fingerprint"). -> TASKS (author to add)
+  record, and say so in `why` ("mtime rule: unreadable fingerprint"). -> fixed in ef66468
 - pipeline/orchestrator/staleness.py:54: when outputs changed since the record, the mtime rule decides alone, even
   though the record can show that inputs also changed since. Example: an input changes, then an output is
   hand-edited, and the stage is judged fresh. That matches old behaviour, but under the worker's priority (wrong
   "fresh" is worse than wrong "stale") it should be stale when the recorded inputs differ. Cost: at most one extra
-  rerun after a hand-run stage. -> TASKS (author to add)
+  rerun after a hand-run stage. -> fixed in ef66468
 - tests/pipeline/test_staleness.py: there is no case for a failing stage (rc != 0 keeps the old record and
   re-checks) and none for a key under a symlinked directory. Both are cheap to add with the existing setup.
-  -> TASKS (author to add) or fix with the findings above
+  -> fixed in ef66468
+
+## Round 2 (d59a36a..ef66468)
+- Merge: `git merge-tree --write-tree main content-staleness` is clean against a480a28. cf93c7e keeps both
+  2026-12-19 LOGBOOK sections.
+- accept: `run.py accept --match synthetic` without `--stage` exits 2 with argparse's "required: --stage" and
+  writes nothing. The golden coverage in docs/PIPELINE.md "Fingerprints" and AGENTS.md matches the command list in
+  scripts/golden.py:299-311 exactly: astra_merge (`all`), astra_endings merge, ball export, shots run,
+  rallies_local and fuse, plus the no-Astra rallies_local and fuse. The docs are conservative: they also require
+  that the stage was current before the change, and they leave astra_overview out although its post step runs too.
+  The TASKS follow-up is corrected.
+- Lock: the lock is fcntl.flock with LOCK_NB on work/<m>/stage_state.lock, held for the whole of `all`, `--stage`
+  and `accept`; a dry run takes none. Tested in a temp dir: a second taker exits at once (SystemExit, rc 1). After
+  `kill -9` of the holder, the kernel releases the lock and the next run gets it, so a stale lock cannot survive a
+  crash. Holding it for hours is fine. Python opens the fd close-on-exec, so stage subprocesses do not hold the
+  lock. `status` takes no lock and creates no file. A court7 `status` / `--dry-run` listing was unchanged and no
+  stage_state.lock appeared.
+- Pre-run fingerprint: `snapshot` runs before the stage, without `self_inputs`. `record` merges in those self
+  inputs (shots' pose cache, the only one) taken after the run. That is correct.
+- `refresh`: runs only in a non-dry `all` for stages fresh by fingerprint, under the lock. It keeps `at`, `how` and
+  the hashes, and only updates size and mtime.
+- Bad records: `read` or `valid` turn an unreadable file or a malformed record into "no record", and the reason is
+  in `why`. Nothing raises from `explain`.
+- Inputs and outputs both changed: now stale by fingerprint, with "outputs also changed" in `why`.
+- Tests: the 8 new tests each exercise the real path. The failing stage returns rc 3 and leaves the record
+  byte-equal. A write inside the stage script stays stale. The self-input cache ends up in the record. Two flocks in
+  one process really conflict (flock locks per open file description). There are also tests for refresh preserving
+  `at`, corrupt and malformed files, the inputs+outputs case, and a symlinked key. scripts/test.sh: all 59 suites
+  pass. work/court7 was untouched, and no stage_state* or zz-test files were left in work/.
+- Nothing new that blocks the merge.
+
+## Notes for the background worker (design inputs, not findings on this branch)
+- A busy lock exits with rc 1, the same as a failed stage. The worker should tell them apart, for example by its
+  own lock check, or by run.py exiting with a distinct code for "busy".
+- If run.py is SIGKILLed while a stage subprocess keeps running, the lock is released and that child may still be
+  writing. The worker should kill the whole process group.
+- `fingerprints.save` on an unreadable stage_state.json replaces it, which drops the other stages' records. They
+  fall back to the mtime rule, which is safe, but it happens silently.
