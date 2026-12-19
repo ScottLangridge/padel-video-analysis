@@ -576,3 +576,9 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
 - Docs: Docker binds 0.0.0.0 (LAN/tailnet read-only), data/<m>/ is local only, ENVIRONMENT leads with homeserver.
 - bench_machine.py's proxy step now uses the real proxy args, incl. `-movflags +faststart`: its timings are not
   comparable with the earlier 42.5 / 40.8 s (Docker entry above).
+
+## 2026-12-19 Astra smoke test from the Docker pipeline container (Claude subagent; branch astra-smoke)
+- 1 call via `pipeline/astra.py` (20 s of the 360p10 proxy, fps 1, res 240, scratch match `astra-smoke`): failed before
+  any model request, 0 tokens. homeserver's codex login (2026-05-28) has a dead refresh token. codex-cli 0.178.0,
+  gpt-6.3-astra in the catalog, flags load. The bubblewrap sandbox failure did not show at start-up (it wraps shell
+  commands only). Needs `codex login` by Scott, then one re-run (TASKS "Infrastructure"; ENVIRONMENT "Docker").

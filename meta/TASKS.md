@@ -52,9 +52,11 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 
 ## Infrastructure (homeserver)
 - [x] Docker: one image for the app and the pipeline, web as a compose service (2026-12-19, LOGBOOK; meta/ENVIRONMENT.md "Docker").
-- [ ] Astra from homeserver is untested: codex's bubblewrap sandbox fails here (host and container, see ENVIRONMENT
-  "Docker"). Before the next paid run, check on ONE cheap call whether `--sandbox read-only` code mode needs it
-  (if so: a container `security_opt`, or a different sandbox flag, which is a CODEX_FLAGS change, not a key change).
+- [ ] Astra from homeserver: blocked on login (2026-12-19 smoke test, 0 tokens: dead ChatGPT refresh token). Scott:
+  `docker compose run --rm pipeline codex login --device-auth`. Then one smoke call (20 s at 1159 s, fps 1, res 240,
+  frames; `--match astra-smoke --source work/proxy/match_360p10.mp4`, ENVIRONMENT "Docker"), check `delivery.ok` and
+  `notes`, delete `work/astra-smoke/`. If it fails on the bubblewrap sandbox (unlikely: it wraps only shell
+  commands): a container `security_opt` or another sandbox flag, a CODEX_FLAGS change, not a key change.
 - [x] UI snapshot baselines re-recorded on homeserver (2026-12-19, LOGBOOK): the WSL ones differed only in fonts;
   `gate.sh` passes here. WSL set kept in `work/golden/ui-wsl-backup-2026-12-19/`.
 - [ ] Optional: a Playwright dev image, only if the UI baselines are re-recorded with it (they are host-Chromium screenshots).
