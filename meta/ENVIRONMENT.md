@@ -57,9 +57,19 @@ docker compose run --rm pipeline bash                   # a shell
   host's Chromium and fonts, so `scripts/ui-snapshots.mjs`, `scripts/ball-bench.mjs` and `scripts/gate.sh`
   run on the host. The baselines were recorded on homeserver (2026-12-19); on another machine the ui gate fails
   on font pixels only.
+- Astra runs in the `pipeline` container (`docker compose run --rm pipeline python pipeline/astra.py ...`; codex is
+  not on the host PATH). Its login is the host's `~/.codex/auth.json` (mounted). The one on homeserver dates from
+  2026-05-28 and its refresh token is dead: the 2026-12-19 smoke test failed before any model request, 0 tokens
+  ("Your access token could not be refreshed"; `codex plugin list` / `codex doctor` show the same 401 for free).
+  Fix: `docker compose run --rm pipeline codex login --device-auth` (Scott, interactive), then the free check
+  `codex plugin list` must not warn 401, then one smoke call (TASKS "Infrastructure").
 - codex's bubblewrap sandbox (`--sandbox read-only`) cannot create its namespaces on this host (Ubuntu's
   AppArmor userns restriction: `codex sandbox -- true` fails with "loopback: Failed RTM_NEWADDR") nor in the
-  container. Whether Astra calls need it is untested here (no paid call was made).
+  container ("No permissions to create a new namespace"). It wraps only shell commands, which the Astra script
+  never runs (code-mode JS + MCP calls); the smoke test's codex start-up showed no sandbox error. Not yet
+  confirmed on a call that reaches the model.
+- A throwaway Astra test needs no code change: `--match astra-smoke --source work/proxy/match_360p10.mp4` caches
+  under `work/astra-smoke/astra/` (any match id; with `--source`, no match_config is read), away from court7's cache.
 - Rollback to the systemd user service (unit `~/.config/systemd/user/padel-video.service` kept, disabled):
   1. `docker compose -f ~/docker/padel-video/compose.yaml down`
   2. `mv ~/docker/padel-video ~/docker-disabled/` (else `~/scripts/docker/compose-all/up-all.sh` starts it again on :3000)

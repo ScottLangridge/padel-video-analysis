@@ -577,6 +577,12 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
 - bench_machine.py's proxy step now uses the real proxy args, incl. `-movflags +faststart`: its timings are not
   comparable with the earlier 42.5 / 40.8 s (Docker entry above).
 
+## 2026-12-19 Astra smoke test from the Docker pipeline container (Claude subagent; branch astra-smoke)
+- 1 call via `pipeline/astra.py` (20 s of the 360p10 proxy, fps 1, res 240, scratch match `astra-smoke`): failed before
+  any model request, 0 tokens. homeserver's codex login (2026-05-28) has a dead refresh token. codex-cli 0.178.0,
+  gpt-6.3-astra in the catalog, flags load. The bubblewrap sandbox failure did not show at start-up (it wraps shell
+  commands only). Needs `codex login` by Scott, then one re-run (TASKS "Infrastructure"; ENVIRONMENT "Docker").
+
 ## 2026-12-19 Content-based staleness in run.py (Claude subagent; branch content-staleness)
 - Refactor first (behaviour-preserving): run.py (837 lines, allowlisted over budget) is now the CLI (~110 lines) over
   the `pipeline/orchestrator/` package, one module per responsibility (stage_table, code_deps, staleness, astra_cost,
