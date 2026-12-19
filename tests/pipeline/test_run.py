@@ -19,30 +19,30 @@ from pathlib import Path
 from _lib import REAL_MATCH, ROOT, TEMP_PREFIX, Checks, skip_part  # also puts pipeline/ on sys.path
 import config as C  # noqa: E402
 import artefacts  # noqa: E402
-import run as R  # noqa: E402
+from orchestrator import astra_cost, execute, new_match, stage_table, staleness  # noqa: E402
 
 check = Checks()
 
 
 def test_names():
-    n = R.name_from_file(Path("Court7___16-12-2026___20-00-46___21-30-17__000__2L_1L_192.168.194.7__04a0b816.mp4"))
+    n = new_match.name_from_file(Path("Court7___16-12-2026___20-00-46___21-30-17__000__2L_1L_192.168.194.7__04a0b816.mp4"))
     check(n["id"] == "court7_2026-12-16", n)
     check(n["title"] == "Court 7, Wed 16 Dec 2026, 20:00", n)
     check(n["recorded_at"] == "2026-12-16T20:00:46" and n["recorded_end"] == "2026-12-16T21:30:17", n)
-    o = R.name_from_file(Path("/x/My Match (final).MP4"))
-    check(R.MATCH_ID.match(o["id"]) and o["id"] == "my_match_final", o)
+    o = new_match.name_from_file(Path("/x/My Match (final).MP4"))
+    check(new_match.MATCH_ID.match(o["id"]) and o["id"] == "my_match_final", o)
 
 
 def test_wanted():
     loc, astra, needs = ({"name": "x", "kind": k} for k in ("local", "astra", "needs_astra"))
     for mode in ("all", "all_no_astra", "legacy"):
-        check(R.wanted(loc, "stale", None, mode) and not R.wanted(loc, "fresh", None, mode), f"local {mode}")
-    check(R.wanted(astra, "missing", None, "all") and R.wanted(astra, "incomplete", None, "all"), "astra missing runs")
-    check(not R.wanted(astra, "stale", None, "all"), "a stale Astra stage is not re-paid implicitly")
-    check(not R.wanted(astra, "missing", None, "all_no_astra"), "--no-astra skips Astra")
-    check(not R.wanted(needs, "missing", None, "all_no_astra"), "--no-astra skips what needs Astra")
-    check(not R.wanted(astra, "missing", None, "legacy"), "legacy runner never runs Astra implicitly")
-    check(R.wanted(astra, "fresh", ["x"], "legacy"), "a named stage always runs")
+        check(execute.wanted(loc, "stale", None, mode) and not execute.wanted(loc, "fresh", None, mode), f"local {mode}")
+    check(execute.wanted(astra, "missing", None, "all") and execute.wanted(astra, "incomplete", None, "all"), "astra missing runs")
+    check(not execute.wanted(astra, "stale", None, "all"), "a stale Astra stage is not re-paid implicitly")
+    check(not execute.wanted(astra, "missing", None, "all_no_astra"), "--no-astra skips Astra")
+    check(not execute.wanted(needs, "missing", None, "all_no_astra"), "--no-astra skips what needs Astra")
+    check(not execute.wanted(astra, "missing", None, "legacy"), "legacy runner never runs Astra implicitly")
+    check(execute.wanted(astra, "fresh", ["x"], "legacy"), "a named stage always runs")
 
 
 def test_estimate():
@@ -53,17 +53,17 @@ def test_estimate():
         (d / "match_config.json").write_text(json.dumps(
             {"match_id": m, "video": {"source": {"path": "nowhere.mp4", "duration": 5354.04}}}))
         C.load.cache_clear()
-        est = {r["stage"]: r for r in (R.astra_estimate(m, s) for s in R.RECIPE)}
+        est = {r["stage"]: r for r in (astra_cost.astra_estimate(m, s) for s in astra_cost.RECIPE)}
         check(est["astra_overview"]["calls"] == 2, est["astra_overview"])
         check(28 <= est["astra_annotate"]["calls"] <= 32, est["astra_annotate"])     # court7: 30 chunks
         check(18 <= est["astra_endings"]["calls"] <= 22, est["astra_endings"])       # court7: 20 calls
         w = artefacts.work_dir(m) / "astra"
         w.mkdir(parents=True)
         (w / "overview_1.json").write_text(json.dumps({"answer": {"players": []}}))
-        check(R.astra_estimate(m, "astra_overview")["calls"] == 1, "a cached overview part is free")
+        check(astra_cost.astra_estimate(m, "astra_overview")["calls"] == 1, "a cached overview part is free")
         (w / "overview_2.json").write_text(json.dumps({"status": "incomplete_delivery", "answer": {"players": []}}))
-        check(R.astra_estimate(m, "astra_overview")["calls"] == 1, "an unusable overview part is not answered")
-        st = {s["name"]: R.status(s, m)[0] for s in R.stages(m)}
+        check(astra_cost.astra_estimate(m, "astra_overview")["calls"] == 1, "an unusable overview part is not answered")
+        st = {s["name"]: staleness.status(s, m)[0] for s in stage_table.stages(m)}
         check(st["proxy"] == "missing" and st["fuse"] == "missing", st)
     finally:
         shutil.rmtree(d, ignore_errors=True)

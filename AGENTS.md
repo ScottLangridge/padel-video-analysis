@@ -17,7 +17,7 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - New match: `python3 pipeline/run.py new --video <file>`, then `python3 pipeline/run.py all --match <id> --no-astra` (free) or without `--no-astra` (prints the Astra cost and asks; never pass `--yes-astra` without the user's OK). Guide: `docs/PIPELINE.md` "Process a new match"; calibration by clicks or same-camera reuse: `docs/CALIBRATION.md` "New match"; state: `run.py status --match <id>` or the app's Pipeline tab.
 
 ## Layout
-- `pipeline/run.py`: orchestrator (stages, caching, cost gate). `pipeline/config.py`: per-match facts from `data/<m>/match_config.json`.
+- `pipeline/run.py`: orchestrator CLI (stages, caching, cost gate); its code is the `pipeline/orchestrator/` package (stage table, staleness, Astra cost, status report, new match). `pipeline/config.py`: per-match facts from `data/<m>/match_config.json`.
 - `pipeline/model.py`: facade over `schema.py` (constants), `geometry.py` (projection), `overrides.py`, `validation.py`.
 - `pipeline/fuse.py`: CLI of the fusion stage; the code is the `pipeline/fusion/` package (+ `score_model.py`).
 - `pipeline/players.py`: CLI of player tracking; the code is `pipeline/player_tracking/`. Readers of players.json use `player_tracks.py`.
@@ -30,6 +30,7 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - `scripts/gate.sh` (`npm run gate`): every gate below plus test.sh and a clean-tree check, one summary table; outputs in a temp dir, baselines read from `work/golden` (works in a worktree). It runs once, automatically, when main is pushed (pre-push hook). Authors run only `scripts/test.sh` (~1 min) while working; run gate.sh yourself before review only when the change touches pipeline output, the web UI or Astra code, to catch a golden/UI difference early.
 - `scripts/golden.sh check` (pipeline outputs, every analysis, ball bench; docs/PIPELINE.md "Golden regression check"), `node scripts/ui-snapshots.mjs check` (DOM text, console, screenshots; docs/WEB.md "UI regression snapshots") and `.venv/bin/python tests/pipeline/test_astra_cache.py --check <snapshot>` (Astra cache keys and calls; zero credits).
 - A behaviour-preserving change (refactor, tidy-up) must keep golden and UI output identical and every Astra cache key unchanged. A change that is meant to alter output re-records the baselines (`record`) deliberately, as its own step, with the user's OK. Baselines live in `work/golden/` (gitignored).
+- Staleness is by content fingerprints (`work/<m>/stage_state.json`). `run.py accept --match <m> --stage S` records a stage's current fingerprints so `all` does not rerun it for identical output; use it only with evidence for that stage: a golden pass vouches only for astra_merge, rallies_local and fuse (and ball, shots, astra_endings when only their last step's code changed); every other stage needs its own evidence (docs/PIPELINE.md "Fingerprints").
 
 ## Branches and review
 "No non-reviewed code goes into main" (Scott, 2026-12-19).

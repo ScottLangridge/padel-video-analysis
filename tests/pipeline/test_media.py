@@ -152,8 +152,8 @@ def test_astra_ffmpeg():
 
 
 def test_run_probe():
-    import run
-    calls, info = last(run.probe, Path(V))
+    from orchestrator import local_stages
+    calls, info = last(local_stages.probe, Path(V))
     assert calls == [["ffprobe", "-v", "error", "-show_entries",
                       "stream=codec_type,width,height,r_frame_rate:format=duration", "-of", "json", V]], calls
     assert info == {"width": 8, "height": 6, "fps": 50.0, "duration": 5354.04, "has_audio": False}

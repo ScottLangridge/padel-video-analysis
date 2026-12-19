@@ -43,7 +43,7 @@ docker compose run --rm pipeline bash                   # a shell
 - The repo is bind-mounted at its **host path** (`PADEL_REPO`, default `~/repositories/padel-video-analysis`),
   so Astra cache keys, match_config paths and golden inputs are unchanged; `data/`, `work/`, `assets/` are the
   live host folders. compose sets `PYTHON=/opt/venv/bin/python`, which every Python lookup honours first
-  (`scripts/lib/python.sh` for test/gate/golden.sh, `run.py` `PY`, `golden.py`, `npm run lint`, the server's
+  (`scripts/lib/python.sh` for test/gate/golden.sh, `orchestrator/common.py` `PY`, `golden.py`, `npm run lint`, the server's
   `/api/status`), so the host `.venv` in the mounted repo is not used. Runs as uid 1000 with the host's `HOME`.
   Only the `pipeline` service mounts `~/.codex` (login, sessions) and `~/.config/Ultralytics` (read-write; `web`
   needs neither). Create both on the host before the first run: Docker would create a missing one root-owned.

@@ -30,7 +30,7 @@ sys.path.insert(0, str(Path(__file__).parent / "lib"))
 import fitness as F  # noqa: E402
 
 sys.path.insert(0, str(F.PIPELINE))
-import run as R  # noqa: E402
+from orchestrator.stage_table import stages  # noqa: E402
 
 ROOT = F.ROOT
 PY_DIRS = ("pipeline", "tools")
@@ -78,7 +78,7 @@ def py_edges():
 
 def stage_scripts() -> set[str]:
     out = set()
-    for st in R.stages(SYNTH):
+    for st in stages(SYNTH):
         for key in ("cmds", "prep", "pay", "post"):
             for cmd in st.get(key) or []:
                 out |= {c for c in cmd if isinstance(c, str) and re.fullmatch(r"pipeline/\w+\.py", c)}
@@ -92,7 +92,7 @@ def check_python(rep: F.Report) -> None:
     rules = Rules(rep)
     scripts = stage_scripts()
     if len(scripts) < 5:
-        rep.fail(f"found only {sorted(scripts)} as stage scripts in run.stages(): has the stage table changed shape? "
+        rep.fail(f"found only {sorted(scripts)} as stage scripts in stage_table.stages(): has the stage table changed shape? "
                  "Update stage_scripts() in this test")
     for f, line, t in py_edges():
         if f.startswith("pipeline/") and t.startswith("tools/"):

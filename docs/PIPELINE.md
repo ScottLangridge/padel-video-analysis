@@ -49,13 +49,15 @@ python3 pipeline/run.py --match ID --stage fuse       # one stage, always reruns
 python3 pipeline/run.py --match ID                    # stale local stages only (never Astra)
 ```
 
-`run.py` compares modification times: a stage is **missing** when an output does not exist,
-**stale** when one of its inputs is newer than its oldest output, **incomplete** when its own
-check says so (planned Astra chunks without an answer). Local stages rerun when stale. Astra
+`run.py` compares content: a stage is **missing** when an output does not exist, **incomplete**
+when its own check says so (planned Astra chunks without an answer), **stale** when the content of
+its inputs differs from the fingerprint recorded when it last completed (see "Fingerprints" below;
+without a usable fingerprint, the old rule: one of its inputs is newer than its oldest output, and
+the reason ends in "(mtime rule: ...)"). Local stages rerun when stale. Astra
 stages run only when missing or incomplete, never because they are stale (a stale one is
 reported; name it with `--stage`), and always behind the cost confirmation. A stage's inputs are
 the data its code reads (stage outputs, `match_config.json`, model files) plus its code: its
-scripts and every `pipeline/` module they import, derived from the imports (`run.code_inputs`), so
+scripts and every `pipeline/` module they import, derived from the imports (`orchestrator/code_deps.py` `code_inputs`), so
 a code change reruns the stage. `calibrate`, `players` and the Astra stages leave their code out
 (a re-calibration would invalidate players and ball; players keeps per-60 s-chunk caches; Astra
 answers are cached by prompt), and the Astra stages also leave out `match_config.json`; rerun
@@ -68,6 +70,48 @@ when one is not an input. CV stages use `.venv/bin/python` (CPU
 torch, OpenCV, OpenVINO); `model.py`, `fuse.py` (with its `fusion/` package) and `run.py` need only the standard library.
 `GET /api/status?match=<id>` (src/server.js) serves `run.py status --json --match <id>`: stage
 states, output files, coverage, Astra usage (summed over the cached answers), calibration.
+Each stage there has `state`, `why`, and, for fresh and stale stages, `rule` (`fingerprint` or
+`mtime`) and, when stale by fingerprint, `changed` (the input files whose content changed).
+
+### Fingerprints
+
+When a stage completes (`all`, or a named `--stage`; not `--dry-run`), `run.py` records in
+`work/<m>/stage_state.json` (written by `run.py` only; `orchestrator/fingerprints.py`) the size
+and SHA-256 of each of its input and output files (globs expanded, code inputs included). The
+inputs are fingerprinted just before the stage runs, so an input someone changes during the run
+leaves the stage stale; only the files a stage writes into its own inputs (`self_inputs` in the
+stage table: shots' pose cache) are taken after it. A same-bytes rewrite (a rerun that writes
+identical output, a git checkout or merge, a refactor's touched modules) therefore leaves the later
+stages fresh, and a content change of any data or code input makes the stage stale, with the files
+named ("inputs changed: pipeline/schema.py"); also when the outputs were rewritten since. A file
+whose size and mtime equal the recorded ones keeps its recorded hash without being read: the same
+trust the mtime rule placed in modification times, and it keeps `status` (and /api/status) at a
+few `stat` calls even with a multi-GB source video. A file whose mtime moved is hashed; when `all`
+finds such a file unchanged in a fresh stage it stores the new size and mtime, so the next status
+does not hash it again (`status` itself never writes). The mtime rule still decides a stage that
+has no record yet (matches processed before 2026-12-19), whose record is unreadable or malformed,
+or whose outputs changed since its record while its inputs did not (rewritten outside `run.py`,
+e.g. a stage script run by hand); the reason says which. `all`, `--stage` and `accept` hold a
+per-match lock (`work/<m>/stage_state.lock`): a second one on the same match exits at once. Astra
+stages keep their rule: never re-run because stale, only by name with `--stage`.
+
+**Accepting the current outputs.** `python3 pipeline/run.py accept --match <id> --stage S [--stage S ...]`
+records the current fingerprints of the named stages (no default: name each one) whose outputs
+exist and are complete, so the outputs count as made from today's inputs and code. It reruns
+nothing and costs nothing, and it is how a wrong "fresh" gets in, so accept a stage only with
+evidence that its outputs are what the current code makes from the current inputs:
+
+* A golden pass (`scripts/golden.sh check` or `scripts/gate.sh`, identical) after a
+  behaviour-preserving change vouches only for what it recomputes (`scripts/golden.py`):
+  `astra_merge`, `rallies_local` and `fuse` fully; `ball`, `shots` and `astra_endings` only for
+  their last step (`ball.py export`, `shots.py run`, `astra_endings.py merge`), so accept those three
+  only when the change touched none of the code of their other steps (ball track, shots pose,
+  the endings plan/build/run). In each case the stage must have been current before the change:
+  the files `status` names as changed (or newer) must be code the golden pass ran.
+* Every other stage (`proxy`, `calibrate`, `activity`, `astra_overview`, `players`,
+  `astra_annotate`, and the three above when their other steps' code changed) needs its own
+  evidence: a rerun (which records by itself), or proof that the change cannot reach its output.
+* Never to silence a stage whose data inputs really changed: run it instead.
 
 ## Stages
 
@@ -195,8 +239,8 @@ the first five, 42/55 over all nine; the current rule is picked in 54-55 of 55 f
 from 46 is not the pose cache: pose wins 3 side calls and loses 1 against the ball offset alone,
 and a keypoint-confidence gate changes nothing (the near-half hitters' wrists are confidently
 detected). The current rule stays. run.py lists the pose cache
-(`work/<m>/shots/pose/*.json`) as an input of the stage, so a pose run in the background makes
-shots stale.
+(`work/<m>/shots/pose/*.json`) as an input of the stage, so a pose run in the background that
+changes the cache makes shots stale.
 
 "Coarse" groups forehand/backhand as groundstroke and smash/bandeja as overhead. The validation set
 is small (95 % interval roughly 55-95 %). The remaining misses: rebound-only flights, smashes from
@@ -542,7 +586,7 @@ now too high) fails the test, so the list only shrinks. Each failure says what t
 |---|---|
 | `test_size.py` | Python files <= 800 lines, JS <= 500 (pipeline/, tools/, web/js/, src/, scripts/); listed files may not grow past their ceiling |
 | `test_layering.py` | pipeline/ never imports tools/; `fusion/`, `player_tracking/` and the `ball_*.py` modules are imported only by their own stage (fuse.py, players.py, ball.py); no module imports a script run.py runs as a stage; `web/js/analyses/**` uses no DOM/window/storage/fetch and imports no views/viewer/ui; tabs (registry.js's imports) never import each other, a tab's helper serves one tab, `views/kit/` imports only kit/ |
-| `test_artefact_owners.py` | no two stages in run.py `stages()` declare the same output; every `artefacts.ARTEFACTS` file has exactly one declaring stage; a module that writes an artefact directly is part of that stage's code |
+| `test_artefact_owners.py` | no two stages in `orchestrator/stage_table.py` `stages()` declare the same output; every `artefacts.ARTEFACTS` file has exactly one declaring stage; a module that writes an artefact directly is part of that stage's code |
 | `test_tracked_sources.py` | every in-repo Python import, relative JS import and web/*.html script/style path, and every pipeline/ stage input resolves to a file git tracks |
 | `test_shared_facts.py` | schema.py COURT and web/js/config.js COURT agree; no bare 6.95 / 0.88 / 0.92 (service line, net tape) and no court-dimension constant outside those two owners |
 | `test_complexity.py` | no function over the McCabe limit in ruff.toml `[lint.mccabe]` (ruff C901); today's offenders capped per function |

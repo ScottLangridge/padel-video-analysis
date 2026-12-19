@@ -19,7 +19,7 @@ sys.path.insert(0, str(Path(__file__).parent / "lib"))
 import fitness as F  # noqa: E402
 
 sys.path.insert(0, str(F.PIPELINE))
-import run as R  # noqa: E402
+from orchestrator.stage_table import stages  # noqa: E402
 
 ROOT = F.ROOT
 HTML_REF = re.compile(r"""(?:src|href)=["'](/(?:js|css)/[^"']+)["']""")
@@ -75,7 +75,7 @@ def check_js(rep: F.Report) -> None:
 def check_stage_inputs(rep: F.Report) -> None:
     """every pipeline/ file the stage table lists as an input is tracked"""
     tracked = F.tracked()
-    for st in R.stages("synthetic"):
+    for st in stages("synthetic"):
         for p in st["inputs"]:
             if p.startswith("pipeline/") and not any(c in p for c in "*?[") and p not in tracked:
                 fail_untracked(rep, f"pipeline/run.py stage {st['name']} (input)", p)

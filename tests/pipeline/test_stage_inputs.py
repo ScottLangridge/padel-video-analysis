@@ -1,7 +1,7 @@
 """run.py's stage inputs are complete: a stage whose code reads a file that is not one of its inputs
 fails here.
 
-* Code: run.code_inputs derives a stage's code inputs from its scripts' imports (transitive, within
+* Code: orchestrator/code_deps.code_inputs derives a stage's code inputs from its scripts' imports (transitive, within
   pipeline/, function-level imports too). Checked on synthetic modules and on the real table.
 * Data: every stage output (artefacts.ARTEFACTS), match_config.json and committed model file
   (pipeline/models/*, pipeline/*.json) that a stage's code reads must be an input or an output of
@@ -20,7 +20,9 @@ from pathlib import Path
 
 from _lib import PIPELINE as PIPE, REAL_MATCH, ROOT  # noqa: E402  (also puts pipeline/ on sys.path)
 import artefacts  # noqa: E402
-import run as R  # noqa: E402
+from orchestrator import code_deps as CD  # noqa: E402
+from orchestrator.common import rel  # noqa: E402
+from orchestrator.stage_table import stages  # noqa: E402
 
 # Modules of shared helpers: only the functions a stage calls count as its reads (their other
 # functions serve other stages or CLIs). The same holds for another stage's script that a stage
@@ -35,15 +37,15 @@ MATCH_CONFIG = "match_config"
 NOT_READ_BY_THE_STAGE = {
     "rallies_local": {"match": "only `train` / `eval` read the fused rallies (labels)"},
     "fuse": {"rallies_local": "read only without annotations.json, and then it is an input"},
-    "astra_endings": {MATCH_CONFIG: "Astra stages leave it out (run.stages docstring)",
+    "astra_endings": {MATCH_CONFIG: "Astra stages leave it out (stage_table.stages docstring)",
                       "ball": "only plan_redo (a manual redo) reads the flights"},
-    "astra_annotate": {MATCH_CONFIG: "Astra stages leave it out (run.stages docstring)"},
-    "astra_overview": {MATCH_CONFIG: "Astra stages leave it out (run.stages docstring)",
+    "astra_annotate": {MATCH_CONFIG: "Astra stages leave it out (stage_table.stages docstring)"},
+    "astra_overview": {MATCH_CONFIG: "Astra stages leave it out (stage_table.stages docstring)",
                        **{k: "the other subcommands of the shared scripts (plan, run, all)"
                           for k in ("players", "chunks", "annotations")}},
     "players": {"players": "its own output (the export step's resume check)"},
 }
-# Stages whose scripts the scan reads although run.py does not list their code (run.stages docstring).
+# Stages whose scripts the scan reads although run.py does not list their code (stage_table.stages docstring).
 SCRIPTS = {"calibrate": ["pipeline/calibrate.py"], "players": ["pipeline/players.py"],
            "astra_overview": ["pipeline/astra_annotate.py", "pipeline/astra_merge.py"],
            "astra_annotate": ["pipeline/astra_annotate.py"], "astra_endings": ["pipeline/astra_endings.py"]}
@@ -55,11 +57,11 @@ def _aliases(tree) -> dict:
     for n in ast.walk(tree):
         if isinstance(n, ast.Import):
             for a in n.names:
-                f = R._module_file(a.name.split("."), PIPE)
+                f = CD._module_file(a.name.split("."), PIPE)
                 if f:
                     out[a.asname or a.name.split(".")[0]] = (f, None)
         elif isinstance(n, ast.ImportFrom) and not n.level and n.module:
-            f = R._module_file(n.module.split("."), PIPE)
+            f = CD._module_file(n.module.split("."), PIPE)
             if f:
                 for a in n.names:
                     out[a.asname or a.name] = (f, a.name)
@@ -119,7 +121,7 @@ def _is_cli(f: Path) -> bool:
 
 def _model_files() -> dict:
     files = list((PIPE / "models").glob("*")) + list(PIPE.glob("*.json"))
-    return {p.name: R.rel(p) for p in files if p.is_file()}
+    return {p.name: rel(p) for p in files if p.is_file()}
 
 
 def stage_reads(scripts) -> dict:
@@ -129,7 +131,7 @@ def stage_reads(scripts) -> dict:
     out = {}
     models = _model_files()
     own = {(ROOT / s).resolve() for s in scripts}
-    for f in R.code_closure(*scripts):
+    for f in CD.code_closure(*scripts):
         library = (f.parent == PIPE and f.name in LIBRARIES) or (f.resolve() not in own and _is_cli(f))
         tree = _parsed(f)[0]
         for n in ast.walk(tree):
@@ -139,7 +141,7 @@ def stage_reads(scripts) -> dict:
             elif isinstance(n, ast.Constant) and isinstance(n.value, str) and n.value in models:
                 reads = {models[n.value]}
             for r in reads:
-                out.setdefault(r, R.rel(f))
+                out.setdefault(r, rel(f))
     return out
 
 
@@ -155,22 +157,22 @@ class CodeInputs(unittest.TestCase):
             (pkg / "inner.py").write_text("from . import deep\n")
             (pkg / "deep.py").write_text("x = 1\n")
             (d / "unused.py").write_text("")
-            old = R.PIPELINE_DIR
-            R.PIPELINE_DIR = d      # bare names resolve here, as pipeline/ for the real stages
+            old = CD.PIPELINE_DIR
+            CD.PIPELINE_DIR = d      # bare names resolve here, as pipeline/ for the real stages
             try:
-                got = {p.relative_to(d).as_posix() for p in R.code_closure.__wrapped__(R.rel(d / "entry.py"))}
+                got = {p.relative_to(d).as_posix() for p in CD.code_closure.__wrapped__(rel(d / "entry.py"))}
             finally:
-                R.PIPELINE_DIR = old
+                CD.PIPELINE_DIR = old
             self.assertEqual(got, {"entry.py", "helper.py", "pkg/__init__.py", "pkg/inner.py", "pkg/deep.py"})
 
     def test_code_stages_list_their_whole_closure(self):
-        for st in R.stages(REAL_MATCH):
+        for st in stages(REAL_MATCH):
             scripts = [i for i in st["inputs"] if i.startswith("pipeline/") and i.endswith(".py")]
             if not scripts:
                 continue
             ins = set(st["inputs"])
             for s in scripts:
-                missing = sorted(set(R.code_inputs(s)) - ins)
+                missing = sorted(set(CD.code_inputs(s)) - ins)
                 self.assertEqual(missing, [], f"{st['name']}: imported by {s} but not an input")
 
 
@@ -179,7 +181,7 @@ class DataInputs(unittest.TestCase):
         m = REAL_MATCH
         names = {MATCH_CONFIG: f"data/{m}/match_config.json",
                  **{k: artefacts.artefact_rel(m, k) for k in artefacts.ARTEFACTS}}
-        for st in R.stages(m):
+        for st in stages(m):
             scripts = SCRIPTS.get(st["name"]) or [i for i in st["inputs"]
                                                   if i.startswith("pipeline/") and i.endswith(".py")]
             if not scripts:
@@ -200,7 +202,7 @@ class DataInputs(unittest.TestCase):
 
     def test_exemptions_are_still_read(self):
         for stage, ex in NOT_READ_BY_THE_STAGE.items():
-            st = next(s for s in R.stages(REAL_MATCH) if s["name"] == stage)
+            st = next(s for s in stages(REAL_MATCH) if s["name"] == stage)
             scripts = SCRIPTS.get(stage) or [i for i in st["inputs"] if i.startswith("pipeline/") and i.endswith(".py")]
             reads = stage_reads(scripts)
             for r in ex:

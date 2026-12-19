@@ -582,3 +582,22 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
   any model request, 0 tokens. homeserver's codex login (2026-05-28) has a dead refresh token. codex-cli 0.178.0,
   gpt-6.3-astra in the catalog, flags load. The bubblewrap sandbox failure did not show at start-up (it wraps shell
   commands only). Needs `codex login` by Scott, then one re-run (TASKS "Infrastructure"; ENVIRONMENT "Docker").
+
+## 2026-12-19 Content-based staleness in run.py (Claude subagent; branch content-staleness)
+- Refactor first (behaviour-preserving): run.py (837 lines, allowlisted over budget) is now the CLI (~110 lines) over
+  the `pipeline/orchestrator/` package, one module per responsibility (stage_table, code_deps, staleness, astra_cost,
+  execute, new_match, report, local_stages, common). Its size allowlist entry is gone. `status --json`, `--status`
+  and the `all --no-astra --dry-run` plan on court7 matched a5c9b86 (paths normalised).
+- Staleness by content: a stage that completes records its input and output fingerprints (size + SHA-256; a file
+  whose size and mtime are unchanged keeps its recorded hash unread) in `work/<m>/stage_state.json`; stale = the
+  inputs' content differs from the record. Without a record (every existing match until accepted), or when the
+  outputs changed since the record, the old mtime rule decides and the reason says so. `/api/status` gains `rule`
+  and `changed` per stage. `run.py accept --match <m> --stage S` records the current fingerprints of the named stages,
+  only with evidence per stage (docs/PIPELINE.md "Fingerprints" lists what a golden pass vouches for).
+- Review fixes (meta/reviews/2026-12-19-content-staleness.md): `accept` needs `--stage`; inputs fingerprinted before
+  the run (shots' pose cache, its `self_inputs`, after); a per-match flock around `all`/`--stage`/`accept`; `all`
+  refreshes the file times of same-bytes files in fresh records (no re-hash on every /api/status); a corrupt file or
+  malformed record is "no fingerprint" (mtime rule, reason given); stale when inputs and outputs both changed.
+- Why: on court7 `status` showed 8 stages "not done" (`pipeline/schema.py is newer`) with current outputs, and
+  `all --no-astra` would have re-run the multi-hour ball stage for identical output. To do after the merge: golden
+  check, then `run.py accept --match court7_2026-12-16 --stage ...` for the stages it vouches for.
