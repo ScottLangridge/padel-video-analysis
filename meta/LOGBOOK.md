@@ -540,3 +540,8 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
   55.0 / 54.8 s, ball 83.5+139.1 / 85.0+138.7 s; both estimate 2.3 h for a full match (host earlier today: 2.5 h).
 - codex sees the login (`codex login status`), but its bubblewrap sandbox fails on this host and in the container
   (TASKS "Infrastructure"). Playwright stays on the host (UI baselines are host-Chromium screenshots).
+- `scripts/gate.sh` on the host: clean, test, golden (393 identical; also identical in the container), astra PASS;
+  ui FAIL on pixels only (70 screenshots, all in the header title, DOM text identical): the baselines are from
+  the WSL machine (2026-12-18 00:42), so homeserver's fonts differ. No web code changed; not re-recorded.
+- Cutover: systemd `padel-video.service` stopped and disabled (unit kept), `padel-video-web-1` serves :3000;
+  the checks above repeated on :3000 and after `docker restart`. Rollback: ENVIRONMENT "Docker".

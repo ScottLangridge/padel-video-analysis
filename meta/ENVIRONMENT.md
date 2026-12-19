@@ -50,9 +50,10 @@ docker compose run --rm pipeline bash                   # a shell
 - codex's bubblewrap sandbox (`--sandbox read-only`) cannot create its namespaces on this host (Ubuntu's
   AppArmor userns restriction: `codex sandbox -- true` fails with "loopback: Failed RTM_NEWADDR") nor in the
   container. Whether Astra calls need it is untested here (no paid call was made).
-- Rollback to the systemd user service (unit kept, disabled):
-  `docker compose stop web && systemctl --user enable --now padel-video.service`
-  (back again: `systemctl --user disable --now padel-video.service && docker compose up -d web`).
+- Rollback to the systemd user service (unit `~/.config/systemd/user/padel-video.service` kept, disabled):
+  1. `docker compose -f ~/docker/padel-video/compose.yaml down`
+  2. `mv ~/docker/padel-video ~/docker-disabled/` (else `~/scripts/docker/up-all.sh` starts it again on :3000)
+  3. `systemctl --user enable --now padel-video.service`
 
 ## Python CV env
 
