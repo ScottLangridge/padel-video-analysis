@@ -34,9 +34,7 @@ done
 G= R= Y= N=
 [[ -t 1 ]] && G=$'\e[32m' R=$'\e[31m' Y=$'\e[33m' N=$'\e[0m'
 
-PY=python3
-main=$(git rev-parse --path-format=absolute --git-common-dir 2>/dev/null | xargs -r dirname)
-for p in .venv/bin/python "${main:-.}/.venv/bin/python"; do [[ -x "$p" ]] && { PY=$p; break; }; done
+source scripts/lib/python.sh   # PY: $PYTHON, else .venv/bin/python (here or in the main checkout), else python3
 
 export GOLDEN_REF=${GOLDEN_REF:-$ROOT/work/golden}
 export UI_REF=${UI_REF:-$ROOT/work/golden/ui/baseline}

@@ -10,6 +10,7 @@ entry must be lowered or removed as soon as the function gets simpler, so the li
 Run: python3 tests/structure/test_complexity.py   (skipped when ruff is not installed, like the lint suite)
 """
 import json
+import os
 import re
 import shutil
 import subprocess
@@ -26,7 +27,9 @@ MSG = re.compile(r"^`(?P<name>[^`]+)` is too complex \((?P<n>\d+) > (?P<limit>\d
 def ruff() -> str | None:
     main = subprocess.run(["git", "-C", str(ROOT), "rev-parse", "--path-format=absolute", "--git-common-dir"],
                           capture_output=True, text=True).stdout.strip()
-    for p in (ROOT / ".venv/bin/ruff", Path(main).parent / ".venv/bin/ruff" if main else None):
+    py = os.environ.get("PYTHON")   # next to $PYTHON first, as scripts/test.sh
+    for p in (Path(py).parent / "ruff" if py else None, ROOT / ".venv/bin/ruff",
+              Path(main).parent / ".venv/bin/ruff" if main else None):
         if p and p.is_file():
             return str(p)
     return shutil.which("ruff")

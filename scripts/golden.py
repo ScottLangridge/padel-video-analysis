@@ -83,7 +83,7 @@ def _venv_python() -> str:
             return str(p)
     return sys.executable
 M = "court7_2026-12-16"
-PY = os.environ.get("GOLDEN_PY") or _venv_python()
+PY = os.environ.get("GOLDEN_PY") or os.environ.get("PYTHON") or _venv_python()   # as scripts/lib/python.sh
 SYS = shutil.which("python3") or sys.executable     # run.py runs fuse with the interpreter of `python3 run.py`
 SECTIONS = ("pipeline", "model", "web")
 

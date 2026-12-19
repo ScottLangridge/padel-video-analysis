@@ -20,7 +20,7 @@ missing or incomplete (a stale Astra stage is reported, never re-paid implicitly
 --stage). A stage's inputs are the data its code reads plus its code (its scripts and every
 pipeline/ module they import, derived); calibrate, players and the Astra stages leave their code
 out on purpose (stages() says why): rerun them on purpose with --stage.
-Standard library only (the stages run in .venv/bin/python).
+Standard library only (the stages run in $PYTHON or .venv/bin/python).
 """
 from __future__ import annotations
 
@@ -46,7 +46,9 @@ import astra_job  # noqa: E402  overview_usable (standard library only)
 import match_cli  # noqa: E402
 import media  # noqa: E402  ffmpeg / ffprobe (standard library only)
 
-PY = str(ROOT / ".venv" / "bin" / "python") if (ROOT / ".venv" / "bin" / "python").exists() else sys.executable
+# The stages' Python: $PYTHON (the Docker image), else .venv, else this interpreter (as scripts/lib/python.sh)
+PY = os.environ.get("PYTHON") or (str(ROOT / ".venv" / "bin" / "python") if (ROOT / ".venv" / "bin" / "python").exists()
+                                  else sys.executable)
 SYS = sys.executable
 MATCH_ID = re.compile(r"^[a-z0-9][a-z0-9_-]*$")      # same rule as src/server.js
 PROMPTS_DIR = ROOT / "pipeline" / "prompts"          # prompt templates copied into every new match

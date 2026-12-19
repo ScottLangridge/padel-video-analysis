@@ -10,25 +10,26 @@ x-app: &app
   build: .
   pull_policy: never           # local image: `docker compose pull` (~/scripts/docker/update-all.sh) skips it; rebuild with `docker compose build`
   init: true
-  # Host network: writes are allowed only from a loopback client (src/server.js isLoopback); published ports
-  # would make the host's own browser arrive from the bridge IP.
+  # Host network: the server listens on every interface (HOST below): LAN/tailnet clients read only, writes are
+  # allowed only from a loopback client (src/server.js isLoopback), as with the old systemd unit. Published
+  # ports would make the host's own browser arrive from the bridge IP.
   network_mode: host
-  working_dir: ${PADEL_REPO:-/home/scott/repositories/padel-video-analysis}
+  working_dir: ${PADEL_REPO:-${HOME}/repositories/padel-video-analysis}
   volumes:
     # The repo at its host path: Astra cache keys, match_config.json paths and golden inputs stay identical.
-    - ${PADEL_REPO:-/home/scott/repositories/padel-video-analysis}:${PADEL_REPO:-/home/scott/repositories/padel-video-analysis}
-    # Hide the host's .venv: the image's /opt/venv is used instead (via the code's python3 fallback).
-    - type: tmpfs
-      target: ${PADEL_REPO:-/home/scott/repositories/padel-video-analysis}/.venv
-      tmpfs: {size: 1m}
-    - ${HOME}/.codex:/home/scott/.codex                         # codex login + sessions (astra.py reads them)
-    - ${HOME}/.config/Ultralytics:/home/scott/.config/Ultralytics   # same YOLO settings as on the host
+    # The host's .venv is visible but unused: PYTHON (below) names the image's /opt/venv.
+    - &repo ${PADEL_REPO:-${HOME}/repositories/padel-video-analysis}:${PADEL_REPO:-${HOME}/repositories/padel-video-analysis}
+
+x-env: &env
+  HOME: ${HOME}                # = the host's: ~/.codex etc. are mounted at the same path (image default /home/scott)
+  PYTHON: /opt/venv/bin/python # the stages', tests' and server's Python (scripts/lib/python.sh, run.py PY)
 
 services:
   web:
     <<: *app
     command: ["node", "src/server.js"]
     environment:
+      <<: *env
       HOST: 0.0.0.0
       PORT: ${PADEL_PORT:-3000}
     restart: unless-stopped
@@ -38,3 +39,11 @@ services:
     profiles: [tools]           # never started by `up`; use `docker compose run --rm pipeline <cmd>`
     command: ["bash"]
     cpu_shares: 64              # cgroup v2 cpu.weight 12 vs 100 for every other container: yields to Jellyfin & co.
+    environment:
+      <<: *env
+    # Only the pipeline needs these (web's `run.py status` reads neither). A missing source folder would be
+    # created root-owned by Docker: create it on the host first (mkdir -p ~/.codex ~/.config/Ultralytics).
+    volumes:
+      - *repo
+      - ${HOME}/.codex:${HOME}/.codex                             # codex login + sessions (astra.py reads them)
+      - ${HOME}/.config/Ultralytics:${HOME}/.config/Ultralytics   # same YOLO settings as on the host
