@@ -379,19 +379,12 @@ def make_proxies(m: str, dry: bool = False) -> int:
     written to a temp name and renamed, so an interrupted encode is never taken for a proxy."""
     src = C.video(m)
     md = C.media(m)
-    # yuv420p: the camera writes full-range yuvj420p, which browsers may refuse to decode
-    vf = {"p360": "scale=-2:360,fps=10,format=yuv420p", "p720": "scale=-2:720,fps=25,format=yuv420p"}
-    args = {"p360": ["-vf", vf["p360"], "-c:v", "libx264", "-crf", "28", "-preset", "veryfast",
-                     "-c:a", "aac", "-ac", "1", "-b:a", "64k", "-movflags", "+faststart"],
-            "p720": ["-vf", vf["p720"], "-c:v", "libx264", "-crf", "26", "-preset", "veryfast", "-g", "50",
-                     "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"],
-            "audio": ["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]}
     for k in ("p360", "p720", "audio"):
         out = md[k]
         if out.exists():
             continue
         tmp = out.with_name(out.stem + ".part" + out.suffix)
-        cmd = media.ffmpeg_argv("-i", src, *args[k], tmp, log_flag="-v", nostats=True)
+        cmd = media.ffmpeg_argv("-i", src, *media.PROXY_ARGS[k], tmp, log_flag="-v", nostats=True)
         if k == "audio" and not dry and not probe(src)["has_audio"]:
             # no sound track: a silent wav of the same length, so activity runs on motion alone
             print("  the video has no audio: writing a silent wav (activity uses motion only)")
