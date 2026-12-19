@@ -14,7 +14,7 @@ from artefacts import ROOT
 
 from .astra_cost import confirm_stage, print_estimate
 from .stage_table import stages
-from .staleness import status
+from .staleness import record, status
 
 
 def run_cmds(cmds: list, dry: bool) -> int:
@@ -68,8 +68,9 @@ def wanted(st: dict, state: str, named: list[str] | None, mode: str) -> bool:
 
 def execute(m: str, named: list[str] | None, mode: str, dry: bool, yes_astra: bool) -> int:
     """Run the wanted stages in order. Each stage's state is read just before it runs, so a stage
-    made stale by an earlier one in the same run is rerun too. Before the first Astra stage the
-    whole run's estimate is printed; each Astra stage then runs its free planning, asks its runner
+    made stale by an earlier one in the same run is rerun too (and one whose inputs an earlier stage
+    rewrote with the same content is not). A stage that completes gets its fingerprints recorded
+    (staleness.record). Before the first Astra stage the whole run's estimate is printed; each Astra stage then runs its free planning, asks its runner
     how many paid calls it would make and confirms that number (--yes-astra or a terminal "y")."""
     os.chdir(ROOT)
     first = [(st, *status(st, m)) for st in stages(m)]
@@ -96,6 +97,8 @@ def execute(m: str, named: list[str] | None, mode: str, dry: bool, yes_astra: bo
         if rc != 0:
             print(f"[{name}] failed with exit code {rc}")
             return rc
+        if not dry:     # what it was made from: re-read, its paths can depend on its own outputs
+            record(next(s for s in stages(m) if s["name"] == name), m, "run")
     if mode == MODE_NO_ASTRA and not dry:
         print(f"\nDone without Astra: {m} has rallies but no shots, winners or scores. "
               f"`run.py all --match {m}` adds them after showing the cost.")

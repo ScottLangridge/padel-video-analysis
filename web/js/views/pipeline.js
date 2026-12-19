@@ -1,7 +1,8 @@
 // Pipeline view: how far the processing of this match got. Per stage the state from
 // `pipeline/run.py status --json` (GET /api/status?match=<id>: fresh / stale / missing /
-// incomplete from file mtimes), data coverage (players, ball, rallies, Astra chunks), the Astra
-// usage totals from the cached answers, calibration quality and the fuse report's counts.
+// incomplete, by content fingerprints, else file mtimes), data coverage (players, ball,
+// rallies, Astra chunks), the Astra usage totals from the cached answers, calibration quality
+// and the fuse report's counts.
 // Read-only: the commands to run are shown, nothing is started from the browser.
 import { hAttr, clear } from "./kit/dom.js";
 import { fmtNum } from "./kit/format.js";

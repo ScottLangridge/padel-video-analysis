@@ -17,7 +17,7 @@ from artefacts import ROOT
 from .astra_cost import astra_usage, fmt_tokens, unanswered_chunks
 from .common import expand, rel
 from .stage_table import stages
-from .staleness import status
+from .staleness import explain
 
 
 def file_info(p: Path) -> dict:
@@ -103,8 +103,8 @@ def guarded(fn, m: str):
 def status_doc(m: str) -> dict:
     sts = []
     for st in stages(m):
-        state, why = status(st, m)
-        sts.append({"name": st["name"], "kind": st["kind"], "state": state, "why": why,
+        e = explain(st, m)     # state, why (+ rule, changed: additive for /api/status)
+        sts.append({"name": st["name"], "kind": st["kind"], **e,
                     "outputs": [file_info(p) for p in expand(st["outputs"])] or
                                [file_info(ROOT / p) for p in st["outputs"]]})
     cfg = C.load(m)

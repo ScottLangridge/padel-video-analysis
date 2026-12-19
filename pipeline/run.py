@@ -11,13 +11,17 @@
         and --yes-astra or an interactive yes. --no-astra runs everything that needs no Astra
         (rallies from the local in-play score; no shots, servers or winners)
   python3 pipeline/run.py status --match ID [--json]     per-stage state; --json without --match: all
+  python3 pipeline/run.py accept --match ID [--stage S ...]
+        record the current fingerprints of the (named) stages with outputs: their outputs count as
+        made from their current inputs. Only after the golden gate showed identical outputs
   python3 pipeline/run.py [--match ID] [--stage S ...] [--status] [--dry-run]
         the old interface: stale local stages (never Astra), or the named stages (always rerun)
 
-Caching: a stage is `missing` when an output does not exist, `stale` when an input is newer than
-its oldest output. Local stages rerun when stale; Astra stages only run when their output is
-missing or incomplete (a stale Astra stage is reported, never re-paid implicitly: name it with
---stage). A stage's inputs are the data its code reads plus its code (its scripts and every
+Caching: a stage is `missing` when an output does not exist, `stale` when the content of an input
+differs from the fingerprint recorded when the stage last completed (work/<m>/stage_state.json;
+without one, the old rule: an input is newer than its oldest output). Local stages rerun when
+stale; Astra stages only run when their output is missing or incomplete (a stale Astra stage is
+reported, never re-paid implicitly: name it with --stage). A stage's inputs are the data its code reads plus its code (its scripts and every
 pipeline/ module they import, derived); calibrate, players and the Astra stages leave their code
 out on purpose (orchestrator/stage_table.py says why): rerun them on purpose with --stage.
 The code is in pipeline/orchestrator/ (one module per responsibility; its __init__ lists them); this
@@ -40,13 +44,26 @@ from orchestrator.local_stages import run_calibrate  # noqa: E402
 from orchestrator.new_match import cmd_new  # noqa: E402
 from orchestrator.report import cmd_status  # noqa: E402
 from orchestrator.stage_table import stages  # noqa: E402
+from orchestrator.staleness import accept  # noqa: E402
 
 
 # ============================================================================ CLI
+def known_match(a: argparse.Namespace, ap: argparse.ArgumentParser) -> str:
+    """The match of `a`, which must have a match_config.json; every --stage must name a stage."""
+    m = match_cli.match_arg(a)
+    if not C.config_path(m).exists():
+        raise SystemExit(f"no {rel(C.config_path(m))}: run `run.py new --video ...` first")
+    names = [s["name"] for s in stages(m)]
+    for s in a.stage or []:
+        if s not in names:
+            ap.error(f"unknown stage {s!r}; stages: {', '.join(names)}")
+    return m
+
+
 def main(argv=None) -> int:
     argv = sys.argv[1:] if argv is None else argv
     sys.stdout.reconfigure(line_buffering=True)     # keep our lines in order with the children's output
-    sub = argv[0] if argv and argv[0] in ("new", "all", "status", "calibrate") else None
+    sub = argv[0] if argv and argv[0] in ("new", "all", "status", "calibrate", "accept") else None
     ap = argparse.ArgumentParser(prog=f"run.py {sub or ''}".strip(), description=__doc__,
                                  formatter_class=argparse.RawDescriptionHelpFormatter)
     if sub:
@@ -62,6 +79,11 @@ def main(argv=None) -> int:
     if sub == "status":
         ap.add_argument("--json", action="store_true", help="machine-readable (GET /api/status)")
         return cmd_status(ap.parse_args(argv))
+    if sub == "accept":
+        ap.add_argument("--stage", action="append", help="accept only this stage (repeatable); default: all")
+        a = ap.parse_args(argv)
+        m = known_match(a, ap)
+        return accept(m, [st for st in stages(m) if not a.stage or st["name"] in a.stage])
     ap.add_argument("--dry-run", action="store_true", help="print the commands only")
     if sub == "calibrate":
         a = ap.parse_args(argv)
@@ -75,13 +97,7 @@ def main(argv=None) -> int:
     else:
         ap.add_argument("--status", action="store_true", help="only report stage freshness")
     a = ap.parse_args(argv)
-    m = match_cli.match_arg(a)
-    if not C.config_path(m).exists():
-        raise SystemExit(f"no {rel(C.config_path(m))}: run `run.py new --video ...` first")
-    names = [s["name"] for s in stages(m)]
-    for s in a.stage or []:
-        if s not in names:
-            ap.error(f"unknown stage {s!r}; stages: {', '.join(names)}")
+    m = known_match(a, ap)
     if not sub and a.status:
         a.json = False
         return cmd_status(a)
