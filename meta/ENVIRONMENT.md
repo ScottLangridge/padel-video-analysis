@@ -17,6 +17,11 @@ Run the app with `node src/server.js` (http://localhost:3000; README "Quick star
 options) and every test with `scripts/test.sh` (`-v` for output). The regression gates are listed
 in AGENTS.md "Regression gates".
 
+Git hooks (once per clone; worktrees share it): `git config core.hooksPath scripts/git-hooks`. They refuse
+direct commits on main and run `scripts/gate.sh` on a push to main (AGENTS.md "Branches and review"); they run
+on the host, not in Docker. When `node` is not on PATH (a non-interactive shell on homeserver), pre-push runs the
+gate through `mise exec --`.
+
 ## Docker (homeserver, since 2026-12-19)
 
 On `homeserver` the app runs in Docker; the host `.venv` (below) still works for development, and every

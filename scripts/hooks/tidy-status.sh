@@ -20,6 +20,9 @@ mapfile -t notes < <(ls meta/scratch/*-MUST-READ-IF-LEFT-UNCOMMITTED* 2>/dev/nul
 
 if [[ $mode == start ]]; then
   echo "Tidy status: $since. A tidy slice is due after $DUE (AGENTS.md \"Tidy little and often\", meta/TIDY_CHECKLIST.md)."
+  echo "Work on a branch; main only advances by a reviewed --no-ff merge (AGENTS.md \"Branches and review\")."
+  [[ $(git config --get core.hooksPath) == scripts/git-hooks ]] ||
+    echo "The git hooks are not active in this clone: git config core.hooksPath scripts/git-hooks (meta/ENVIRONMENT.md)."
   for f in "${notes[@]}"; do
     echo "OPEN MUST-READ NOTE: $f. Read it, alert Scott and wait for his answer before doing anything else."
   done

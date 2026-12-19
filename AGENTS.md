@@ -31,8 +31,21 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - `scripts/golden.sh check` (pipeline outputs, every analysis, ball bench; docs/PIPELINE.md "Golden regression check"), `node scripts/ui-snapshots.mjs check` (DOM text, console, screenshots; docs/WEB.md "UI regression snapshots") and `.venv/bin/python tests/pipeline/test_astra_cache.py --check <snapshot>` (Astra cache keys and calls; zero credits).
 - A behaviour-preserving change (refactor, tidy-up) must keep golden and UI output identical and every Astra cache key unchanged. A change that is meant to alter output re-records the baselines (`record`) deliberately, as its own step, with the user's OK. Baselines live in `work/golden/` (gitignored).
 
+## Branches and review
+"No non-reviewed code goes into main" (Scott, 2026-12-19).
+- All work is committed on a branch (`git switch -c <name>` or a worktree) and pushed there (`git push -u origin <name>`).
+- Before the merge, a **different agent** reviews the branch cold: give it the branch name, `git diff main...<branch>`
+  and `meta/TIDY_CHECKLIST.md`, never the author's hand-back or rationale. It writes and commits
+  `meta/reviews/<YYYY-MM-DD>-<branch>.md` on the branch (format: TIDY_CHECKLIST "Review record"). On "changes
+  needed" the author fixes each finding or logs it in `meta/TASKS.md` with a reason, then the new head is reviewed.
+- main only advances by `git merge --no-ff <branch> -m "Merge <branch>: <summary>" -m "Reviewed: meta/reviews/<file>.md"`,
+  then `git push` from the main checkout (clean tree, merge checked out).
+- Git hooks enforce it (`scripts/git-hooks/`; once per clone: `git config core.hooksPath scripts/git-hooks`): no
+  direct commits on main; a push to main is refused unless each new first-parent commit is such a merge whose review
+  approves the merged head, and `scripts/gate.sh` passes. Agents never use `--no-verify`; only Scott may.
+
 ## Rules
-- **Finish the job without being asked (Scott, 2026-12-19).** Committing, pushing, merging, regression testing (`scripts/test.sh`, `scripts/gate.sh`) and every other quality measure here (structure tests, lint, the tidy rules below) are part of the normal way of working. Do them always, unprompted, and do not ask for confirmation. This does not lift the separate rules on paid Astra calls (cost gate, `--yes-astra`), on deleting data, or on re-recording baselines after an intended output change (that still needs Scott's OK).
+- **Finish the job without being asked (Scott, 2026-12-19).** Committing, pushing, merging (through "Branches and review" below), regression testing (`scripts/test.sh`, `scripts/gate.sh`) and every other quality measure here (structure tests, lint, the tidy rules below) are part of the normal way of working. Do them always, unprompted, and do not ask for confirmation. This does not lift the separate rules on paid Astra calls (cost gate, `--yes-astra`), on deleting data, or on re-recording baselines after an intended output change (that still needs Scott's OK).
 - Only GPT 6.3 Astra can watch video. Claude must not try. Call Astra only through `pipeline/astra.py` (`astra.ask`); `meta/ASTRA.md` explains why (the old `codex exec` template there loses frames). Claude CAN inspect still frames (PNG/JPG) itself.
 - OpenAI credits are scarce (refresh every 5 h). Astra does ONLY work that needs video understanding: no coding, no file reading. Cache every Astra response under `work/<match>/astra/` and never re-request a cached answer. Anything that feeds a cache key (prompt text, the frozen `KEY_FLAGS` string in `astra.py`, the exec script) changes every key: never edit it in place. `CODEX_FLAGS` (the flags codex is actually given) is not in the key.
 - The source video and derived media live in `assets/` and `work/` (gitignored). Real match folders `data/<m>/` are local only (gitignored; the repo carries `data/synthetic/`). Everything else is in git; commit with explicit paths.
@@ -62,8 +75,8 @@ The 2026-12-17 tidy-up took a day and ~30 agents to undo one day of features add
   UI and Astra baselines in the same session, so the next refactor has a valid gate.
 - **A tidy slice at the end of every session**, and after ~10 commits past the `tidy-checkpoint` tag: one
   fresh-eyes reviewer on `git diff tidy-checkpoint..HEAD` with `meta/TIDY_CHECKLIST.md`, fix what preserves
-  behaviour, log the rest to TASKS, move the tag. About 15 minutes; never a day. A hook reminds you
-  (`.claude/settings.json`).
+  behaviour (on a branch, merged as in "Branches and review"), log the rest to TASKS, move the tag. About
+  15 minutes; never a day. A hook reminds you (`.claude/settings.json`).
 
 ## Lessons learned the hard way (append new ones to the matching group)
 
