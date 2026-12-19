@@ -527,3 +527,16 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
   the tag and any open MUST-READ note; Stop shows a reminder when a note is open or more than 10 commits are past the tag.
 - Gates on main after the merge: test.sh 57/57, golden 393 identical, UI 160 identical, Astra snapshot identical.
 
+## 2026-12-19 Docker on homeserver (Claude subagent; branch docker)
+- `Dockerfile` (ubuntu:24.04 like the host: ffmpeg 6.1.1, Python 3.12.3; Node 24.14.1; requirements + ruff in
+  `/opt/venv`; codex-cli 0.178.0; en_GB.UTF-8, Europe/London; uid 1000) and `compose.yaml` (`web`: restart
+  unless-stopped; `pipeline`: `run --rm`, cpu_shares 64). `~/docker/padel-video/compose.yaml` includes it for
+  `~/scripts/docker`. Behaviour-preserving: host network (loopback-only writes), repo mounted at its host path,
+  host `.venv` hidden by a tmpfs so the existing `python3` fallbacks pick `/opt/venv` (no code change).
+- Checks in the container: test.sh 57/57 (same results as the host), Astra snapshot identical (74 answers, 34
+  commands), web on :3001 = the systemd server byte for byte (`/`, `/api/matches`, `/api/status` apart from its
+  timestamp, 720p Range), PUT overrides from 127.0.0.1 200 (file byte-identical), from the tailnet IP 403.
+- `scripts/bench_machine.py` (machine benchmark) container vs host back to back: proxy 42.5 / 40.8 s, players
+  55.0 / 54.8 s, ball 83.5+139.1 / 85.0+138.7 s; both estimate 2.3 h for a full match (host earlier today: 2.5 h).
+- codex sees the login (`codex login status`), but its bubblewrap sandbox fails on this host and in the container
+  (TASKS "Infrastructure"). Playwright stays on the host (UI baselines are host-Chromium screenshots).

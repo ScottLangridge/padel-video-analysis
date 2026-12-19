@@ -1,6 +1,8 @@
 # Environment
 
 Machine: WSL2 Linux, 8 cores, 11 GB RAM, no GPU. Node 24, ffmpeg, `uv` at `~/.local/bin/uv`.
+It now runs on `homeserver` (Ubuntu 24.04, 4 cores, 15 GB RAM), in Docker ("Docker" below). The CPU
+measurements further down are from the WSL machine.
 
 ## Setup
 
@@ -14,6 +16,43 @@ Machine: WSL2 Linux, 8 cores, 11 GB RAM, no GPU. Node 24, ffmpeg, `uv` at `~/.lo
 Run the app with `node src/server.js` (http://localhost:3000; README "Quick start" has the
 options) and every test with `scripts/test.sh` (`-v` for output). The regression gates are listed
 in AGENTS.md "Regression gates".
+
+## Docker (homeserver, since 2026-12-19)
+
+On `homeserver` the app runs in Docker; the host `.venv` (below) still works for development, and every
+command works in both. `Dockerfile` + `compose.yaml` live in the repo; `~/docker/padel-video/compose.yaml`
+only `include`s it, so `~/scripts/docker` (update-all, up-all) finds the stack (project `padel-video`).
+
+```bash
+docker compose build                                    # image padel-video:latest (after a requirements change)
+docker compose up -d web                                # the app on :3000, restart: unless-stopped
+docker compose run --rm pipeline scripts/test.sh        # tests / pipeline, at low CPU priority
+docker compose run --rm pipeline python pipeline/run.py status --match <id>
+docker compose run --rm pipeline bash                   # a shell
+```
+
+- Image: ubuntu:24.04 (the host's ffmpeg 6.1.1 and Python 3.12.3), Node 24.14.1, the requirements in
+  `/opt/venv` (first on PATH), `codex-cli 0.178.0` (the version `meta/ASTRA.md` was written for),
+  host locale and time zone (en_GB.UTF-8, Europe/London). No code is copied in.
+- The repo is bind-mounted at its **host path** (`PADEL_REPO`, default `/home/scott/repositories/padel-video-analysis`),
+  so Astra cache keys, match_config paths and golden inputs are unchanged; `data/`, `work/`, `assets/` are the
+  live host folders. The host `.venv` is hidden by an empty tmpfs, so the code's
+  "`.venv/bin/python`, else `python3`/`sys.executable`" fallback picks `/opt/venv` (no code change; use
+  `ruff check .`, not `npm run lint`, inside the container). Runs as uid 1000 with `HOME=/home/scott`;
+  `~/.codex` (login, sessions) and `~/.config/Ultralytics` are mounted read-write.
+- `network_mode: host`: the server's loopback-only writes (`src/server.js` `isLoopback`) keep working; with
+  published ports the host's own browser would arrive from the bridge IP and be read-only.
+- `pipeline` has `cpu_shares: 64` (cgroup cpu.weight 12 vs 100 for the other containers): idle-time speed
+  is the host's, under load Jellyfin & co. win. Threads are unchanged (4 CPUs, torch/OpenVINO as on the host).
+- Playwright/Chromium are **host-only** (`~/browser-tools`): UI snapshot baselines are screenshots from the
+  host's Chromium and fonts, so `scripts/ui-snapshots.mjs`, `scripts/ball-bench.mjs` and `scripts/gate.sh`
+  run on the host.
+- codex's bubblewrap sandbox (`--sandbox read-only`) cannot create its namespaces on this host (Ubuntu's
+  AppArmor userns restriction: `codex sandbox -- true` fails with "loopback: Failed RTM_NEWADDR") nor in the
+  container. Whether Astra calls need it is untested here (no paid call was made).
+- Rollback to the systemd user service (unit kept, disabled):
+  `docker compose stop web && systemctl --user enable --now padel-video.service`
+  (back again: `systemctl --user disable --now padel-video.service && docker compose up -d web`).
 
 ## Python CV env
 

@@ -50,6 +50,13 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 - [ ] Shot types: the local classifier (`shots.py`) has shipped and beats Astra on the hand labels (43/55 vs 28/55), but is still weak; next round with more labels in data/<m>/labels/shot_types.json.
 - [ ] Hits: a detection-level phantom test (does one ballistic path explain the detections across the claimed hit?) in the ball stage (docs/PIPELINE.md "The audit").
 
+## Infrastructure (homeserver)
+- [x] Docker: one image for the app and the pipeline, web as a compose service (2026-12-19, LOGBOOK; meta/ENVIRONMENT.md "Docker").
+- [ ] Astra from homeserver is untested: codex's bubblewrap sandbox fails here (host and container, see ENVIRONMENT
+  "Docker"). Before the next paid run, check on ONE cheap call whether `--sandbox read-only` code mode needs it
+  (if so: a container `security_opt`, or a different sandbox flag, which is a CODEX_FLAGS change, not a key change).
+- [ ] Optional: a Playwright dev image, only if the UI baselines are re-recorded with it (they are host-Chromium screenshots).
+
 ## Reviews
 - [ ] Adversarial review of ball v4 + shots.py (the pipeline-3 review covered ball v2/v3 + fuse).
 

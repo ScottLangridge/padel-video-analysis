@@ -17,11 +17,17 @@ node src/server.js          # http://localhost:3000   (no npm install: no depend
 PORT=3001 node src/server.js
 scripts/test.sh             # every suite: node, python (.venv), match.json validation; -v for output
 scripts/gate.sh             # every regression gate (clean tree, test.sh, golden, UI, Astra cache), summary table
+
+# or in Docker (homeserver): the same image runs the app and the pipeline
+docker compose up -d web                            # http://localhost:3000, restarts with the machine
+docker compose run --rm pipeline scripts/test.sh    # any pipeline/test command, at low CPU priority
 ```
 
 Setup (once): Node >= 22, Python 3.12 in `.venv` from `requirements.txt` (only the pipeline and
 the Python tests need it), ffmpeg, and Playwright with its Chromium in `~/browser-tools` (browser
 QA and UI snapshots only). The commands are in [meta/ENVIRONMENT.md](meta/ENVIRONMENT.md#setup).
+The Docker image has all of it except Playwright (host-only):
+[meta/ENVIRONMENT.md "Docker"](meta/ENVIRONMENT.md#docker-homeserver-since-2026-12-19).
 
 - The server binds to **127.0.0.1**. In WSL2, a Windows browser normally reaches it at
   `http://localhost:3000` through WSL's localhost forwarding. If that does not work,
