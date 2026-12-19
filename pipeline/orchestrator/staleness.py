@@ -34,9 +34,23 @@ def _names(files: list[str]) -> str:
     return ", ".join(files[:SHOW_CHANGED]) + (f" (+{more} more)" if more > 0 else "")
 
 
+def _record(m: str, name: str) -> tuple[dict | None, str]:
+    """(the stage's usable record, or None and why not, as the mtime rule's note)."""
+    recs, problem = FP.read(m)
+    if problem:
+        return None, f"mtime rule: {problem}"
+    rec = recs.get(name)
+    if rec is None:
+        return None, "mtime rule: no fingerprint"
+    if not FP.valid(rec):
+        return None, "mtime rule: malformed fingerprint record"
+    return rec, ""
+
+
 def explain(st: dict, m: str) -> dict:
     """{state: fresh | stale | missing | incomplete, why, rule: fingerprint | mtime (for fresh and
-    stale), changed: [files] (stale by fingerprint)}."""
+    stale), changed: [files] (stale by fingerprint)}. Never raises on a bad record: that is "no
+    record" (the mtime rule), with the reason in `why`."""
     globbed = [p for p in st["outputs"] if any(c in p for c in "*?[")]
     plain = [p for p in st["outputs"] if p not in globbed]
     missing = [p for p in plain if not (ROOT / p).exists()]
@@ -48,18 +62,19 @@ def explain(st: dict, m: str) -> dict:
         if c:
             return {"state": c[0], "why": c[1]}
     ins = expand(st["inputs"])
-    rec = FP.load(m).get(st["name"])
-    if rec is None:
-        note = "mtime rule: no fingerprint"
-    elif FP.changed(rec["outputs"], FP.fingerprint(outs, rec["outputs"])):
-        note = f"mtime rule: outputs changed since the fingerprint of {rec['at']}"
-    else:
+    rec, note = _record(m, st["name"])
+    if rec is not None:
         changed = FP.changed(rec["inputs"], FP.fingerprint(ins, rec["inputs"]))
-        if changed:
-            return {"state": "stale", "why": f"inputs changed: {_names(changed)}", "rule": RULE_FINGERPRINT,
+        outs_changed = FP.changed(rec["outputs"], FP.fingerprint(outs, rec["outputs"]))
+        if changed:     # stale even when the outputs were rewritten since: a wrong "fresh" is the worse error
+            also = "; outputs also changed since the fingerprint" if outs_changed else ""
+            return {"state": "stale", "why": f"inputs changed: {_names(changed)}{also}", "rule": RULE_FINGERPRINT,
                     "changed": changed}
-        since = "accepted" if rec["how"] == "accept" else "it ran"
-        return {"state": "fresh", "why": f"inputs unchanged since {since} ({rec['at']})", "rule": RULE_FINGERPRINT}
+        if not outs_changed:
+            since = "accepted" if rec["how"] == "accept" else "it ran"
+            return {"state": "fresh", "why": f"inputs unchanged since {since} ({rec['at']})",
+                    "rule": RULE_FINGERPRINT}
+        note = f"mtime rule: outputs changed since the fingerprint of {rec['at']}"
     state, why = _mtime_rule(ins, outs)
     return {"state": state, "why": f"{why} ({note})", "rule": RULE_MTIME}
 
@@ -70,26 +85,57 @@ def status(st: dict, m: str) -> tuple[str, str]:
     return e["state"], e["why"]
 
 
-def record(st: dict, m: str, how: str) -> None:
-    """Record the stage's input and output fingerprints now (after it completed, or on accept).
-    Taken after the run, so files a stage writes into its own inputs (shots' pose cache) count as
-    seen: the same moment the mtime rule compared (outputs newer than inputs)."""
-    old = FP.load(m).get(st["name"]) or {}
-    FP.save(m, st["name"], how, FP.fingerprint(expand(st["inputs"]), old.get("inputs")),
-            FP.fingerprint(expand(st["outputs"]), old.get("outputs")))
+def _own(st: dict) -> set:
+    """The input files the stage writes itself (stage table `self_inputs`, e.g. shots' pose cache)."""
+    return set(expand(st.get("self_inputs") or []))
+
+
+def snapshot(st: dict, m: str) -> dict:
+    """The fingerprint of the stage's inputs just BEFORE it runs, without the files it writes
+    itself: an input changed by someone else during the run then still makes the stage stale."""
+    rec, _ = _record(m, st["name"])
+    return FP.fingerprint([p for p in expand(st["inputs"]) if p not in _own(st)], rec and rec["inputs"])
+
+
+def record(st: dict, m: str, how: str, inputs: dict | None = None) -> None:
+    """Record the stage's fingerprints. `inputs`: its snapshot() from before the run (the files it
+    writes itself are taken now, after it); without, all inputs now (accept). Outputs: now."""
+    rec, _ = _record(m, st["name"])
+    old = rec or {}
+    if inputs is None:
+        inputs = FP.fingerprint(expand(st["inputs"]), old.get("inputs"))
+    else:
+        inputs = {**inputs, **FP.fingerprint(sorted(_own(st)), old.get("inputs"))}
+    FP.save(m, st["name"], how, inputs, FP.fingerprint(expand(st["outputs"]), old.get("outputs")))
+
+
+def refresh(st: dict, m: str) -> bool:
+    """For a stage fresh by fingerprint: store the current size and mtime of files rewritten with
+    the same bytes, so later status calls (each a new process) take the shortcut instead of hashing
+    them again. Content and record time stay. True when the record changed."""
+    rec, _ = _record(m, st["name"])
+    if rec is None:
+        return False
+    ins = FP.fingerprint(expand(st["inputs"]), rec["inputs"])
+    outs = FP.fingerprint(expand(st["outputs"]), rec["outputs"])
+    if FP.changed(rec["inputs"], ins) or FP.changed(rec["outputs"], outs) or (ins, outs) == (rec["inputs"], rec["outputs"]):
+        return False
+    FP.save(m, st["name"], rec["how"], ins, outs, at=rec["at"])
+    return True
 
 
 def accept(m: str, sts: list[dict]) -> int:
-    """`run.py accept`: record the current fingerprints of the given stages whose outputs exist and
-    are complete, so their current outputs count as made from their current inputs. Only after the
-    golden gate proved a change behaviour-preserving (docs/PIPELINE.md "Accepting the current
-    outputs")."""
-    for st in sts:
-        e = explain(st, m)
-        if e["state"] in ("missing", "incomplete"):
-            print(f"[{st['name']}] not accepted: {e['state']} ({e['why']})")
-            continue
-        record(st, m, "accept")
-        print(f"[{st['name']}] accepted (was {e['state']}: {e['why']})")
+    """`run.py accept --stage S ...`: record the current fingerprints of the named stages whose
+    outputs exist and are complete, so their current outputs count as made from their current
+    inputs. Only with evidence that they are (docs/PIPELINE.md "Fingerprints": which stages a
+    golden pass vouches for)."""
+    with FP.match_lock(m):
+        for st in sts:
+            e = explain(st, m)
+            if e["state"] in ("missing", "incomplete"):
+                print(f"[{st['name']}] not accepted: {e['state']} ({e['why']})")
+                continue
+            record(st, m, "accept")
+            print(f"[{st['name']}] accepted (was {e['state']}: {e['why']})")
     print(f"recorded in {rel(FP.state_path(m))}")
     return 0

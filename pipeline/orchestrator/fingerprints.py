@@ -11,13 +11,15 @@ checkout or a merge is recognised as unchanged.
 
 The record is work/<m>/stage_state.json, written only by run.py (after a stage succeeds, and by
 `run.py accept`): {"stages": {name: {"how": "run" | "accept", "at": iso time, "inputs": fp,
-"outputs": fp}}}.
+"outputs": fp}}}, under a per-match lock (match_lock: work/<m>/stage_state.lock).
 
 Standard library only.
 """
 from __future__ import annotations
 
+import contextlib
 import datetime as dt
+import fcntl
 import functools
 import hashlib
 import json
@@ -75,19 +77,59 @@ def changed(old: dict, new: dict) -> list[str]:
                   if k not in old or k not in new or (old[k][0], old[k][2]) != (new[k][0], new[k][2]))
 
 
-def load(m: str) -> dict:
-    """name -> record of every stage with a recorded fingerprint ({} when there is none)."""
+def _valid_fp(fp) -> bool:
+    return isinstance(fp, dict) and all(isinstance(v, list) and len(v) == 3 for v in fp.values())
+
+
+def valid(rec) -> bool:
+    """A record has every key explain() reads, in the shape fingerprint() writes."""
+    return (isinstance(rec, dict) and isinstance(rec.get("how"), str) and isinstance(rec.get("at"), str)
+            and _valid_fp(rec.get("inputs")) and _valid_fp(rec.get("outputs")))
+
+
+def read(m: str) -> tuple[dict, str | None]:
+    """(name -> record, problem): ({}, None) without a file; ({}, why) when it cannot be read. A
+    single malformed record is the caller's to reject (valid())."""
+    p = state_path(m)
+    if not p.exists():
+        return {}, None
     try:
-        return json.loads(state_path(m).read_text()).get("stages") or {}
-    except (OSError, ValueError, AttributeError):
-        return {}
+        recs = json.loads(p.read_text()).get("stages")
+    except (OSError, ValueError, AttributeError) as e:
+        return {}, f"unreadable {p.name} ({type(e).__name__})"
+    return (recs, None) if isinstance(recs, dict) else ({}, f"unreadable {p.name} (no stages)")
 
 
-def save(m: str, name: str, how: str, inputs: dict, outputs: dict) -> None:
-    """Record one stage's fingerprints (read, update, atomic write: the other stages' records stay)."""
+def load(m: str) -> dict:
+    """name -> record of every stage with a recorded fingerprint ({} when there is none or it is unreadable)."""
+    return read(m)[0]
+
+
+def save(m: str, name: str, how: str, inputs: dict, outputs: dict, at: str | None = None) -> None:
+    """Record one stage's fingerprints (read, update, atomic write: the other stages' records stay;
+    callers hold match_lock, so no other run.py writes in between). `at`: keep an earlier time."""
     recs = load(m)
-    recs[name] = {"how": how, "at": dt.datetime.now().isoformat(timespec="seconds"),
+    recs[name] = {"how": how, "at": at or dt.datetime.now().isoformat(timespec="seconds"),
                   "inputs": inputs, "outputs": outputs}
     state_path(m).parent.mkdir(parents=True, exist_ok=True)
     jsonio.write_json(state_path(m), {"_doc": "written by pipeline/run.py only (orchestrator/fingerprints.py)",
                                       "stages": recs}, indent=1)
+
+
+@contextlib.contextmanager
+def match_lock(m: str):
+    """One run.py that runs stages or records fingerprints per match at a time (`all`, `--stage`,
+    `accept`): a second one exits at once instead of losing the other's records. `status` takes no
+    lock (it only reads; the record is replaced atomically)."""
+    p = state_path(m).with_suffix(".lock")
+    p.parent.mkdir(parents=True, exist_ok=True)
+    with open(p, "w") as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            raise SystemExit(f"another run.py is running stages or `accept` on {m} ({p.name} is locked); "
+                             "wait for it to finish") from None
+        try:
+            yield
+        finally:
+            fcntl.flock(f, fcntl.LOCK_UN)

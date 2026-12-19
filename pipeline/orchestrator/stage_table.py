@@ -18,8 +18,8 @@ from .local_stages import make_proxies, run_calibrate
 
 def stages(m: str) -> list[dict]:
     """name, kind (local | astra | needs_astra), inputs, outputs (repo-relative paths/globs, or
-    absolute), cmds (run from the repo root) or fn, optional check(m) -> (state, why) | None for
-    completeness beyond file existence.
+    absolute), optional self_inputs (inputs the stage writes itself), cmds (run from the repo root)
+    or fn, optional check(m) -> (state, why) | None for completeness beyond file existence.
 
     Inputs = the data the stage's code reads + its code (code_inputs: the scripts and their
     pipeline/ imports). Deliberately without code: calibrate and players (a code change must not
@@ -81,6 +81,7 @@ def stages(m: str) -> list[dict]:
          "inputs": [src, a("ball"), a("players"), a("overview"), a("calibration"), mc,
                     f"{w}/shots/pose/*.json",   # the pose cache (also written by its own pose step)
                     *code_inputs("pipeline/shots.py")],
+         "self_inputs": [f"{w}/shots/pose/*.json"],    # fingerprinted after the run (staleness.record)
          "outputs": [a("shots")],
          "cmds": [[PY, "pipeline/shots.py", "pose", "--match", m], [PY, "pipeline/shots.py", "run", "--match", m]]},
         {"name": "astra_endings", "kind": "astra", "inputs": [ann, src, a("calibration"), a("players"), a("overview")],

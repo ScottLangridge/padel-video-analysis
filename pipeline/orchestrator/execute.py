@@ -5,6 +5,7 @@ Standard library only.
 """
 from __future__ import annotations
 
+import contextlib
 import os
 import subprocess
 import sys
@@ -14,7 +15,8 @@ from artefacts import ROOT
 
 from .astra_cost import confirm_stage, print_estimate
 from .stage_table import stages
-from .staleness import record, status
+from . import fingerprints as FP
+from .staleness import RULE_FINGERPRINT, explain, record, refresh, snapshot, status
 
 
 def run_cmds(cmds: list, dry: bool) -> int:
@@ -67,19 +69,30 @@ def wanted(st: dict, state: str, named: list[str] | None, mode: str) -> bool:
 
 
 def execute(m: str, named: list[str] | None, mode: str, dry: bool, yes_astra: bool) -> int:
-    """Run the wanted stages in order. Each stage's state is read just before it runs, so a stage
-    made stale by an earlier one in the same run is rerun too (and one whose inputs an earlier stage
-    rewrote with the same content is not). A stage that completes gets its fingerprints recorded
-    (staleness.record). Before the first Astra stage the whole run's estimate is printed; each Astra stage then runs its free planning, asks its runner
+    """Run the wanted stages in order, under the match's lock (fingerprints.match_lock; a dry run
+    takes none: it writes nothing). Each stage's state is read just before it runs, so a stage made
+    stale by an earlier one in the same run is rerun too (and one whose inputs an earlier stage
+    rewrote with the same content is not). A stage's inputs are fingerprinted just before it runs
+    and recorded when it completes (staleness.snapshot / record); a stage found fresh by fingerprint
+    gets its record's file times refreshed (staleness.refresh). Before the first Astra stage the
+    whole run's estimate is printed; each Astra stage then runs its free planning, asks its runner
     how many paid calls it would make and confirms that number (--yes-astra or a terminal "y")."""
     os.chdir(ROOT)
+    with contextlib.nullcontext() if dry else FP.match_lock(m):
+        return _execute(m, named, mode, dry, yes_astra)
+
+
+def _execute(m: str, named: list[str] | None, mode: str, dry: bool, yes_astra: bool) -> int:
     first = [(st, *status(st, m)) for st in stages(m)]
     astra_names = [st["name"] for st, state, _ in first if st["kind"] == "astra" and wanted(st, state, named, mode)]
     shown = False
     for name in [st["name"] for st, _, _ in first]:
         st = next(s for s in stages(m) if s["name"] == name)      # paths can depend on earlier outputs
-        state, why = status(st, m)
+        e = explain(st, m)
+        state, why = e["state"], e["why"]
         if not wanted(st, state, named, mode):
+            if state == "fresh" and e.get("rule") == RULE_FINGERPRINT and not dry:
+                refresh(st, m)
             if st["kind"] != "local" and state != "fresh":
                 if mode == MODE_NO_ASTRA:
                     print(f"[{name}] skipped (--no-astra)")
@@ -93,12 +106,13 @@ def execute(m: str, named: list[str] | None, mode: str, dry: bool, yes_astra: bo
                 print("  Not confirmed: rerun with --yes-astra to spend the credits, or --no-astra to skip Astra.")
                 return 2
         print(f"[{name}] running ({'requested' if named else why})")
+        before = None if dry else snapshot(st, m)
         rc = run_astra_stage(st, m, dry, yes_astra) if st["kind"] == "astra" else run_stage(st, m, dry)
         if rc != 0:
             print(f"[{name}] failed with exit code {rc}")
             return rc
-        if not dry:     # what it was made from: re-read, its paths can depend on its own outputs
-            record(next(s for s in stages(m) if s["name"] == name), m, "run")
+        if not dry:     # outputs and own caches: re-read, its paths can depend on its own outputs
+            record(next(s for s in stages(m) if s["name"] == name), m, "run", before)
     if mode == MODE_NO_ASTRA and not dry:
         print(f"\nDone without Astra: {m} has rallies but no shots, winners or scores. "
               f"`run.py all --match {m}` adds them after showing the cost.")

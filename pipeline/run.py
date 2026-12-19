@@ -11,9 +11,9 @@
         and --yes-astra or an interactive yes. --no-astra runs everything that needs no Astra
         (rallies from the local in-play score; no shots, servers or winners)
   python3 pipeline/run.py status --match ID [--json]     per-stage state; --json without --match: all
-  python3 pipeline/run.py accept --match ID [--stage S ...]
-        record the current fingerprints of the (named) stages with outputs: their outputs count as
-        made from their current inputs. Only after the golden gate showed identical outputs
+  python3 pipeline/run.py accept --match ID --stage S [--stage S ...]
+        record the current fingerprints of the named stages with outputs: their outputs count as
+        made from their current inputs. Only with evidence (docs/PIPELINE.md "Fingerprints")
   python3 pipeline/run.py [--match ID] [--stage S ...] [--status] [--dry-run]
         the old interface: stale local stages (never Astra), or the named stages (always rerun)
 
@@ -80,10 +80,12 @@ def main(argv=None) -> int:
         ap.add_argument("--json", action="store_true", help="machine-readable (GET /api/status)")
         return cmd_status(ap.parse_args(argv))
     if sub == "accept":
-        ap.add_argument("--stage", action="append", help="accept only this stage (repeatable); default: all")
+        ap.add_argument("--stage", action="append", required=True,
+                        help="accept this stage (repeatable; required: docs/PIPELINE.md \"Fingerprints\" says which "
+                             "stages a golden pass vouches for)")
         a = ap.parse_args(argv)
         m = known_match(a, ap)
-        return accept(m, [st for st in stages(m) if not a.stage or st["name"] in a.stage])
+        return accept(m, [st for st in stages(m) if st["name"] in a.stage])
     ap.add_argument("--dry-run", action="store_true", help="print the commands only")
     if sub == "calibrate":
         a = ap.parse_args(argv)

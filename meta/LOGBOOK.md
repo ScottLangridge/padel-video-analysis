@@ -592,8 +592,12 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
   whose size and mtime are unchanged keeps its recorded hash unread) in `work/<m>/stage_state.json`; stale = the
   inputs' content differs from the record. Without a record (every existing match until accepted), or when the
   outputs changed since the record, the old mtime rule decides and the reason says so. `/api/status` gains `rule`
-  and `changed` per stage. `run.py accept --match <m> [--stage S]` records the current fingerprints, for use only
-  after the golden gate showed identical outputs (docs/PIPELINE.md "Fingerprints").
+  and `changed` per stage. `run.py accept --match <m> --stage S` records the current fingerprints of the named stages,
+  only with evidence per stage (docs/PIPELINE.md "Fingerprints" lists what a golden pass vouches for).
+- Review fixes (meta/reviews/2026-12-19-content-staleness.md): `accept` needs `--stage`; inputs fingerprinted before
+  the run (shots' pose cache, its `self_inputs`, after); a per-match flock around `all`/`--stage`/`accept`; `all`
+  refreshes the file times of same-bytes files in fresh records (no re-hash on every /api/status); a corrupt file or
+  malformed record is "no fingerprint" (mtime rule, reason given); stale when inputs and outputs both changed.
 - Why: on court7 `status` showed 8 stages "not done" (`pipeline/schema.py is newer`) with current outputs, and
   `all --no-astra` would have re-run the multi-hour ball stage for identical output. To do after the merge: golden
-  check, then `run.py accept --match court7_2026-12-16`.
+  check, then `run.py accept --match court7_2026-12-16 --stage ...` for the stages it vouches for.

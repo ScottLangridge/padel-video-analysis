@@ -7,7 +7,13 @@ temp dir: the record of a stage that completed decides "stale" by content, not m
   * outputs changed since the record: back to the mtime rule
   * the size+mtime shortcut keeps a recorded hash without reading the file
   * `accept` records stages with outputs, never missing or incomplete ones
-  * `all` records a stage that completed, and does not rerun it after a same-bytes rewrite
+  * `all` records a stage that completed, and does not rerun it after a same-bytes rewrite; a failing
+    stage keeps its old record; inputs are fingerprinted before the run (a change during it stays
+    stale), except the stage's own `self_inputs`; a second run on the match is refused (lock)
+  * `all` refreshes the file times of same-bytes files in a fresh stage's record
+  * a corrupt file or a malformed record is "no fingerprint" (mtime rule), never an exception
+  * outputs and inputs both changed since the record: stale
+  * keys are repo-relative without resolving symlinks
 
 Run: python3 tests/pipeline/test_staleness.py   (standard library only)
 """
@@ -160,6 +166,91 @@ class Staleness(unittest.TestCase):
             self.assertEqual(self.explain(st)["state"], "fresh")
         finally:
             EX.stages = stages
+
+    def run_all(self, st):
+        stages, EX.stages = EX.stages, lambda m: [st]
+        try:
+            return EX.execute(M, None, EX.MODE_ALL, False, False)
+        finally:
+            EX.stages = stages
+
+    def stage_running(self, code: str, **extra):
+        script = self.write("step.py", code)
+        return dict(self.st, cmds=[[sys.executable, str(script)]], **extra)
+
+    def test_failing_stage_keeps_its_old_record(self):
+        S.record(self.st, M, "accept")
+        before = FP.load(M)["demo"]
+        self.write("in/data.json", "{\"a\": 5}")
+        st = self.stage_running(f"open({str(self.out)!r}, 'w').write('half')\nraise SystemExit(3)\n")
+        self.assertEqual(self.run_all(st), 3)
+        self.assertEqual(FP.load(M)["demo"], before)
+        self.assertEqual(self.explain(st)["state"], "stale")       # inputs changed: still stale
+
+    def test_input_changed_during_the_run_stays_stale(self):
+        self.write("in/data.json", "{\"a\": 1}")
+        st = self.stage_running(f"open({str(self.data)!r}, 'w').write('edited meanwhile')\n"
+                                f"open({str(self.out)!r}, 'w').write('r')\n")
+        self.assertEqual(self.run_all(st), 0)
+        e = self.explain(st)
+        self.assertEqual((e["state"], e["changed"]), ("stale", [str(self.data)]))
+
+    def test_self_inputs_are_taken_after_the_run(self):
+        cache = self.d / "in" / "extra_cache.json"
+        st = self.stage_running(f"open({str(cache)!r}, 'w').write('pose')\nopen({str(self.out)!r}, 'w').write('r')\n",
+                                self_inputs=[str(self.d / "in" / "extra_*.json")])
+        self.write("in/data.json", "{\"a\": 1}")
+        self.assertEqual(self.run_all(st), 0)
+        self.assertEqual(self.explain(st)["state"], "fresh")
+        self.assertIn(str(cache), FP.load(M)["demo"]["inputs"])
+
+    def test_a_second_run_is_refused(self):
+        with FP.match_lock(M):
+            with self.assertRaises(SystemExit):
+                self.run_all(self.st)
+            with self.assertRaises(SystemExit):
+                S.accept(M, [self.st])
+
+    def test_all_refreshes_same_bytes_file_times(self):
+        S.record(self.st, M, "run")
+        at = FP.load(M)["demo"]["at"]
+        self.write("in/data.json", "{\"a\": 1}")
+        self.assertEqual(self.run_all(self.st), 0)                  # fresh: not run, record refreshed
+        rec = FP.load(M)["demo"]
+        self.assertEqual(rec["inputs"][str(self.data)][1], self.data.stat().st_mtime_ns)
+        self.assertEqual(rec["at"], at)
+        self.assertFalse(S.refresh(self.st, M), "nothing left to refresh")
+
+    def test_bad_records_are_no_record(self):
+        FP.state_path(M).write_text("{not json")
+        e = self.explain()
+        self.assertEqual(e["rule"], S.RULE_MTIME)
+        self.assertIn("unreadable stage_state.json", e["why"])
+        FP.state_path(M).write_text('{"stages": {"demo": {"how": "run", "inputs": {}}}}')
+        e = self.explain()
+        self.assertEqual(e["rule"], S.RULE_MTIME)
+        self.assertIn("malformed fingerprint record", e["why"])
+        S.record(self.st, M, "run")                                  # a good record replaces it
+        self.assertEqual(self.explain()["rule"], S.RULE_FINGERPRINT)
+
+    def test_inputs_and_outputs_changed_is_stale(self):
+        S.record(self.st, M, "run")
+        self.write("in/data.json", "{\"a\": 2}")
+        self.write("out/result.json", "{\"r\": 2}")                # newer than the input: mtime says fresh
+        e = self.explain()
+        self.assertEqual((e["state"], e["rule"]), ("stale", S.RULE_FINGERPRINT))
+        self.assertIn("outputs also changed", e["why"])
+
+    def test_keys_do_not_resolve_symlinks(self):
+        real = self.d / "elsewhere"
+        real.mkdir()
+        (real / "f.json").write_text("{}")
+        (self.d / "work").symlink_to(real)
+        root, FP.ROOT = FP.ROOT, self.d
+        try:
+            self.assertEqual(list(FP.fingerprint([self.d / "work" / "f.json"])), ["work/f.json"])
+        finally:
+            FP.ROOT = root
 
 if __name__ == "__main__":
     unittest.main()

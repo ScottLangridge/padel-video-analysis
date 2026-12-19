@@ -77,24 +77,41 @@ Each stage there has `state`, `why`, and, for fresh and stale stages, `rule` (`f
 
 When a stage completes (`all`, or a named `--stage`; not `--dry-run`), `run.py` records in
 `work/<m>/stage_state.json` (written by `run.py` only; `orchestrator/fingerprints.py`) the size
-and SHA-256 of each of its input and output files (globs expanded, code inputs included). A same-bytes
-rewrite (a rerun that writes identical output, a git checkout or merge, a refactor's touched
-modules) therefore leaves the later stages fresh, and a content change of any data or code input
-makes the stage stale, with the files named ("inputs changed: pipeline/schema.py"). A file whose
-size and mtime equal the recorded ones keeps its recorded hash without being read: the same trust
-the mtime rule placed in modification times, and it keeps `status` (and /api/status) at a few
-`stat` calls even with a multi-GB source video; a file whose mtime moved is hashed. The mtime rule
-still decides a stage that has no record yet (matches processed before 2026-12-19) or whose outputs
-changed since its record (rewritten outside `run.py`, e.g. a stage script run by hand). Astra
+and SHA-256 of each of its input and output files (globs expanded, code inputs included). The
+inputs are fingerprinted just before the stage runs, so an input someone changes during the run
+leaves the stage stale; only the files a stage writes into its own inputs (`self_inputs` in the
+stage table: shots' pose cache) are taken after it. A same-bytes rewrite (a rerun that writes
+identical output, a git checkout or merge, a refactor's touched modules) therefore leaves the later
+stages fresh, and a content change of any data or code input makes the stage stale, with the files
+named ("inputs changed: pipeline/schema.py"); also when the outputs were rewritten since. A file
+whose size and mtime equal the recorded ones keeps its recorded hash without being read: the same
+trust the mtime rule placed in modification times, and it keeps `status` (and /api/status) at a
+few `stat` calls even with a multi-GB source video. A file whose mtime moved is hashed; when `all`
+finds such a file unchanged in a fresh stage it stores the new size and mtime, so the next status
+does not hash it again (`status` itself never writes). The mtime rule still decides a stage that
+has no record yet (matches processed before 2026-12-19), whose record is unreadable or malformed,
+or whose outputs changed since its record while its inputs did not (rewritten outside `run.py`,
+e.g. a stage script run by hand); the reason says which. `all`, `--stage` and `accept` hold a
+per-match lock (`work/<m>/stage_state.lock`): a second one on the same match exits at once. Astra
 stages keep their rule: never re-run because stale, only by name with `--stage`.
 
-**Accepting the current outputs.** `python3 pipeline/run.py accept --match <id> [--stage S ...]`
-records the current fingerprints of the (named, default all) stages whose outputs exist and are
-complete, so the outputs count as made from today's inputs and code. Use it only when the outputs
-are known to be what the current code would produce: after a behaviour-preserving change (refactor,
-tidy-up, a merge) for which `scripts/golden.sh check` (or `scripts/gate.sh`) showed identical
-outputs, or to give an existing match its first fingerprints under the same proof. Never to silence
-a stale stage whose inputs really changed: run it instead. `accept` reruns nothing and costs nothing.
+**Accepting the current outputs.** `python3 pipeline/run.py accept --match <id> --stage S [--stage S ...]`
+records the current fingerprints of the named stages (no default: name each one) whose outputs
+exist and are complete, so the outputs count as made from today's inputs and code. It reruns
+nothing and costs nothing, and it is how a wrong "fresh" gets in, so accept a stage only with
+evidence that its outputs are what the current code makes from the current inputs:
+
+* A golden pass (`scripts/golden.sh check` or `scripts/gate.sh`, identical) after a
+  behaviour-preserving change vouches only for what it recomputes (`scripts/golden.py`):
+  `astra_merge`, `rallies_local` and `fuse` fully; `ball`, `shots` and `astra_endings` only for
+  their last step (`ball.py export`, `shots.py run`, `astra_endings.py merge`), so accept those three
+  only when the change touched none of the code of their other steps (ball track, shots pose,
+  the endings plan/build/run). In each case the stage must have been current before the change:
+  the files `status` names as changed (or newer) must be code the golden pass ran.
+* Every other stage (`proxy`, `calibrate`, `activity`, `astra_overview`, `players`,
+  `astra_annotate`, and the three above when their other steps' code changed) needs its own
+  evidence: a rerun (which records by itself), or proof that the change cannot reach its output.
+* Never to silence a stage whose data inputs really changed: run it instead.
 
 ## Stages
 
