@@ -554,4 +554,8 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
 - Versioned git hooks `scripts/git-hooks/` (`core.hooksPath`, not yet activated): pre-commit refuses direct commits
   on main; pre-push to main checks every new first-parent commit is a merge whose review approves the merged head
   (later commits may only touch meta/reviews/), then runs `scripts/gate.sh` on the checked-out, clean pushed commit.
-  `tests/hooks/test_git_hooks.py` covers 13 accept/refuse cases in a throwaway repo with a stub gate.
+  `tests/hooks/test_git_hooks.py` covers the accept/refuse cases in a throwaway repo with a stub gate.
+- Review (meta/reviews/2026-12-19-review-gate.md, changes needed) fixed: pre-push also requires the merge's tree to
+  be the plain `git merge-tree` of its parents (no content added in the merge commit; conflicts are resolved on the
+  branch), allows only the named review file to change after `Head:`, trims the trailer without xargs; the
+  first-push-to-an-empty-remote case is documented (--no-verify, Scott); 6 more test cases.

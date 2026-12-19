@@ -64,7 +64,7 @@ complexity) is in `scripts/test.sh` already: do not re-check it by hand, but do 
 ## Review record
 The reviewer commits `meta/reviews/<YYYY-MM-DD>-<branch>.md` (`/` in the branch name becomes `-`) on the branch;
 the merge commit names it in a `Reviewed:` trailer, and `scripts/git-hooks/pre-push` reads the `Head:` and
-`Verdict:` lines. The head may move past `Head:` only by commits that touch `meta/reviews/` (the record itself).
+`Verdict:` lines. The head may move past `Head:` only by commits that touch that record file alone.
 ```
 # Review: <branch>
 Head: <full sha of the reviewed branch head>

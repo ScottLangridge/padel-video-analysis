@@ -39,7 +39,8 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
   `meta/reviews/<YYYY-MM-DD>-<branch>.md` on the branch (format: TIDY_CHECKLIST "Review record"). On "changes
   needed" the author fixes each finding or logs it in `meta/TASKS.md` with a reason, then the new head is reviewed.
 - main only advances by `git merge --no-ff <branch> -m "Merge <branch>: <summary>" -m "Reviewed: meta/reviews/<file>.md"`,
-  then `git push` from the main checkout (clean tree, merge checked out).
+  then `git push` from the main checkout (clean tree, merge checked out). Conflicts are resolved on the branch (merge
+  main into it, re-review), never in the merge commit.
 - Git hooks enforce it (`scripts/git-hooks/`; once per clone: `git config core.hooksPath scripts/git-hooks`): no
   direct commits on main; a push to main is refused unless each new first-parent commit is such a merge whose review
   approves the merged head, and `scripts/gate.sh` passes. Agents never use `--no-verify`; only Scott may.

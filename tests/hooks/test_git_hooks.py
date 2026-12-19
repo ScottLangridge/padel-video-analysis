@@ -53,9 +53,10 @@ class Repo:
             self.commit(f"src/{name}{i}.txt", f"{name} {i}\n", f"{name} change {i}")
         return self.git("rev-parse", "HEAD")
 
-    def review(self, name: str, head: str, verdict: str = "approve") -> str:
-        rel = f"meta/reviews/2026-12-19-{name}.md"
-        self.commit(rel, f"# Review: {name}\nHead: {head}\nVerdict: {verdict}\n\n## Findings\n- none\n",
+    def review(self, name: str, head: str | None, verdict: str = "approve", rel: str = "") -> str:
+        rel = rel or f"meta/reviews/2026-12-19-{name}.md"
+        head_line = f"Head: {head}\n" if head is not None else ""
+        self.commit(rel, f"# Review: {name}\n{head_line}Verdict: {verdict}\n\n## Findings\n- none\n",
                     f"Review of {name}")
         return rel
 
@@ -75,6 +76,67 @@ class Repo:
 def expect(p: subprocess.CompletedProcess, ok: bool, why: str, says: str = "") -> None:
     assert (p.returncode == 0) == ok, f"{why}: expected {'accept' if ok else 'refuse'}, got exit {p.returncode}: {p.stderr}"
     assert says in p.stderr, f"{why}: expected {says!r} in: {p.stderr}"
+
+
+def refusals(r: Repo, tmp: Path) -> None:
+    """the review-trailer rules that the first round of review found untested"""
+    head = r.branch("evil")
+    rel = r.review("evil", head)
+    r.git("switch", "-q", "main")
+    r.git("merge", "-q", "--no-ff", "--no-commit", "evil")
+    r.write("evil.txt", "unreviewed\n")
+    r.git("add", "evil.txt")
+    r.git("commit", "-q", "-m", "Merge evil", "-m", f"Reviewed: {rel}")
+    expect(r.push(), False, "content added inside the merge commit", "adds changes of its own")
+    r.reset_main()
+
+    head = r.branch("late")
+    rel = r.review("late", head)
+    r.commit("meta/reviews/2026-12-19-other.md", "Verdict: approve\n", "edit another review record")
+    r.merge("late", f"Reviewed: {rel}")
+    expect(r.push(), False, "another meta/reviews/ file changed after the review", "changed after its review")
+    r.reset_main()
+
+    head = r.branch("outside")
+    rel = r.review("outside", head, rel="docs/review.md")
+    r.merge("outside", f"Reviewed: {rel}")
+    expect(r.push(), False, "trailer outside meta/reviews/", "is not a meta/reviews/*.md path")
+    r.reset_main()
+
+    r.branch("nohead")
+    rel = r.review("nohead", None)
+    r.merge("nohead", f"Reviewed: {rel}")
+    expect(r.push(), False, "review without Head:", "no valid 'Head: <sha>'")
+    r.reset_main()
+
+    r.branch("badhead")
+    rel = r.review("badhead", "0123456789abcdef0123456789abcdef01234567")
+    r.merge("badhead", f"Reviewed: {rel}")
+    expect(r.push(), False, "Head: not a commit", "no valid 'Head: <sha>'")
+    r.reset_main()
+
+    other = r.branch("elsewhere")
+    r.branch("wronghead")
+    rel = r.review("wronghead", other)
+    r.merge("wronghead", f"Reviewed: {rel}")
+    expect(r.push(), False, "reviewed head not on the merged branch", "is not on the merged branch")
+    r.reset_main()
+
+    good = r.branch("good")
+    good_rel = r.review("good", good)
+    r.branch("bad")
+    r.merge("good", f"Reviewed: {good_rel}")
+    r.merge("bad", None)
+    expect(r.push(), False, "two merges in one push, the second unreviewed", "no 'Reviewed:")
+    r.reset_main()
+
+    r.merge("good", f"Reviewed: \"{good_rel}\"")   # a quoted value must give a message, not a silent exit
+    expect(r.push(), False, "quoted trailer value", "is not a meta/reviews/*.md path")
+    r.reset_main()
+
+    subprocess.run(["git", "init", "-q", "--bare", "-b", "main", str(tmp / "empty.git")], check=True, env=ENV)
+    r.git("remote", "add", "empty", str(tmp / "empty.git"))
+    expect(r.run("git", "push", "-q", "empty", "main"), False, "first push of main to an empty remote", "is not a merge")
 
 
 def main() -> int:
@@ -139,6 +201,7 @@ def main() -> int:
 
         r.git("push", "-q", "origin", "--delete", "feat")
         expect(r.run("git", "push", "-q", "origin", "--delete", "main"), False, "delete main", "refusing to delete main")
+        refusals(r, Path(tmp))
     print("ok: test_git_hooks (pre-commit and pre-push accept/refuse cases)")
     return 0
 

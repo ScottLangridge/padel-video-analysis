@@ -1,7 +1,9 @@
 #!/usr/bin/env bash
 # Git hook (activate once per clone: git config core.hooksPath scripts/git-hooks). AGENTS.md "Branches and review":
-# main only advances by reviewed merges, so a direct commit on main is refused. A merge whose conflicts were resolved
-# by hand (MERGE_HEAD set) may be committed. Bypass: git commit --no-verify (Scott only, never an agent).
+# main only advances by reviewed merges, so a direct commit on main is refused. A merge in progress (MERGE_HEAD set)
+# is let through, but pre-push refuses a merge whose tree is not the plain merge of its parents: resolve conflicts on
+# the branch (merge main into it) and get it reviewed, never in the merge commit. Bypass: git commit --no-verify
+# (Scott only, never an agent).
 set -euo pipefail
 branch=$(git symbolic-ref --quiet --short HEAD || true)
 [[ $branch == main ]] || exit 0
