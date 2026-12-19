@@ -20,8 +20,8 @@ COPY --from=node /usr/local/bin/node /usr/local/bin/node
 COPY --from=node /usr/local/lib/node_modules /usr/local/lib/node_modules
 RUN ln -s ../lib/node_modules/npm/bin/npm-cli.js /usr/local/bin/npm
 
-# Python env OUTSIDE the repo (the host's .venv is masked in compose.yaml); first on PATH, so the code's
-# "python3 / sys.executable when .venv/bin/python is missing" fallbacks pick it.
+# Python env OUTSIDE the repo; compose.yaml sets PYTHON=/opt/venv/bin/python (scripts/lib/python.sh, run.py PY),
+# and it is first on PATH (python3, ruff).
 COPY --from=uv /uv /usr/local/bin/uv
 COPY requirements.txt requirements-dev.txt uv.toml /tmp/req/
 RUN cd /tmp/req && uv venv --python /usr/bin/python3.12 /opt/venv \

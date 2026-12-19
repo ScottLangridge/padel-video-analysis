@@ -29,10 +29,13 @@ QA and UI snapshots only). The commands are in [meta/ENVIRONMENT.md](meta/ENVIRO
 The Docker image has all of it except Playwright (host-only):
 [meta/ENVIRONMENT.md "Docker"](meta/ENVIRONMENT.md#docker-homeserver-since-2026-12-19).
 
-- The server binds to **127.0.0.1**. In WSL2, a Windows browser normally reaches it at
+- `node src/server.js` binds to **127.0.0.1**. In WSL2, a Windows browser normally reaches it at
   `http://localhost:3000` through WSL's localhost forwarding. If that does not work,
   `HOST=0.0.0.0 node src/server.js` and open the WSL IP. This exposes `data/` and `work/` to
   your LAN. Saving corrections still needs a loopback client.
+- The Docker `web` service sets `HOST=0.0.0.0` with host networking: on homeserver the app is readable from
+  the LAN and the tailnet; saving corrections works only from homeserver itself (loopback). On homeserver
+  the container holds :3000, so a host `node src/server.js` needs `PORT=3001`.
 - The video is the 720p proxy in `work/proxy/` (gitignored, on this machine). Without it the app
   runs on a simulated clock and shows a "No video yet" note.
 - Deep links: `?match=<id>&view=<tab>&t=<seconds>&rally=R042&playlist=best`.
@@ -193,7 +196,7 @@ annotation 1.76M, endings pass 1.23M + redo 0.28M, adjudication 0.18M + round 2 
 QA 0.11M. The ledger is the current source.
 
 Raw answers are cached in `work/court7_2026-12-16/astra/` (gitignored; never delete it). The
-merged results are committed in `data/court7_2026-12-16/astra/` (`annotations.json`,
+merged results are in `data/court7_2026-12-16/astra/` (local only, gitignored like all real match data: `annotations.json`,
 `endings.json`, `adjudication.json`, `overview.json`, `chunks.json`). The pipeline never
 re-requests a cached answer, so re-running anything on this match costs no credits. See
 [meta/ASTRA.md](meta/ASTRA.md) for what the model can and cannot do and the recipe.
@@ -206,12 +209,12 @@ re-requests a cached answer, so re-running anything on this match costs no credi
 | `web/` | The app: `index.html`, `calibrate.html`, `js/` (viewer, views, analyses, insights), `css/` |
 | `pipeline/` | Python stages, `run.py` orchestrator, packages `fusion/` and `player_tracking/`, `prompts/` (Astra templates), `models/` (ball verifier weights). Layout: [AGENTS.md](AGENTS.md#layout) |
 | `tools/ball/` | Ball research tools (`python -m tools.ball.<name>`: check sheets, labels, diagnosis, verifier training); the pipeline never imports them |
-| `data/<match>/` | Committed outputs: `match.json`, `tracks.json`, `match_config.json`, calibration, merged Astra results, `overrides.json` once you correct something |
+| `data/<match>/` | Match outputs, local only (gitignored; the repo carries `data/synthetic/`): `match.json`, `tracks.json`, `match_config.json`, calibration, merged Astra results, `overrides.json` once you correct something |
 | `work/<match>/` | Regenerable stage outputs, raw Astra cache, proxies (gitignored) |
 | `assets/` | Source videos (gitignored) |
 | `docs/` | [PIPELINE](docs/PIPELINE.md), [SCHEMA](docs/SCHEMA.md), [WEB](docs/WEB.md), [ANALYSES](docs/ANALYSES.md), [BALL](docs/BALL.md), [BALL_BENCH](docs/BALL_BENCH.md), [PLAYERS](docs/PLAYERS.md), [CALIBRATION](docs/CALIBRATION.md) |
 | `tests/` | Node and Python suites, run by `scripts/test.sh`; `tests/structure/` holds the structural fitness tests ([docs/PIPELINE.md](docs/PIPELINE.md#structural-fitness-tests)) |
-| `scripts/` | `gate.sh` (every regression gate), `test.sh` (all tests), `golden.sh` (pipeline/analysis regression check), `ui-snapshots.mjs` (UI regression check), `ball-bench.mjs` + `ballbench-lib.mjs` + `ball-marker.mjs` (ball overlay benchmark), `browser.cjs` (Playwright helper) |
+| `scripts/` | `gate.sh` (every regression gate), `test.sh` (all tests), `golden.sh` (pipeline/analysis regression check), `ui-snapshots.mjs` (UI regression check), `ball-bench.mjs` + `ballbench-lib.mjs` + `ball-marker.mjs` (ball overlay benchmark), `browser.cjs` (Playwright helper), `bench_machine.py` (machine benchmark: times the heavy local stages on a slice of a processed match, estimates a full match), `lib/python.sh` (which Python the shell scripts use) |
 | `meta/` | Project notes, listed below |
 
 `meta/`: [PLAN](meta/PLAN.md) (architecture and decisions) · [TASKS](meta/TASKS.md) (what is

@@ -19,7 +19,7 @@ assets/<video>.mp4 (source, gitignored)
 work/<match>/      regenerable stage outputs (gitignored): proxies, players/ + players.json,
                    rallies_local.json, ball/ + ball.json, shots/ + shots.json, astra/ (raw Astra answers,
                    never re-requested), fuse_report.md
-data/<match>/      committed: match_config.json, calibration.json, astra/ (merged Astra results),
+data/<match>/      local only: match_config.json, calibration.json, astra/ (merged Astra results),
                    labels/, match.json + tracks.json (fuse output), overrides.json (human corrections)
    ▼
 src/server.js → web/ (vanilla ES modules, no build step; analyses run in a Web Worker)

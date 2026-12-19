@@ -18,6 +18,11 @@ remote=${1:-origin}
 cd "$(git rev-parse --show-toplevel)"
 
 refuse() { echo "pre-push: $*" >&2; exit 1; }
+git_has_merge_tree() {  # git merge-tree --write-tree (rule 1's conflict-free check) needs git >= 2.38
+  local maj min
+  IFS=. read -r maj min _ <<<"$(git version | sed 's/^git version //')"
+  (( maj > 2 || (maj == 2 && min >= 38) ))
+}
 trim() { sed 's/^[[:space:]]*//; s/[[:space:]]*$//'; }
 field() {  # field <name> <text>: the value of the first "<name>: value" line (case-insensitive name)
   { grep -m1 -i "^$1:" <<<"$2" || true; } | sed 's/^[^:]*:[[:space:]]*//' | trim
@@ -67,6 +72,7 @@ while read -r _lref lsha rref rsha; do
   fi
   mapfile -t new < <(git rev-list --first-parent "${range[@]}")
   (( ${#new[@]} )) || continue
+  git_has_merge_tree || refuse "git >= 2.38 needed to check merges (git merge-tree --write-tree); this is $(git version)"
   for c in "${new[@]}"; do check_merge "$c"; done
   pushed+=("$lsha")
 done
@@ -77,9 +83,12 @@ for sha in "${pushed[@]}"; do   # rule 2: the gate, on the commit being pushed
   dirty=$(git status --porcelain | grep -v '^.. "\{0,1\}meta/scratch/' || true)
   [[ -z $dirty ]] || refuse "the tree is not clean: commit or remove the changes (git status), then push again"
   echo "pre-push: main is advancing: running scripts/gate.sh" >&2
-  gate=(scripts/gate.sh)
-  # node may be off PATH in a non-interactive shell on this machine; mise provides it (meta/ENVIRONMENT.md)
-  command -v node >/dev/null || ! command -v mise >/dev/null || gate=(mise exec -- scripts/gate.sh)
-  "${gate[@]}" </dev/null >&2 || refuse "scripts/gate.sh failed: fix the failures on a branch, review, merge, push again"
+  # node may be off PATH here (mise activates it only in interactive shells, and `mise` itself is a shell
+  # function there): add mise's shims at the END of PATH, so the system python3 etc. still come first
+  if ! command -v node >/dev/null && [[ -x $HOME/.local/share/mise/shims/node ]]; then
+    PATH=$PATH:$HOME/.local/share/mise/shims
+  fi
+  command -v node >/dev/null || refuse "node not found on PATH (nor in ~/.local/share/mise/shims): the gate needs node >= 22"
+  scripts/gate.sh </dev/null >&2 || refuse "scripts/gate.sh failed: fix the failures on a branch, review, merge, push again"
 done
 exit 0

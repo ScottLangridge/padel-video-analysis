@@ -66,24 +66,8 @@ RUN = OUT / "run"
 CODE_DIRS = ["pipeline", "tools"]
 
 
-def _main_repo() -> Path:
-    """The main working tree (differs from ROOT in a git worktree): for the shared .venv."""
-    try:
-        common = subprocess.run(["git", "rev-parse", "--path-format=absolute", "--git-common-dir"], cwd=ROOT,
-                                capture_output=True, text=True, check=True).stdout.strip()
-        return Path(common).parent
-    except (subprocess.CalledProcessError, FileNotFoundError):
-        return ROOT
-
-
-def _venv_python() -> str:
-    for base in (ROOT, _main_repo()):
-        p = base / ".venv" / "bin" / "python"
-        if p.exists():
-            return str(p)
-    return sys.executable
 M = "court7_2026-12-16"
-PY = os.environ.get("GOLDEN_PY") or _venv_python()
+PY = os.environ.get("GOLDEN_PY") or os.environ.get("PYTHON") or sys.executable   # PYTHON: scripts/lib/python.sh
 SYS = shutil.which("python3") or sys.executable     # run.py runs fuse with the interpreter of `python3 run.py`
 SECTIONS = ("pipeline", "model", "web")
 

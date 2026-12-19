@@ -136,16 +136,22 @@ def predict(net, X: np.ndarray, F: np.ndarray, batch=4096) -> np.ndarray:
 # Scoring every cached candidate
 # ---------------------------------------------------------------------------
 
-def score_path(match: str, cpath: str) -> str:
-    return BallCache(match).verif_for(cpath)
+def score_path(match: str, cpath: str, root: str | None = None) -> str:
+    """Where the scores of one candidate window go; root: the ball cache root (BallCache), default the match's."""
+    return BallCache(match, root=root).verif_for(cpath)
 
 
 def _score_job(args):
-    match, cpath = args
+    return score_window(*args)
+
+
+def score_window(match: str, cpath: str, root: str | None = None):
+    """Score one cached candidate window (cpath) into score_path(match, cpath, root), unless it exists.
+    Meant for a spawned worker (single-threaded cv2/torch). Returns (cpath, n candidates, seconds)."""
     import cv2
     cv2.setNumThreads(1)
     os.environ["BALL_TORCH_THREADS"] = "1"
-    out = score_path(match, cpath)
+    out = score_path(match, cpath, root)
     if os.path.exists(out):
         return cpath, 0, 0.0
     t = time.time()

@@ -19,7 +19,7 @@ PIPELINE = ROOT / "pipeline"
 if str(PIPELINE) not in sys.path:
     sys.path.insert(0, str(PIPELINE))
 
-REAL_MATCH = "court7_2026-12-16"   # the committed real match (data/<id>/); its work/<id>/ is gitignored
+REAL_MATCH = "court7_2026-12-16"   # the real match: data/<id>/ and work/<id>/ are local only (gitignored)
 TEMP_PREFIX = "zz-test-"            # temporary match folders that tests create under data/ and work/
 SKIPPED = 77                        # exit code: the whole suite was skipped
 

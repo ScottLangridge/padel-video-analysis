@@ -7,7 +7,7 @@
     "start": "node src/server.js",
     "test": "scripts/test.sh",
     "gate": "scripts/gate.sh",
-    "lint": ".venv/bin/ruff check .",
+    "lint": "${PYTHON:-.venv/bin/python} -m ruff check .",
     "golden": "scripts/golden.sh check",
     "ui-snapshots": "node scripts/ui-snapshots.mjs check",
     "ball-bench": "node scripts/ball-bench.mjs data/court7_2026-12-16"

@@ -20,6 +20,16 @@ from pathlib import Path
 
 RAW_BGR24 = ["-f", "rawvideo", "-pix_fmt", "bgr24", "-"]
 
+# The match proxies' encode args (after `-i <source>`): 360p10 (activity, Astra clips), 720p25 (the browser),
+# 16 kHz mono wav (activity). Used by run.py make_proxies and scripts/bench_machine.py.
+# yuv420p: the camera writes full-range yuvj420p, which browsers may refuse to decode
+PROXY_ARGS = {
+    "p360": ["-vf", "scale=-2:360,fps=10,format=yuv420p", "-c:v", "libx264", "-crf", "28", "-preset", "veryfast",
+             "-c:a", "aac", "-ac", "1", "-b:a", "64k", "-movflags", "+faststart"],
+    "p720": ["-vf", "scale=-2:720,fps=25,format=yuv420p", "-c:v", "libx264", "-crf", "26", "-preset", "veryfast",
+             "-g", "50", "-c:a", "aac", "-b:a", "96k", "-movflags", "+faststart"],
+    "audio": ["-vn", "-ac", "1", "-ar", "16000", "-c:a", "pcm_s16le"]}
+
 
 def probe_duration(video: str | Path, of: str = "default=nw=1:nk=1") -> float:
     """Container duration in seconds (`ffprobe -show_entries format=duration`). `of` is the

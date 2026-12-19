@@ -11,9 +11,9 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - The earlier throwaway prototype is summarised in `meta/PROTOTYPE_NOTES.md` (the zip is only in git history). Never reuse its data or assume its decisions.
 
 ## Commands
-- App: `node src/server.js` (http://localhost:3000). Tests: `scripts/test.sh` (every suite: node, python incl. .venv, `model.py validate` on each match, ruff lint; exits non-zero on any failure). Run it before committing.
-- Docker (homeserver): the app runs as `docker compose up -d web` (not systemd); run any command in the same image with `docker compose run --rm pipeline <cmd>` (e.g. `scripts/test.sh`). Playwright, UI snapshots and `scripts/gate.sh` stay on the host. `meta/ENVIRONMENT.md` "Docker".
-- Lint: `.venv/bin/ruff check .` (`npm run lint`; config `ruff.toml`, pinned in `requirements-dev.txt`). Lint only: never `ruff format` or `--unsafe-fixes`.
+- App: `node src/server.js` (http://localhost:3000; on homeserver the Docker `web` container holds :3000, so a host server needs `PORT=3001`). Tests: `scripts/test.sh` (every suite: node, python incl. .venv, `model.py validate` on each match, ruff lint; exits non-zero on any failure). Run it before committing.
+- Docker (homeserver): the app runs as `docker compose up -d web` (not systemd); run any command in the same image with `docker compose run --rm pipeline <cmd>` (e.g. `scripts/test.sh`). Playwright, UI snapshots and `scripts/gate.sh` stay on the host. Scripts pick Python from `$PYTHON` (compose sets the image's), else `.venv` (`scripts/lib/python.sh`). `meta/ENVIRONMENT.md` "Docker".
+- Lint: `.venv/bin/ruff check .` (`npm run lint`, which honours `$PYTHON`; config `ruff.toml`, pinned in `requirements-dev.txt`). Lint only: never `ruff format` or `--unsafe-fixes`.
 - New match: `python3 pipeline/run.py new --video <file>`, then `python3 pipeline/run.py all --match <id> --no-astra` (free) or without `--no-astra` (prints the Astra cost and asks; never pass `--yes-astra` without the user's OK). Guide: `docs/PIPELINE.md` "Process a new match"; calibration by clicks or same-camera reuse: `docs/CALIBRATION.md` "New match"; state: `run.py status --match <id>` or the app's Pipeline tab.
 
 ## Layout
@@ -27,7 +27,7 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 
 ## Regression gates
 - `scripts/test.sh`: every commit. It includes the structural fitness tests (`tests/structure/`: size budget, layering, one writer per artefact, tracked sources, court facts, complexity): when one fails, fix the code as its message says; `tests/structure/allowlist.json` only records old exceptions and may only shrink.
-- `scripts/gate.sh` (`npm run gate`): every gate below plus test.sh and a clean-tree check, one summary table; outputs in a temp dir, baselines read from `work/golden` (works in a worktree). Run it from a clean tree before merging.
+- `scripts/gate.sh` (`npm run gate`): every gate below plus test.sh and a clean-tree check, one summary table; outputs in a temp dir, baselines read from `work/golden` (works in a worktree). It runs once, automatically, when main is pushed (pre-push hook). Authors run only `scripts/test.sh` (~1 min) while working; run gate.sh yourself before review only when the change touches pipeline output, the web UI or Astra code, to catch a golden/UI difference early.
 - `scripts/golden.sh check` (pipeline outputs, every analysis, ball bench; docs/PIPELINE.md "Golden regression check"), `node scripts/ui-snapshots.mjs check` (DOM text, console, screenshots; docs/WEB.md "UI regression snapshots") and `.venv/bin/python tests/pipeline/test_astra_cache.py --check <snapshot>` (Astra cache keys and calls; zero credits).
 - A behaviour-preserving change (refactor, tidy-up) must keep golden and UI output identical and every Astra cache key unchanged. A change that is meant to alter output re-records the baselines (`record`) deliberately, as its own step, with the user's OK. Baselines live in `work/golden/` (gitignored).
 
@@ -50,6 +50,7 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - Only GPT 6.3 Astra can watch video. Claude must not try. Call Astra only through `pipeline/astra.py` (`astra.ask`); `meta/ASTRA.md` explains why (the old `codex exec` template there loses frames). Claude CAN inspect still frames (PNG/JPG) itself.
 - OpenAI credits are scarce (refresh every 5 h). Astra does ONLY work that needs video understanding: no coding, no file reading. Cache every Astra response under `work/<match>/astra/` and never re-request a cached answer. Anything that feeds a cache key (prompt text, the frozen `KEY_FLAGS` string in `astra.py`, the exec script) changes every key: never edit it in place. `CODEX_FLAGS` (the flags codex is actually given) is not in the key.
 - The source video and derived media live in `assets/` and `work/` (gitignored). Real match folders `data/<m>/` are local only (gitignored; the repo carries `data/synthetic/`). Everything else is in git; commit with explicit paths.
+- The GitHub repo is public on purpose. Earlier commits hold court7's real data and player names in history; Scott decided (2026-12-19) this is fine and it is not to be rewritten. `data/` is gitignored for tidiness, not secrecy.
 - Match-specific facts (paths, prompt descriptors, overrides, canonical changeovers) live in `data/<m>/match_config.json`, read via `pipeline/config.py`. Line-ups and changeovers come from players.json; do not hard-code times, ids or camera pixel boxes in stage code.
 - Match structure (warm-up / match / practice, best-of, the result) comes from the players, in match_config `phases`; never infer it, and never score play after the match ended. Partners can rotate and ends need not follow the official change-of-ends rule: check who partners whom with a still at each set start. (court7's facts: README "Data quality, honestly".)
 - Tests must not pin values from real-match outputs (they change on every fuse improvement). Test invariants on real data; pin exact values only on synthetic fixtures.
@@ -69,7 +70,7 @@ The 2026-12-17 tidy-up took a day and ~30 agents to undo one day of features add
      vocabularies in their owner module (`meta/TIDY_CHECKLIST.md` §2)?
   3. Did any allowlist in the structure tests grow? Why is that right?
   4. Docs, `meta/TASKS.md` and the LOGBOOK updated for what changed?
-  5. `scripts/gate.sh` output from a clean tree: identical, or every difference explained as intended.
+  5. `scripts/test.sh` passes; for pipeline/web/Astra changes also `scripts/gate.sh` from a clean tree: identical, or every difference explained as intended.
 - **Orchestrator reviews shape, not only results.** On every merge read the diffstat: a file that grew by
   more than ~100 lines, a new import across layers, a new file in the wrong layer go back to the agent.
 - **Keep the baselines current.** After an intended output change (with Scott's OK), re-record the golden,

@@ -553,9 +553,26 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
   `git merge --no-ff` with a `Reviewed:` trailer.
 - Versioned git hooks `scripts/git-hooks/` (`core.hooksPath`, not yet activated): pre-commit refuses direct commits
   on main; pre-push to main checks every new first-parent commit is a merge whose review approves the merged head
-  (later commits may only touch meta/reviews/), then runs `scripts/gate.sh` on the checked-out, clean pushed commit.
+  (later commits may only touch the named review file), then runs `scripts/gate.sh` on the checked-out, clean pushed commit.
   `tests/hooks/test_git_hooks.py` covers the accept/refuse cases in a throwaway repo with a stub gate.
 - Review (meta/reviews/2026-12-19-review-gate.md, changes needed) fixed: pre-push also requires the merge's tree to
   be the plain `git merge-tree` of its parents (no content added in the merge commit; conflicts are resolved on the
   branch), allows only the named review file to change after `Head:`, trims the trailer without xargs; the
-  first-push-to-an-empty-remote case is documented (--no-verify, Scott); 6 more test cases.
+  first-push-to-an-empty-remote case is documented (--no-verify, Scott); 9 more test cases.
+
+## 2026-12-19 Tidy fixes after the Docker and review-gate reviews (Claude subagent; branch tidy-fixes)
+- One owner each: the proxy encode args are `media.PROXY_ARGS` (run.py make_proxies and bench_machine.py);
+  `ball_verify.score_window(match, cpath, root=None)` scores one window into any ball-cache root (bench_machine no
+  longer monkeypatches `score_path`). bench_machine.py takes the default match from `match_cli`, refuses a match
+  without player/ball caches (it said 0 h) or without a rally after the slice start.
+- `$PYTHON` is the one override of the Python everything uses (`scripts/lib/python.sh` for test/gate/golden.sh,
+  run.py PY, golden.py, `npm run lint`, test_complexity's ruff); compose sets `/opt/venv/bin/python`, so the tmpfs
+  over `.venv` is gone. test.sh now also falls back to the main checkout's `.venv` (as gate.sh did).
+- compose: `~/.codex` and `~/.config/Ultralytics` only in `pipeline`; mounts and `HOME` all from `${HOME}`.
+- pre-push: refuses on git < 2.38 with a clear message (no `merge-tree --write-tree`); finds node through
+  `~/.local/share/mise/shims` (the first real push failed with `node: command not found`: `mise` is a shell
+  function, not on the hook's PATH). Hook tests: the unreviewed merge is now the older of two, octopus and
+  conflicting-parents refusals, node from the shims and its refusal.
+- Docs: Docker binds 0.0.0.0 (LAN/tailnet read-only), data/<m>/ is local only, ENVIRONMENT leads with homeserver.
+- bench_machine.py's proxy step now uses the real proxy args, incl. `-movflags +faststart`: its timings are not
+  comparable with the earlier 42.5 / 40.8 s (Docker entry above).

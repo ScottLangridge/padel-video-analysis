@@ -1,6 +1,6 @@
 #!/usr/bin/env bash
-# Run every test suite: the node suites (every tests/**/*.mjs), the python tests (tests/**/test_*.py, with .venv/bin/python
-# when it exists: some need cv2/numpy), `pipeline/model.py validate` on every data/<m>/match.json, and the Python lint
+# Run every test suite: the node suites (every tests/**/*.mjs), the python tests (tests/**/test_*.py, with $PYTHON or
+# .venv/bin/python when it exists, scripts/lib/python.sh: some need cv2/numpy), `pipeline/model.py validate` on every data/<m>/match.json, and the Python lint
 # (`ruff check .`, config in ruff.toml; ruff comes from requirements-dev.txt, the suite is skipped when it is missing).
 #   scripts/test.sh            run everything
 #   scripts/test.sh -v         also print the output of passing suites
@@ -23,8 +23,7 @@ cd "$(dirname "$0")/.."
 verbose=0
 [[ "${1:-}" == "-v" ]] && verbose=1
 
-PY=python3
-[[ -x .venv/bin/python ]] && PY=.venv/bin/python
+source scripts/lib/python.sh   # PY: $PYTHON, else .venv/bin/python (here or in the main checkout), else python3
 
 SKIPPED=77
 TEMP_PREFIX=zz-test-           # temporary match folders of running tests (tests/lib/harness.mjs, tests/pipeline/_lib.py)
@@ -101,7 +100,8 @@ done
 
 echo "lint"
 lint() {  # ruff check . (fails on any finding); exit 77 (skip) when ruff is not installed
-  local ruff=.venv/bin/ruff
+  local ruff
+  ruff=$(dirname "$PY")/ruff   # next to the chosen python (its venv); else ruff on PATH
   [[ -x $ruff ]] || ruff=$(command -v ruff) || { echo "SKIP: ruff not installed (pip install -r requirements-dev.txt)"; return 77; }
   "$ruff" check .
 }
