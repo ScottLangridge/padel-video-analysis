@@ -46,7 +46,8 @@ import astra_job  # noqa: E402  overview_usable (standard library only)
 import match_cli  # noqa: E402
 import media  # noqa: E402  ffmpeg / ffprobe (standard library only)
 
-# The stages' Python: $PYTHON (the Docker image), else .venv, else this interpreter (as scripts/lib/python.sh)
+# The stages' Python: $PYTHON (the Docker image; exported by scripts/lib/python.sh), else this checkout's .venv,
+# else this interpreter
 PY = os.environ.get("PYTHON") or (str(ROOT / ".venv" / "bin" / "python") if (ROOT / ".venv" / "bin" / "python").exists()
                                   else sys.executable)
 SYS = sys.executable

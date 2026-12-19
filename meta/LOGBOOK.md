@@ -574,3 +574,5 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
   function, not on the hook's PATH). Hook tests: the unreviewed merge is now the older of two, octopus and
   conflicting-parents refusals, node from the shims and its refusal.
 - Docs: Docker binds 0.0.0.0 (LAN/tailnet read-only), data/<m>/ is local only, ENVIRONMENT leads with homeserver.
+- bench_machine.py's proxy step now uses the real proxy args, incl. `-movflags +faststart`: its timings are not
+  comparable with the earlier 42.5 / 40.8 s (Docker entry above).

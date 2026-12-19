@@ -3,6 +3,7 @@
 #   docker compose run --rm pipeline python pipeline/run.py status --match <id>   pipeline / tests, low CPU priority
 #   docker compose run --rm pipeline scripts/test.sh
 # The server's stack folder ~/docker/padel-video/compose.yaml includes this file.
+# Never run compose with sudo: paths come from ${HOME}.
 name: padel-video
 
 x-app: &app

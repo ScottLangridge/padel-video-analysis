@@ -26,7 +26,7 @@ only in interactive shells), pre-push appends `~/.local/share/mise/shims` to PAT
 
 On `homeserver` the app runs in Docker; the host `.venv` (below) still works for development. The pipeline,
 `scripts/test.sh` and `scripts/golden.sh` work in both; `scripts/gate.sh`, `scripts/ui-snapshots.mjs`,
-`scripts/ball-bench.mjs` and `npm run lint` are host-only (Playwright, npm). `Dockerfile` + `compose.yaml` live in the repo; `~/docker/padel-video/compose.yaml`
+`scripts/ball-bench.mjs` are host-only (Playwright). `Dockerfile` + `compose.yaml` live in the repo; `~/docker/padel-video/compose.yaml`
 only `include`s it, so `~/scripts/docker` (update-all, up-all) finds the stack (project `padel-video`).
 
 ```bash
@@ -47,6 +47,7 @@ docker compose run --rm pipeline bash                   # a shell
   `/api/status`), so the host `.venv` in the mounted repo is not used. Runs as uid 1000 with the host's `HOME`.
   Only the `pipeline` service mounts `~/.codex` (login, sessions) and `~/.config/Ultralytics` (read-write; `web`
   needs neither). Create both on the host before the first run: Docker would create a missing one root-owned.
+- Never run compose with sudo: the mount paths and `HOME` come from `${HOME}` (root's would be used).
 - `network_mode: host` and `HOST=0.0.0.0`: the server listens on every interface, as the old systemd unit did.
   LAN and tailnet clients can read (`data/`, `work/`); writes need a loopback client (`src/server.js`
   `isLoopback`). With published ports the host's own browser would arrive from the bridge IP and be read-only.
