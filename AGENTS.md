@@ -27,7 +27,7 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 
 ## Regression gates
 - `scripts/test.sh`: every commit. It includes the structural fitness tests (`tests/structure/`: size budget, layering, one writer per artefact, tracked sources, court facts, complexity): when one fails, fix the code as its message says; `tests/structure/allowlist.json` only records old exceptions and may only shrink.
-- `scripts/gate.sh` (`npm run gate`): every gate below plus test.sh and a clean-tree check, one summary table; outputs in a temp dir, baselines read from `work/golden` (works in a worktree). Run it from a clean tree before merging.
+- `scripts/gate.sh` (`npm run gate`): every gate below plus test.sh and a clean-tree check, one summary table; outputs in a temp dir, baselines read from `work/golden` (works in a worktree). It runs once, automatically, when main is pushed (pre-push hook). Authors run only `scripts/test.sh` (~1 min) while working; run gate.sh yourself before review only when the change touches pipeline output, the web UI or Astra code, to catch a golden/UI difference early.
 - `scripts/golden.sh check` (pipeline outputs, every analysis, ball bench; docs/PIPELINE.md "Golden regression check"), `node scripts/ui-snapshots.mjs check` (DOM text, console, screenshots; docs/WEB.md "UI regression snapshots") and `.venv/bin/python tests/pipeline/test_astra_cache.py --check <snapshot>` (Astra cache keys and calls; zero credits).
 - A behaviour-preserving change (refactor, tidy-up) must keep golden and UI output identical and every Astra cache key unchanged. A change that is meant to alter output re-records the baselines (`record`) deliberately, as its own step, with the user's OK. Baselines live in `work/golden/` (gitignored).
 
@@ -70,7 +70,7 @@ The 2026-12-17 tidy-up took a day and ~30 agents to undo one day of features add
      vocabularies in their owner module (`meta/TIDY_CHECKLIST.md` §2)?
   3. Did any allowlist in the structure tests grow? Why is that right?
   4. Docs, `meta/TASKS.md` and the LOGBOOK updated for what changed?
-  5. `scripts/gate.sh` output from a clean tree: identical, or every difference explained as intended.
+  5. `scripts/test.sh` passes; for pipeline/web/Astra changes also `scripts/gate.sh` from a clean tree: identical, or every difference explained as intended.
 - **Orchestrator reviews shape, not only results.** On every merge read the diffstat: a file that grew by
   more than ~100 lines, a new import across layers, a new file in the wrong layer go back to the agent.
 - **Keep the baselines current.** After an intended output change (with Scott's OK), re-record the golden,
