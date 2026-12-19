@@ -46,6 +46,7 @@ complexity) is in `scripts/test.sh` already: do not re-check it by hand, but do 
 ## 7. Astra and data safety
 - Nothing that feeds a cache key changed in place (prompt text, `KEY_FLAGS`, the exec script).
 - Every Astra call went through `astra.ask` and is logged in `meta/ASTRA_USAGE.md`.
+- Known and accepted: real court7 data and player names in git history (Scott, 2026-12-19; see AGENTS.md Rules).
 
 ## Doing the slice
 1. One fresh-eyes reviewer agent (and `/simplify`) on the diff since `tidy-checkpoint`, with this file.
