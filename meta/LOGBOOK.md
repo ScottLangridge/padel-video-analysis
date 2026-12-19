@@ -545,3 +545,4 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
   the WSL machine (2026-12-18 00:42), so homeserver's fonts differ. No web code changed; not re-recorded.
 - Cutover: systemd `padel-video.service` stopped and disabled (unit kept), `padel-video-web-1` serves :3000;
   the checks above repeated on :3000 and after `docker restart`. Rollback: ENVIRONMENT "Docker".
+- UI baselines re-recorded on homeserver (Scott's OK): the WSL ones failed only on fonts (70 PNGs, header title and italic text; DOM text and console identical). Old set in `work/golden/ui-wsl-backup-2026-12-19/`; the new `api-status.json` has homeserver's file times (court7 Pipeline tab: 8 stages not done, `pipeline/schema.py` newer). `gate.sh`: all gates pass.

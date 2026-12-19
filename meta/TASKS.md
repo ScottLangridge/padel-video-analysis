@@ -55,8 +55,8 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 - [ ] Astra from homeserver is untested: codex's bubblewrap sandbox fails here (host and container, see ENVIRONMENT
   "Docker"). Before the next paid run, check on ONE cheap call whether `--sandbox read-only` code mode needs it
   (if so: a container `security_opt`, or a different sandbox flag, which is a CODEX_FLAGS change, not a key change).
-- [ ] UI snapshot baselines were recorded on the WSL machine: on homeserver every screenshot differs in the header
-  font (DOM text identical), so `gate.sh` ui fails here. Re-record them on homeserver (with Scott's OK).
+- [x] UI snapshot baselines re-recorded on homeserver (2026-12-19, LOGBOOK): the WSL ones differed only in fonts;
+  `gate.sh` passes here. WSL set kept in `work/golden/ui-wsl-backup-2026-12-19/`.
 - [ ] Optional: a Playwright dev image, only if the UI baselines are re-recorded with it (they are host-Chromium screenshots).
 
 ## Reviews

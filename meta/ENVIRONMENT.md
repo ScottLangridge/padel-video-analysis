@@ -46,7 +46,8 @@ docker compose run --rm pipeline bash                   # a shell
   is the host's, under load Jellyfin & co. win. Threads are unchanged (4 CPUs, torch/OpenVINO as on the host).
 - Playwright/Chromium are **host-only** (`~/browser-tools`): UI snapshot baselines are screenshots from the
   host's Chromium and fonts, so `scripts/ui-snapshots.mjs`, `scripts/ball-bench.mjs` and `scripts/gate.sh`
-  run on the host.
+  run on the host. The baselines were recorded on homeserver (2026-12-19); on another machine the ui gate fails
+  on font pixels only.
 - codex's bubblewrap sandbox (`--sandbox read-only`) cannot create its namespaces on this host (Ubuntu's
   AppArmor userns restriction: `codex sandbox -- true` fails with "loopback: Failed RTM_NEWADDR") nor in the
   container. Whether Astra calls need it is untested here (no paid call was made).
