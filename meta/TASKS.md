@@ -60,11 +60,19 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 - [ ] Optional: a Playwright dev image, only if the UI baselines are re-recorded with it (they are host-Chromium screenshots).
 - [ ] Review gate (branch review-gate): once merged, Scott activates the hooks in the main checkout
   (`git config core.hooksPath scripts/git-hooks`; AGENTS.md "Branches and review").
-- [ ] `gate.sh` from a bare worktree (no `.venv`, `work/` or real `data/<m>`): the test gate fails (test.sh uses only a local
-  `.venv`, gate.sh falls back to the main checkout's), and golden/ui/astra need `GOLDEN_REF`/`UI_REF`/`ASTRA_SNAPSHOT`
-  or a `work/` symlink. Make test.sh use the same fallback, document the worktree setup in one place (docs/PIPELINE.md
+- [ ] `gate.sh` from a bare worktree (no `.venv`, `work/` or real `data/<m>`): test.sh now shares gate.sh's Python lookup
+  (`scripts/lib/python.sh`, 2026-12-19), but golden/ui/astra need `GOLDEN_REF`/`UI_REF`/`ASTRA_SNAPSHOT`
+  or a `work/` symlink. Document the worktree setup in one place (docs/PIPELINE.md
   "Worktrees" still names the old `/home/scott/personal/padel-video-coach` path). The pre-push gate is unaffected: main
   is pushed from the main checkout.
+- [ ] Docker `web` serves the live main working tree: after a restart it runs whatever branch is checked out there,
+  and Node code is stale until the container restarts (no reload). Options: keep main checked out in the main
+  checkout (AGENTS "Branches and review" already does), or serve a separate deploy checkout/worktree of main.
+- [ ] The image needs a manual `docker compose build` after a requirements change, and never gets base-image
+  updates (`pull_policy: never`, so `~/scripts/docker/update-all.sh` skips it). Consider a periodic rebuild.
+- [ ] `uv.toml` `index-strategy = "unsafe-best-match"` lets any package come from the PyTorch index
+  (dependency-confusion surface). Pin torch/torchvision to that index explicitly per package (uv `[tool.uv.sources]` /
+  `index = ... explicit = true`) and go back to the default first-index strategy; check the resolved versions are unchanged.
 
 ## Reviews
 - [ ] Adversarial review of ball v4 + shots.py (the pipeline-3 review covered ball v2/v3 + fuse).

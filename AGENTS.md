@@ -11,9 +11,9 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - The earlier throwaway prototype is summarised in `meta/PROTOTYPE_NOTES.md` (the zip is only in git history). Never reuse its data or assume its decisions.
 
 ## Commands
-- App: `node src/server.js` (http://localhost:3000). Tests: `scripts/test.sh` (every suite: node, python incl. .venv, `model.py validate` on each match, ruff lint; exits non-zero on any failure). Run it before committing.
-- Docker (homeserver): the app runs as `docker compose up -d web` (not systemd); run any command in the same image with `docker compose run --rm pipeline <cmd>` (e.g. `scripts/test.sh`). Playwright, UI snapshots and `scripts/gate.sh` stay on the host. `meta/ENVIRONMENT.md` "Docker".
-- Lint: `.venv/bin/ruff check .` (`npm run lint`; config `ruff.toml`, pinned in `requirements-dev.txt`). Lint only: never `ruff format` or `--unsafe-fixes`.
+- App: `node src/server.js` (http://localhost:3000; on homeserver the Docker `web` container holds :3000, so a host server needs `PORT=3001`). Tests: `scripts/test.sh` (every suite: node, python incl. .venv, `model.py validate` on each match, ruff lint; exits non-zero on any failure). Run it before committing.
+- Docker (homeserver): the app runs as `docker compose up -d web` (not systemd); run any command in the same image with `docker compose run --rm pipeline <cmd>` (e.g. `scripts/test.sh`). Playwright, UI snapshots and `scripts/gate.sh` stay on the host. Scripts pick Python from `$PYTHON` (compose sets the image's), else `.venv` (`scripts/lib/python.sh`). `meta/ENVIRONMENT.md` "Docker".
+- Lint: `.venv/bin/ruff check .` (`npm run lint`, which honours `$PYTHON`; config `ruff.toml`, pinned in `requirements-dev.txt`). Lint only: never `ruff format` or `--unsafe-fixes`.
 - New match: `python3 pipeline/run.py new --video <file>`, then `python3 pipeline/run.py all --match <id> --no-astra` (free) or without `--no-astra` (prints the Astra cost and asks; never pass `--yes-astra` without the user's OK). Guide: `docs/PIPELINE.md` "Process a new match"; calibration by clicks or same-camera reuse: `docs/CALIBRATION.md` "New match"; state: `run.py status --match <id>` or the app's Pipeline tab.
 
 ## Layout

@@ -1,8 +1,8 @@
 # Environment
 
-Machine: WSL2 Linux, 8 cores, 11 GB RAM, no GPU. Node 24, ffmpeg, `uv` at `~/.local/bin/uv`.
-It now runs on `homeserver` (Ubuntu 24.04, 4 cores, 15 GB RAM), in Docker ("Docker" below). The CPU
-measurements further down are from the WSL machine.
+Machine: `homeserver` (Ubuntu 24.04, 4 cores, 15 GB RAM, no GPU): the app and the pipeline run in Docker
+("Docker" below); Node 24 (via mise), ffmpeg, `uv` at `~/.local/bin/uv` and the `.venv` on the host for development.
+Secondary dev machine: a WSL2 laptop (8 cores, 11 GB RAM, no GPU); the CPU measurements further down are from it.
 
 ## Setup
 
@@ -19,13 +19,14 @@ in AGENTS.md "Regression gates".
 
 Git hooks (once per clone; worktrees share it): `git config core.hooksPath scripts/git-hooks`. They refuse
 direct commits on main and run `scripts/gate.sh` on a push to main (AGENTS.md "Branches and review"); they run
-on the host, not in Docker. When `node` is not on PATH (a non-interactive shell on homeserver), pre-push runs the
-gate through `mise exec --`.
+on the host, not in Docker. When `node` is not on PATH (a non-interactive shell on homeserver: mise activates it
+only in interactive shells), pre-push appends `~/.local/share/mise/shims` to PATH. Merge checks need git >= 2.38.
 
 ## Docker (homeserver, since 2026-12-19)
 
-On `homeserver` the app runs in Docker; the host `.venv` (below) still works for development, and every
-command works in both. `Dockerfile` + `compose.yaml` live in the repo; `~/docker/padel-video/compose.yaml`
+On `homeserver` the app runs in Docker; the host `.venv` (below) still works for development. The pipeline,
+`scripts/test.sh` and `scripts/golden.sh` work in both; `scripts/gate.sh`, `scripts/ui-snapshots.mjs`,
+`scripts/ball-bench.mjs` and `npm run lint` are host-only (Playwright, npm). `Dockerfile` + `compose.yaml` live in the repo; `~/docker/padel-video/compose.yaml`
 only `include`s it, so `~/scripts/docker` (update-all, up-all) finds the stack (project `padel-video`).
 
 ```bash
@@ -39,14 +40,16 @@ docker compose run --rm pipeline bash                   # a shell
 - Image: ubuntu:24.04 (the host's ffmpeg 6.1.1 and Python 3.12.3), Node 24.14.1, the requirements in
   `/opt/venv` (first on PATH), `codex-cli 0.178.0` (the version `meta/ASTRA.md` was written for),
   host locale and time zone (en_GB.UTF-8, Europe/London). No code is copied in.
-- The repo is bind-mounted at its **host path** (`PADEL_REPO`, default `/home/scott/repositories/padel-video-analysis`),
+- The repo is bind-mounted at its **host path** (`PADEL_REPO`, default `~/repositories/padel-video-analysis`),
   so Astra cache keys, match_config paths and golden inputs are unchanged; `data/`, `work/`, `assets/` are the
-  live host folders. The host `.venv` is hidden by an empty tmpfs, so the code's
-  "`.venv/bin/python`, else `python3`/`sys.executable`" fallback picks `/opt/venv` (no code change; use
-  `ruff check .`, not `npm run lint`, inside the container). Runs as uid 1000 with `HOME=/home/scott`;
-  `~/.codex` (login, sessions) and `~/.config/Ultralytics` are mounted read-write.
-- `network_mode: host`: the server's loopback-only writes (`src/server.js` `isLoopback`) keep working; with
-  published ports the host's own browser would arrive from the bridge IP and be read-only.
+  live host folders. compose sets `PYTHON=/opt/venv/bin/python`, which every Python lookup honours first
+  (`scripts/lib/python.sh` for test/gate/golden.sh, `run.py` `PY`, `golden.py`, `npm run lint`, the server's
+  `/api/status`), so the host `.venv` in the mounted repo is not used. Runs as uid 1000 with the host's `HOME`.
+  Only the `pipeline` service mounts `~/.codex` (login, sessions) and `~/.config/Ultralytics` (read-write; `web`
+  needs neither). Create both on the host before the first run: Docker would create a missing one root-owned.
+- `network_mode: host` and `HOST=0.0.0.0`: the server listens on every interface, as the old systemd unit did.
+  LAN and tailnet clients can read (`data/`, `work/`); writes need a loopback client (`src/server.js`
+  `isLoopback`). With published ports the host's own browser would arrive from the bridge IP and be read-only.
 - `pipeline` has `cpu_shares: 64` (cgroup cpu.weight 12 vs 100 for the other containers): idle-time speed
   is the host's, under load Jellyfin & co. win. Threads are unchanged (4 CPUs, torch/OpenVINO as on the host).
 - Playwright/Chromium are **host-only** (`~/browser-tools`): UI snapshot baselines are screenshots from the
@@ -58,7 +61,7 @@ docker compose run --rm pipeline bash                   # a shell
   container. Whether Astra calls need it is untested here (no paid call was made).
 - Rollback to the systemd user service (unit `~/.config/systemd/user/padel-video.service` kept, disabled):
   1. `docker compose -f ~/docker/padel-video/compose.yaml down`
-  2. `mv ~/docker/padel-video ~/docker-disabled/` (else `~/scripts/docker/up-all.sh` starts it again on :3000)
+  2. `mv ~/docker/padel-video ~/docker-disabled/` (else `~/scripts/docker/compose-all/up-all.sh` starts it again on :3000)
   3. `systemctl --user enable --now padel-video.service`
 
 ## Python CV env

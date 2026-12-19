@@ -1,7 +1,8 @@
 // Padel Video Coach dev server. No dependencies.
 //
 //   node src/server.js          (PORT, HOST env vars optional; default 3000 on 127.0.0.1)
-//   HOST=0.0.0.0 node src/server.js   opt in to serving the LAN (read-only for other hosts)
+//   HOST=0.0.0.0 node src/server.js   opt in to serving the LAN (read-only for other hosts);
+//                               the Docker `web` service (compose.yaml) runs this way, with host networking
 //
 // Routes
 //   GET   /                         web/ (static app)
