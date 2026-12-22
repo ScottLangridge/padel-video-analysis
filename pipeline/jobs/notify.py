@@ -58,6 +58,8 @@ def message(job: dict) -> dict | None:
             est = n.get("estimate") or {}
             extra = (f" ({est['calls']} calls, ~{est['input_tokens'] / 1e6:.1f}M tokens)"
                      if est.get("calls") is not None and est.get("input_tokens") is not None else "")
+            if n.get("proposal"):
+                extra = f" (AI score: {'ok' if n['proposal'].get('ok') else 'check it closely'})"
             lines.append(f"- {n['text']}{extra}")
         head, body, prio = f"{title}: needs you", "\n".join(lines), 0
     elif st == WAITING_CREDITS:

@@ -107,7 +107,9 @@ the guide part:
      dropped points with the reason, notes, score). A bad score is saved too: the person refines it.
      A file a person clicked or confirmed is never replaced (`--force` to). Exit 0 when a proposal was
      written, 2 when not (no background, Claude failed, human points present).
-  `calib_setup.py guides` (and so `run.py calibrate`) **refuses a proposal** until it is confirmed
+  The worker (docs/WORKER.md "Calibration") runs this pass by itself after `new` when reuse failed, then
+  waits for the confirmation.
+  `calib_setup.py guides` (and so `run.py calibrate`, which then exits 2) **refuses a proposal** until it is confirmed
   (`--accept-proposed` overrides, for tests). Then a person opens the calibration page (below): the
   proposal's points are pre-placed (dashed rings, "AI" in the list) with its score and notes; drag a
   point that is off, click to add, ✕ / Del to remove, then **Confirm points** (saves

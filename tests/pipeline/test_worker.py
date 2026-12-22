@@ -38,10 +38,13 @@ PREFIX = f"{TEMP_PREFIX}worker-{os.getpid()}-"
 
 FAKE_RUN = '''import json, os, sys
 args = sys.argv[1:]
-mode = "new" if args[0] == "new" else "stage" if "--stage" in args else "no_astra" if "--no-astra" in args else "astra"
+mode = "new" if args[0] == "new" else "propose" if args[0] == "propose" else "stage" if "--stage" in args else "no_astra" if "--no-astra" in args else "astra"
 sc = json.load(open(os.environ["FAKE_SCENARIO"]))
 print("fake run.py", " ".join(args))
 print(sc.get(mode + "_out", ""))
+if mode == "propose" and not sc.get(mode):    # the AI pass writes a proposal (calib_ai.py)
+    open(sc["points"], "w").write(json.dumps({"image_size": [1920, 1080], "points": {"far_T": [1, 2]},
+                                              "status": "proposed", "ai": {"score": {"ok": False, "why": "far"}}}))
 sys.exit(sc.get(mode, 0))
 '''
 
@@ -90,8 +93,21 @@ def test_outcome():
     d = outcome.after_phase(job, K.PHASE_ASTRA, astra_approval.NEEDS_APPROVAL, {"failed_stage": "astra_endings"}, "",
                             estimate={"calls": 7, "input_tokens": 1})
     check(d.state == K.NEEDS_YOU and d.phase == K.PHASE_GATE and d.needs[0]["estimate"]["calls"] == 7, d)
-    d = outcome.after_phase(job, K.PHASE_LOCAL, 2, {"failed_stage": "calibrate"}, "")
-    check(d.state == K.NEEDS_YOU and d.needs == ["calibration"], d)
+    # calibration: no reuse -> the AI pass -> a person checks its proposal (or places points when it failed)
+    prop = {"ok": True, "why": "all checks passed", "rms_px": 1.2, "points": 10}
+    d = outcome.after_phase(job, K.PHASE_NEW, 0, None, "", calib="ready")
+    check((d.state, d.phase) == (K.QUEUED, K.PHASE_LOCAL), "same camera reused: no human step")
+    d = outcome.after_phase(job, K.PHASE_NEW, 0, None, "", calib="none")
+    check((d.state, d.phase) == (K.QUEUED, K.PHASE_CALIB), d)
+    d = outcome.after_phase(job, K.PHASE_CALIB, 0, None, "", calib="proposed", proposal=prop)
+    check((d.state, d.phase) == (K.NEEDS_YOU, K.PHASE_LOCAL) and d.needs[0]["proposal"] == prop
+          and d.needs[0]["text"] == K.CALIBRATION_PROPOSED_TEXT, d)
+    d = outcome.after_phase(job, K.PHASE_CALIB, 2, None, "x\ncalib_ai: claude timed out after 300 s", calib="none")
+    check(d.state == K.NEEDS_YOU and d.needs[0]["id"] == "calibration" and "timed out" in d.needs[0]["error"], d)
+    d = outcome.after_phase(job, K.PHASE_LOCAL, 2, {"failed_stage": "calibrate"}, "", calib="none")
+    check((d.state, d.phase) == (K.QUEUED, K.PHASE_CALIB), d)
+    d = outcome.after_phase(job, K.PHASE_LOCAL, 2, {"failed_stage": "calibrate"}, "", calib="proposed", proposal=prop)
+    check(d.state == K.NEEDS_YOU and d.needs[0]["proposal"] == prop, d)
     d = outcome.after_phase(job, K.PHASE_ASTRA, 1, {"failed_stage": "astra_overview"},
                             '{"type":"turn.failed","error":{"message":"Your access token could not be refreshed."}}')
     check(d.state == K.NEEDS_YOU and d.needs == ["astra_login"], d)
@@ -205,6 +221,41 @@ class Fake:
         self.scenario.write_text(json.dumps(rcs))
 
 
+def test_worker_calibration():
+    """new (no same-camera calibration) -> the AI pass -> needs you with its score -> a person confirms the
+    points file -> local; a failed AI pass still asks the person."""
+    m = temp_match("calib")
+    points = artefacts.artefact(m, "calibration_points")
+    with tempfile.TemporaryDirectory() as d:
+        fake = Fake(Path(d))
+        w = Worker(prefix=PREFIX, run_py=fake.run_py, calib_ai_py=fake.run_py, login_check=lambda: (True, "ok"),
+                   log=lambda s: None, poll_s=0.05, status_s=0.05)
+        try:
+            fake.set(points=str(points))
+            state.save(state.new_job(m, video="nowhere.mp4"))
+            w.tick()                    # new -> no guides, no points: the AI pass is next
+            check(state.load(m)["phase"] == K.PHASE_CALIB, state.load(m))
+            w.tick()                    # the AI pass writes a proposal
+            j = state.load(m)
+            check(j["state"] == K.NEEDS_YOU and j["phase"] == K.PHASE_LOCAL
+                  and j["needs"][0]["proposal"] == {"ok": False, "why": "far", "rms_px": None, "points": 1}, j)
+            check(not w.tick() and state.load(m)["state"] == K.NEEDS_YOU, "a proposal does not wake the job")
+            doc = json.loads(points.read_text())
+            points.write_text(json.dumps({**doc, "status": "confirmed"}))      # web/calibrate.html Confirm
+            w.wake()
+            check((state.load(m)["state"], state.load(m)["phase"]) == (K.QUEUED, K.PHASE_LOCAL), state.load(m))
+            points.unlink()
+            j = state.transition(state.load(m), K.QUEUED, "again", phase=K.PHASE_CALIB)
+            state.save(j)
+            fake.set(propose=2, propose_out="calib_ai: claude exited 1: no login", points=str(points))
+            w.tick()
+            j = state.load(m)
+            check(j["state"] == K.NEEDS_YOU and "no login" in j["needs"][0]["error"]
+                  and j["needs"][0]["text"] == K.NEEDS["calibration"], j)
+        finally:
+            cleanup(m)
+
+
 def test_worker_end_to_end():
     m = temp_match("e2e")
     logins = [(True, "ok")]
@@ -286,7 +337,8 @@ def test_worker_end_to_end():
 
 if __name__ == "__main__":
     try:
-        for t in (test_requests, test_outcome, test_approval, test_notify, test_eta, test_worker_end_to_end):
+        for t in (test_requests, test_outcome, test_approval, test_notify, test_eta, test_worker_end_to_end,
+                  test_worker_calibration):
             t()
     finally:
         shutil.rmtree(QUEUE_TMP, ignore_errors=True)

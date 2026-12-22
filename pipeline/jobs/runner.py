@@ -2,8 +2,9 @@
 phase as a `run.py` subprocess (one at a time: the box is shared with Jellyfin), keep its status live,
 decide what comes next (outcome.py), notify, repeat.
 
-It never runs stage code itself: `run.py new`, `run.py all --no-astra`, `run.py all --use-approval`
-(and `run.py --stage S` for a retry) do, with their own caching, per-match lock and checkpoints, so a
+It never runs stage code itself: `run.py new`, `calib_ai.py propose` (the AI calibration first pass, when
+no same-camera calibration was found), `run.py all --no-astra`, `run.py all --use-approval` (and
+`run.py --stage S` for a retry) do, with their own caching, per-match lock and checkpoints, so a
 killed phase resumes where it stopped when the job runs again (after a restart: recover()).
 
 Standard library only.
@@ -19,7 +20,7 @@ import time
 import traceback
 from pathlib import Path
 
-import artefacts
+import calib_status
 import config as C
 from artefacts import ROOT
 from orchestrator import astra_approval, astra_cost, run_record
@@ -32,8 +33,8 @@ from orchestrator.stage_table import stages
 import jsonio
 
 from . import astra_login, eta, notify, outcome, requests, state
-from .contract import (CANCELLED, FAILED, NEEDS_YOU, PHASE_ASTRA, PHASE_END, PHASE_GATE, PHASE_LOCAL, PHASE_NEW,
-                       QUEUED, RUNNING, WAITING_CREDITS, logs_dir, worker_file)
+from .contract import (CANCELLED, FAILED, NEEDS_YOU, PHASE_ASTRA, PHASE_CALIB, PHASE_END, PHASE_GATE, PHASE_LOCAL,
+                       PHASE_NEW, QUEUED, RUNNING, WAITING_CREDITS, logs_dir, worker_file)
 
 POLL_S = 2.0            # requests and the child are checked this often while a phase runs
 STATUS_S = 10.0         # the running job's live status is rewritten this often
@@ -82,8 +83,10 @@ class Worker:
     """One worker process. prefix: only matches whose id starts with it (tests use their temp prefix)."""
 
     def __init__(self, *, prefix: str = "", python: str = sys.executable, run_py: Path = ROOT / "pipeline" / "run.py",
-                 login_check=astra_login.check, log=None, poll_s: float = POLL_S, status_s: float = STATUS_S):
+                 calib_ai_py: Path = ROOT / "pipeline" / "calib_ai.py", login_check=astra_login.check, log=None,
+                 poll_s: float = POLL_S, status_s: float = STATUS_S):
         self.prefix, self.python, self.run_py, self.login_check = prefix, python, Path(run_py), login_check
+        self.calib_ai_py = Path(calib_ai_py)
         self.poll_s, self.status_s = poll_s, status_s
         self.log = log or (lambda s: print(f"[{_now():%Y-%m-%d %H:%M:%S}] {s}", flush=True))
         self.current: dict | None = None
@@ -224,10 +227,9 @@ class Worker:
             ids = state.need_ids(job)
             if job["state"] == WAITING_CREDITS and job.get("wait_until") and now.isoformat() >= job["wait_until"]:
                 self.move(job, QUEUED, "credits should have refreshed")
-            elif job["state"] == NEEDS_YOU and ids == ["calibration"] and (
-                    artefacts.artefact(job["match"], "calibration_points").exists()
-                    or artefacts.artefact(job["match"], "calibration_guides").exists()):
-                self.move(job, QUEUED, "calibration points saved")
+            elif job["state"] == NEEDS_YOU and ids == ["calibration"] and \
+                    calib_status.state(job["match"]) == calib_status.READY:
+                self.move(job, QUEUED, "calibration confirmed", phase=PHASE_LOCAL)
             elif job["state"] == NEEDS_YOU and ids == ["astra_login"] and \
                     time.time() - self.login_checked.get(job["match"], 0) > LOGIN_RECHECK_S:
                 self.login_checked[job["match"]] = time.time()
@@ -269,6 +271,8 @@ class Worker:
         if job["phase"] == PHASE_NEW:
             return [*run, "new", "--video", job["video"], "--match-id", m,
                     *(["--title", job["title"]] if job.get("title") else [])]
+        if job["phase"] == PHASE_CALIB:
+            return [self.python, str(self.calib_ai_py), "propose", "--match", m]
         return [*run, "all", "--match", m, "--no-astra" if job["phase"] == PHASE_LOCAL else "--use-approval"]
 
     def gate(self, job: dict) -> None:
@@ -281,12 +285,13 @@ class Worker:
 
     def apply(self, job: dict, phase: str, rc: int) -> None:
         m = job["match"]
-        run = run_record.read(m) if phase != PHASE_NEW else None
+        run = run_record.read(m) if phase not in (PHASE_NEW, PHASE_CALIB) else None
         if run and run.get("pid") != job.get("pid"):
             run = None          # another run.py's record: not ours
         tail = self.log_tail(job)
         est = approval_estimate(m, run) if rc == astra_approval.NEEDS_APPROVAL else None
-        d = outcome.after_phase(job, phase, rc, run, tail, estimate=est)
+        d = outcome.after_phase(job, phase, rc, run, tail, estimate=est, calib=calib_status.state(m),
+                                proposal=calib_status.proposal(m))
         if phase == PHASE_NEW and rc == 0:
             run = {"stages": [{"stage": "new", "started_at": job.get("phase_started_at"),
                                "ended_at": state.now(), "rc": 0}]}
@@ -338,8 +343,8 @@ class Worker:
 
     def update_live(self, job: dict) -> None:
         m = job["match"]
-        if job["phase"] == PHASE_NEW:
-            stage, started = "new", job.get("phase_started_at")
+        if job["phase"] in (PHASE_NEW, PHASE_CALIB):
+            stage, started = {PHASE_NEW: "new", PHASE_CALIB: "calib_ai"}[job["phase"]], job.get("phase_started_at")
         else:
             r = run_record.read(m) or {}
             ours = r.get("pid") == job.get("pid")

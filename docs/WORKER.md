@@ -1,13 +1,13 @@
 # The pipeline worker
 
 `pipeline/worker.py` (code: `pipeline/jobs/`) drives matches through the pipeline unattended: upload,
-`new`, calibration, the free local stages, then, once Scott has confirmed the players and match facts
+`new`, calibration (same-camera reuse, else an AI first pass that Scott confirms), the free local stages, then, once Scott has confirmed the players and match facts
 and approved the Astra spend, Astra + ball + shots + fuse. It runs **one phase of one match at a time**
 (the 4-core home server is shared with Jellyfin), survives restarts of the web app and of the server
 (a stopped phase resumes from the stages' own checkpoints), and pushes a phone notification when a
 match needs Scott, waits for Astra credits, is done or failed.
 
-It never runs stage code itself: every phase is a `run.py` subprocess, so the stage table, caching,
+It never runs stage code itself: every phase is a `run.py` subprocess (the AI calibration pass: `calib_ai.py`), so the stage table, caching,
 fingerprints and the per-match lock (docs/PIPELINE.md) apply unchanged.
 
 ## Ops (homeserver)
@@ -59,19 +59,39 @@ error and dropped.
 |---|---|---|
 | `queued` | runnable; the oldest queued job runs next (skipped while another `run.py` holds the match's lock) | the worker |
 | `running` | a phase's `run.py` is running (`live` has the stage, % and ETA) | the phase ending |
-| `needs_you` | `needs`: one or more of `calibration`, `players`, `facts`, `astra_approval` (with `estimate`), `astra_login` | `confirm` / `approve` / `run`; `calibration` also when calibration points or guides appear; `astra_login` also when the free login check passes again (re-checked every 15 min) |
+| `needs_you` | `needs`: one or more of `calibration` (with `proposal` or `error`), `players`, `facts`, `astra_approval` (with `estimate`), `astra_login` | `confirm` / `approve` / `run`; `calibration` when the points are confirmed (below); `astra_login` also when the free login check passes again (re-checked every 15 min) |
 | `waiting_credits` | an Astra runner stopped on credits / rate limit (exit 3); `wait_until` = then + 5 h | the time passing, or `run` |
 | `done` | every stage ran (or the free ones, with `astra: false`) | `run` |
 | `failed` | `error`: `stage`, `rc`, `message` (log tail), `log` | `retry` / `run` |
 | `cancelled` | stopped by `cancel` | `run` |
 
 Phases (`phase`): `new` (`run.py new`: probe, match_config, prompts, proxies, stills, calibration reuse) ->
-`local` (`run.py all --no-astra`; exit 2 from `calibrate` = needs you `calibration`) -> `gate` (no
+`calib` (only when no calibration could be reused: `calib_ai.py propose`, below) ->
+`local` (`run.py all --no-astra`; exit 2 from `calibrate` = no confirmed calibration: `calib` when there are no
+points at all, else needs you `calibration`) -> `gate` (no
 subprocess: with `astra` true, `players` and `facts` must be confirmed, and when Astra calls are due the
 stored approval must cover the estimate; else needs you) -> `astra` (`run.py all --use-approval`: the Astra
 stages and the ones that need them; exit 3 = waiting for credits, exit 5 = the approval does not cover a
 stage's exact call count, needs you `astra_approval` with the new estimate; codex refusing the login =
 needs you `astra_login`) -> `end`. The decisions are `pipeline/jobs/outcome.py` (pure, tested).
+
+### Calibration
+
+One mechanism, the points file's status (`pipeline/calib_status.py`, read by the worker, the calibrate stage and
+the web): `data/<m>/calibration_points.json` `"status"` is `proposed` (the AI's) or `confirmed` (a person pressed
+Confirm points in `/calibrate.html`; a file without status was clicked or written by a person). There is no
+`confirm` request for it.
+
+1. `new` tries same-camera reuse (docs/CALIBRATION.md "New match"). Reused guides: on to `local`, no human step.
+2. Otherwise phase `calib`: `python pipeline/calib_ai.py propose --match M` (one subscription Claude call,
+   ~1 min; `claude` on the host, the seeded credential in Docker). It writes a proposal and exits 0: needs
+   you `calibration` with `proposal` = `{ok, why, rms_px, points}` (its score; `ok` false means "check it
+   closely", the person confirms either way). It fails (no login, timeout, no background, exit 2): needs you
+   `calibration` with `error` (the log's last line); the person places the points on the same page.
+3. The worker re-reads the status every poll; once the points are confirmed (or guides appear) the job is
+   queued at `local`, whose `calibrate` stage builds the guides from the points (`calib_setup.py guides`
+   refuses an unconfirmed proposal; the stage then exits 2 and the job waits again) and runs `calibrate.py`.
+   A `run` request on a job without any points runs the AI pass again.
 
 "Waiting for you" and "waiting for credits" are normal states, not failures. A phase that cannot start
 because a person's `run.py` holds the match's lock stays queued.
@@ -91,7 +111,8 @@ The web app reads, per match, `work/<m>/job.json` (written only by the worker, a
 ```
 
 - `needs[]`: `{"id", "text"}` (+ `estimate` for `astra_approval`: `calls`, `input_tokens`, `output_tokens`,
-  `usd_api_equivalent`: rough dollars at API list prices, `rows[]` per Astra stage). The texts are `jobs/contract.py` `NEEDS`.
+  `usd_api_equivalent`: rough dollars at API list prices, `rows[]` per Astra stage; `proposal` or `error` for
+  `calibration`, "Calibration" above). The texts are `jobs/contract.py` `NEEDS` (and `CALIBRATION_PROPOSED_TEXT`).
 - `live` is rewritten every 10 s while running (null otherwise). `percent`/`done`/`total` only for stages
   that report progress; `eta_s` null when unknown.
 - `error.log` / `log`: tail these for the log view.

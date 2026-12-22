@@ -14,6 +14,7 @@ export const STATE_TEXT = {
 };
 export const PHASE_TEXT = {
   new: "Preparing the video (probe, proxies, stills)",
+  calib: "AI calibration first pass",
   local: "Local analysis (calibration, players, rallies)",
   gate: "Checking what it needs from you",
   astra: "Astra, ball, shots and fusion",
@@ -83,7 +84,18 @@ export function approvalOf(job) {
 /** One line for the approve button: "12 calls · 1.30M input tokens · ~$11". */
 export const approvalText = (a) => `${a.calls} call${a.calls === 1 ? "" : "s"} · ${fmtTokens(a.input_tokens)} input tokens · ${fmtTokens(a.output_tokens)} output${a.usd != null ? ` · ~$${Math.round(a.usd)} at API prices` : ""}`;
 
-const PHASE_ORDER = ["new", "local", "gate", "astra", "end"];
+/** The needs-you text of the calibration card: the AI proposal's score, or why there is none. */
+export function calibrationText(job, cp) {
+  const n = (job?.needs ?? []).find((x) => x.id === "calibration");
+  const p = n?.proposal;
+  if (p || cp?.status === "proposed") {
+    const score = p ? (p.ok ? ` Its checks passed${p.rms_px != null ? ` (fit ${p.rms_px} px)` : ""}.` : ` Check it closely: ${p.why ?? "its checks failed"}.`) : "";
+    return `The AI placed ${p?.points ?? cp?.points ?? "the"} court points.${score} Check them and confirm.`;
+  }
+  return `Place the court points on the still.${n?.error ? ` (The AI pass failed: ${n.error})` : ""}`;
+}
+
+const PHASE_ORDER = ["new", "calib", "local", "gate", "astra", "end"];
 const past = (job, phase) => job && PHASE_ORDER.indexOf(job.phase) > PHASE_ORDER.indexOf(phase);
 const pendingConfirm = (st, item) => (st?.pending ?? []).some((r) => r.kind === "confirm" && r.items?.includes(item));
 const pendingKind = (st, kind) => (st?.pending ?? []).some((r) => r.kind === kind);
@@ -105,13 +117,14 @@ export function steps(st) {
   add("prepare", "Prepare the video", prepDone ? "done" : job?.phase === "new" && job.state === "failed" ? "failed" : running && job.phase === "new" ? "running" : "waiting",
     prepDone ? "Proxies and stills made." : "The worker probes the file and makes the proxies (a few minutes per hour of video).");
 
-  // Calibration: the worker asks (needs `calibration`) when no earlier match has the same camera; the
-  // AI first pass proposes points that a person confirms on /calibrate.html (status "confirmed").
-  // TODO(worker integration): when the worker runs the AI proposal itself and waits for the confirmation,
-  // it sets needs `calibration` and may record `confirmed.calibration`; both are read here already.
+  // Calibration (docs/WORKER.md "Calibration"): when no earlier match has the same camera the worker runs the
+  // AI first pass (phase `calib`) and asks (needs `calibration`, with the proposal's score or the AI's error);
+  // a person confirms on /calibrate.html (points status "confirmed"), which the worker notices by itself.
   const cp = f.calibration_points;
-  if (needs.has("calibration")) add("calibration", "Calibrate the court", "needs", cp?.status === "proposed" ? "Check the proposed court points and confirm them." : "Place the court points on the still.");
-  else if (conf.calibration || cp?.status === "confirmed") add("calibration", "Calibrate the court", "done", "Confirmed by you.");
+  if (needs.has("calibration") && cp && cp.status !== "proposed") add("calibration", "Calibrate the court", "sent", "Confirmed; the worker continues next.");
+  else if (needs.has("calibration")) add("calibration", "Calibrate the court", "needs", calibrationText(job, cp));
+  else if (running && job.phase === "calib") add("calibration", "Calibrate the court", "running", "The AI places the court points (about a minute).");
+  else if (cp?.status === "confirmed") add("calibration", "Calibrate the court", "done", "Confirmed by you.");
   else if (f.calibration) add("calibration", "Calibrate the court", "done", cp ? "Calibrated from the points." : "Calibrated automatically (same camera as an earlier match). You can still check it.");
   else add("calibration", "Calibrate the court", "waiting", prepDone ? "The worker calibrates next (or asks you)." : "After the video is prepared.");
 
@@ -136,7 +149,7 @@ export function steps(st) {
   }[astraState]);
 
   const procState = job?.state === "done" ? "done" : job?.state === "failed" ? "failed" : needs.has("astra_login") ? "needs"
-    : running && job.phase !== "new" ? "running" : "waiting";
+    : running && !["new", "calib"].includes(job.phase) ? "running" : "waiting";
   add("process", "Analysis", procState, procState === "running" ? liveLine(job)?.text ?? PHASE_TEXT[job.phase] : procState === "failed"
     ? headline(st).detail : procState === "needs" ? (job.needs.find((n) => n.id === "astra_login")?.text ?? "") : job?.state === "waiting_credits"
       ? headline(st).detail : procState === "done" ? "Every stage ran." : PHASE_TEXT[job?.phase] ?? "Waits for the steps above.");

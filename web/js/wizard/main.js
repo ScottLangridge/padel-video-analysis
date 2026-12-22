@@ -134,7 +134,7 @@ function matchScreen(m) {
     if (id === "astra") return astraBody(el);
     if (id === "process" || id === "prepare") return processBody(el);
     if (id === "calibration") {
-      return el.replaceChildren(h("p.wz-hint", "Check the court points on a still of the empty court; the AI's proposal or the same camera's earlier calibration may already be there. Confirm them on the calibration page."),
+      return el.replaceChildren(h("p.wz-hint", "On the calibration page the AI's proposal is pre-placed on a still of the empty court (dashed rings, marked AI): drag a point that is off, add or remove points, then press Confirm points. The worker continues by itself."),
         h("div.wz-actions", h("a.wz-btn.wz-primary", { href: `/calibrate.html?match=${encodeURIComponent(m)}` }, "Open the calibration page")));
     }
     if (id === "done") return el.replaceChildren(st.files?.match ? h("a.wz-btn.wz-primary", { href: appUrl(m) }, "Open the match") : h("p.wz-hint", "When the analysis is done."));

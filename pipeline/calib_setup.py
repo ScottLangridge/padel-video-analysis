@@ -52,8 +52,7 @@ REUSE_RMS_PX = 6.0          # up to here (lines found within their bands): camer
 REUSE_MAX_PX = 12.0
 MIN_LINE_PX = 60.0          # a projected line shorter than this inside the frame is not a guide
 EDGE_MARGIN_PX = 4.0
-# calibration_points.json "status" (absent in files saved before 2026-12-22: confirmed by whoever clicked them)
-PROPOSED, CONFIRMED = "proposed", "confirmed"
+from calib_status import CONFIRMED, PROPOSED  # noqa: E402,F401  (calibration_points.json "status"; re-exported)
 
 # court lines: name -> (kind, axis, value, (lo, hi) along the other axis, band px). Kinds as in
 # calibrate.refine_line: white paint, dark net cable, edge = floor / wall boundary.

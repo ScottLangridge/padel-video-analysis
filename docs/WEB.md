@@ -245,9 +245,10 @@ Phone-sized screens work (one column; the facts video sticks to the top while sc
 2. **The match** (`?match=<id>`, `#<step>` opens a step): polled every 3 s (15 s in a background tab).
    The header says whether the worker is alive (heartbeat < 1 min), the job's state, requests not yet
    taken and the last refused one. Step cards from `jobs/status.js steps()`: upload, prepare (`new`
-   phase), **calibration** (needs `calibration` -> link to `/calibrate.html?match=<id>`; "confirmed" when
-   `calibration_points.json` has `status: confirmed` or the job has `confirmed.calibration`; the worker's AI
-   proposal step is a later integration: the card reads both already), **match facts** (available once the
+   phase), **calibration** (running during the worker's AI pass, phase `calib`; needs `calibration` -> the
+   proposal's score or the AI's error, and a link to `/calibrate.html?match=<id>`; "sent" once
+   `calibration_points.json` is confirmed and the worker has not noticed yet, then "done"; docs/WORKER.md
+   "Calibration"), **match facts** (available once the
    proxy exists; changing them later makes stages that read `match_config.json` stale), **players**
    (after the players stage), **Astra approval** (the estimate in the job's need: calls, tokens, rough $ at
    API prices; one tap approves exactly what was shown, `approve {calls, input_tokens}`; every run asks
