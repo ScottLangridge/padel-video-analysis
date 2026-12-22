@@ -93,7 +93,9 @@ def live(m: str, stage: str | None, stage_started_at: str | None, video_s: float
         done, total = float(p["done"]), float(p["total"])
         out.update(percent=round(100 * min(done, total) / total, 1), done=done, total=total, unit=p.get("unit"))
         d0, t0 = clock.observe((stage, stage_started_at), done, now.timestamp())
-        if done > d0 and now.timestamp() > t0:
+        # at 100 % a stage may still work after its counted part (players: tracking after the detection
+        # chunks): then the rate-based estimate below, not 0
+        if d0 < done < total and now.timestamp() > t0:
             out["eta_s"] = round((total - done) / ((done - d0) / (now.timestamp() - t0)))
             return out
     r = rate(stage)

@@ -42,19 +42,38 @@ def claude_bin() -> str:
     raise ClaudeError("no `claude` CLI found (set CLAUDE_BIN; meta/ENVIRONMENT.md \"Docker\" for the image)")
 
 
+def expires_at(p: Path) -> int | None:
+    """claudeAiOauth.expiresAt (ms) of a .credentials.json, or None (missing, unreadable, no such field)."""
+    try:
+        v = json.loads(p.read_text())["claudeAiOauth"]["expiresAt"]
+    except (OSError, ValueError, KeyError, TypeError):
+        return None
+    return int(v) if isinstance(v, (int, float)) else None
+
+
 def seed_credential() -> str | None:
-    """Copy $PADEL_CLAUDE_SEED (the host's .credentials.json, mounted read-only) into
-    $CLAUDE_CONFIG_DIR, atomically. No-op on the host (variable unset). Returns what it did."""
+    """Copy $PADEL_CLAUDE_SEED (the host's .credentials.json, mounted read-only) into $CLAUDE_CONFIG_DIR,
+    atomically, unless the private copy is at least as new (its expiresAt): the container CLI refreshes
+    the token in its private copy, and copying the host's older one back over it would undo that. No-op
+    on the host (variable unset). Returns what it did.
+
+    Caveat: if the OAuth refresh token is single-use, a refresh inside the container may leave the host's
+    copy holding a refresh token that no longer works; the host CLI then needs `claude /login` (and the
+    next host refresh is seeded again from there). Not observed yet; meta/ENVIRONMENT.md "Docker"."""
     seed, cfg = os.environ.get("PADEL_CLAUDE_SEED"), os.environ.get("CLAUDE_CONFIG_DIR")
     if not seed or not cfg:
         return None
     if not Path(seed).is_file():
         return f"no credential at {seed}: using the existing login in {cfg}"
+    mine = Path(cfg) / ".credentials.json"
+    theirs, ours = expires_at(Path(seed)), expires_at(mine)
+    if mine.exists() and ours is not None and (theirs is None or ours >= theirs):
+        return f"kept the private credential in {cfg} (as new as {seed} or newer)"
     Path(cfg).mkdir(parents=True, exist_ok=True)
     tmp = Path(cfg) / ".credentials.json.tmp"
     tmp.write_bytes(Path(seed).read_bytes())
     tmp.chmod(0o600)
-    tmp.replace(Path(cfg) / ".credentials.json")
+    tmp.replace(mine)
     return f"credential seeded from {seed}"
 
 
