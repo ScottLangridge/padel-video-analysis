@@ -6,11 +6,12 @@ work/<m>/astra_approval.json, written only by the worker (an `approve` request: 
 
   {"calls": 60, "input_tokens": 3300000,         what the person approved (upper bounds)
    "estimate": {...},                             the estimate shown when they approved (astra_cost.estimate)
-   "usage_at_approval": {"calls": 3, "input_tokens": 150000},   astra_cost.astra_usage then
+   "usage_at_approval": {"calls": 3, "input_tokens": 150000},   astra_cost.paid_usage then
    "approved_at": "2026-12-22T10:00:00", "by": "web"}
 
-The budget left = approved minus what was paid since (astra_usage now minus usage_at_approval: every
-cached paid answer counts, so a resumed run never spends past the approval). A stage or a run whose
+The budget left = approved minus what was paid since (astra_cost.paid_usage now minus usage_at_approval:
+every paid attempt counts, a cached answer and a failed attempt that left only its attempts.json entry
+alike, so a resumed or retried run never spends past the approval). A stage or a run whose
 estimate does not fit makes `run.py all --use-approval` stop with NEEDS_APPROVAL (no call made); without
 a file it stops the same way. Never run Astra unattended without one.
 
@@ -25,7 +26,7 @@ from pathlib import Path
 import artefacts
 import jsonio
 
-from .astra_cost import astra_usage, fmt_tokens
+from .astra_cost import fmt_tokens, paid_usage
 
 FILE = "astra_approval.json"
 NEEDS_APPROVAL = 5          # run.py's exit code: Astra work is due and no approval covers it
@@ -47,7 +48,7 @@ def load(m: str) -> dict | None:
 def save(m: str, calls: int, input_tokens: int, estimate: dict | None, by: str) -> dict:
     """Record an approval (replaces any earlier one: the budget restarts from today's usage). The worker
     is the only caller."""
-    u = astra_usage(m)
+    u = paid_usage(m)
     a = {"_doc": "written by the worker only (pipeline/jobs; orchestrator/astra_approval.py)",
          "calls": int(calls), "input_tokens": int(input_tokens), "estimate": estimate,
          "usage_at_approval": {"calls": u["calls"], "input_tokens": u["input_tokens"]},
@@ -57,9 +58,19 @@ def save(m: str, calls: int, input_tokens: int, estimate: dict | None, by: str) 
     return a
 
 
+def drop(m: str) -> bool:
+    """Forget the approval (the worker, when the job is done or cancelled: every run asks again, Scott
+    2026-12-22). True when there was one."""
+    try:
+        path(m).unlink()
+        return True
+    except FileNotFoundError:
+        return False
+
+
 def remaining(m: str, appr: dict, usage: dict | None = None) -> dict:
     """Calls and input tokens still approved (never below 0)."""
-    u = usage if usage is not None else astra_usage(m)
+    u = usage if usage is not None else paid_usage(m)
     at = appr.get("usage_at_approval") or {}
     return {k: max(0, appr[k] - (u[k] - int(at.get(k, 0)))) for k in ("calls", "input_tokens")}
 

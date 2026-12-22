@@ -129,8 +129,11 @@ def _execute(m: str, named: list[str] | None, mode: str, dry: bool, yes_astra: b
             shown = True        # the whole run's estimate once, so the user sees the total up front
             est = print_estimate(m, astra_names)
             if use_approval and not dry:
-                ok, why = approval_check(rec, None)(m, est["calls"], est["input_tokens"])
-                print(f"  {'Approved' if ok else 'Not approved'}: {why}")
+                # nothing due by the estimate: no approval needed up front (as the worker's gate); each
+                # stage's exact count is still checked against the approval before any call
+                ok, note = approval_check(rec, None)(m, est["calls"], est["input_tokens"]) if est["calls"] else \
+                    (True, "no Astra call due by the estimate")
+                print(f"  {'Approved' if ok else 'Not approved'}: {note}")
                 if not ok:
                     return astra_approval.NEEDS_APPROVAL
             elif not dry and not yes_astra and not sys.stdin.isatty():

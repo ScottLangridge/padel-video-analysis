@@ -687,3 +687,22 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
   upload: reuse accepted, no human calibration step, `new` -> players -> gate in 3 min 5 s.
 - Small fixes found on the way: the wizard printed "null" in the analysis card (`replaceChildren` with a null
   child), "about under a minute left", calibrate.html's confirm message now points back to the wizard.
+
+## 2026-12-22 Add-match review fixes, pipeline side (Claude subagent; branch am-fix-pipe)
+
+- From the add-match review (findings 1-8, 10-13, 18-20). `new` resumes after a restart (`run.py new --resume`
+  keeps the match_config of the same video, refuses another video's); a `new` never takes another video's id
+  (an id from the file name gets `_2`, an asked-for one is refused) nor replaces an unfinished job. `astra_login`
+  only when an Astra-kind stage failed AND a fresh login check fails (a bare "401" in a local stage's log was an
+  endless login loop). The approval budget counts every paid attempt (`astra_cost.paid_usage`: attempts.json,
+  failed ones included; reports keep `astra_usage`); `test_astra_cache.py --check`: snapshot identical. No up-front
+  approval check when 0 calls are due. `approve` only while the job waits on one, capped at its estimate; a
+  request requeues a needs-you job only when it clears one of its needs; the approval is dropped at done /
+  cancelled (every run asks again). Requests validated like the web's (types, MATCH_ID); a handler error
+  finishes the request instead of failing the running job or crash-looping. Seeded claude credential copied
+  only when newer (expiresAt). Calibration quality gate for unattended runs (exit 6, needs you `calibration`
+  with `quality`). calib_ai re-checks the points status just before writing. Heartbeat during the login check;
+  ETA at 100 % falls back to the rate. `~/.claude` mount: left whole, the exposure documented (ENVIRONMENT).
+- Side-wall floor 0.35 re-measured (docs/CALIBRATION.md "New match"): no wrong camera reached the inlier test on
+  either background (court3 vs court7 guides and back: lines not found; shifts >= 6 px refused or not found);
+  same / nudged side-wall fractions 0.46-0.68. Kept 0.35.

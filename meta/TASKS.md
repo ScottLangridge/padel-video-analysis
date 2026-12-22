@@ -67,16 +67,21 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 ## Pipeline
 - [x] Add-match wizard, calibration: the worker runs `calib_ai.py propose` when reuse fails and continues once
   calibrate.html confirms; `print_calibration_help` mentions the AI pass (branch am-integrate, 2026-12-22).
-- [ ] Same-camera reuse: the side-wall inlier threshold was lowered to 0.35 (court3's own excerpt failed at 0.44);
-  re-measure the reuse acceptance on more footage (court7 excerpt, a nudged camera) when a third match arrives.
+- [x] Same-camera reuse: the side-wall inlier floor 0.35 re-measured on court7's background and on shifted /
+  rotated court3 backgrounds (docs/CALIBRATION.md "New match"; branch am-fix-pipe, 2026-12-22); the worker's
+  calibration quality gate is the backstop. Measure again when a third court arrives.
 - [ ] The claude CLI in the Docker image (2.1.353, seeded credential) is checked only in a throwaway image; run one
   `calib_ai.py propose` in `docker compose run --rm pipeline` after the next image build. Watch for the container's
-  token refresh invalidating the host's login (the copy refreshes on its own; scottcast lives with this).
+  token refresh invalidating the host's login (the private copy refreshes on its own and is re-seeded only from a
+  newer host copy since 2026-12-22; scottcast lives with this).
 - [ ] Shot types: the local classifier (`shots.py`) has shipped and beats Astra on the hand labels (43/55 vs 28/55), but is still weak; next round with more labels in data/<m>/labels/shot_types.json.
 - [ ] Hits: a detection-level phantom test (does one ballistic path explain the detections across the claimed hit?) in the ball stage (docs/PIPELINE.md "The audit").
 - [~] Add match wizard (feature branch add-match): the worker is built (branch am-worker, docs/WORKER.md). Open: the
   web side (wizard + Pipeline tab read `work/<m>/job.json`, write request files, approve / confirm buttons, log tail);
   start the service (`docker compose --profile worker up -d worker`) once the web side is merged.
+- [ ] Astra approval budget: a call killed mid-flight (cancel, worker stop) leaves no attempts.json entry, so
+  `astra_cost.paid_usage` does not count it; an "attempt started" marker in astra.py (not in any cache key)
+  would close it.
 - [ ] Worker follow-ups: ETA for the Astra stages from the exact call count (now a per-video-second rate); ball
   progress covers the tracking only (candidate detection before it is indeterminate); a progress record for
   `appearance`/`shots` pose; own Pushover app token in ntfy.yml (`api_token`) if ntfy's shared default is ever rate-limited.

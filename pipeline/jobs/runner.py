@@ -16,10 +16,12 @@ import os
 import signal
 import subprocess
 import sys
+import threading
 import time
 import traceback
 from pathlib import Path
 
+import artefacts
 import calib_status
 import config as C
 from artefacts import ROOT
@@ -27,20 +29,22 @@ from orchestrator import astra_approval, astra_cost, run_record
 from orchestrator.execute import pending_astra
 from orchestrator.fingerprints import lock_held
 from orchestrator.local_stages import probe
-from orchestrator.new_match import MATCH_ID, match_id_for
+from orchestrator.new_match import MATCH_ID, match_id_for, source_of
 from orchestrator.stage_table import stages
 
 import jsonio
 
 from . import astra_login, eta, notify, outcome, requests, state
-from .contract import (CANCELLED, FAILED, NEEDS_YOU, PHASE_ASTRA, PHASE_CALIB, PHASE_END, PHASE_GATE, PHASE_LOCAL,
-                       PHASE_NEW, QUEUED, RUNNING, WAITING_CREDITS, logs_dir, worker_file)
+from .contract import (CANCELLED, DONE, FAILED, NEEDS_YOU, PHASE_ASTRA, PHASE_CALIB, PHASE_END, PHASE_GATE,
+                       PHASE_LOCAL, PHASE_NEW, QUEUED, RUNNING, WAITING_CREDITS, logs_dir, worker_file)
 
 POLL_S = 2.0            # requests and the child are checked this often while a phase runs
 STATUS_S = 10.0         # the running job's live status is rewritten this often
 IDLE_S = 5.0            # sleep when there is nothing to do
 LOGIN_RECHECK_S = 900   # a job waiting on the Astra login re-checks it this often (free)
 LOG_TAIL_BYTES = 8000
+HEARTBEAT_S = 10.0      # the heartbeat is rewritten this often while the worker waits on a login check
+FINISHED = (DONE, CANCELLED, FAILED)    # a job in one of these may be replaced by a `new` for the same video
 
 
 def _now() -> dt.datetime:
@@ -79,6 +83,23 @@ def approval_estimate(m: str, run: dict | None = None) -> dict:
     return {**tot, "usd_api_equivalent": astra_cost.usd(tot["input_tokens"], tot["output_tokens"]), "rows": rows}
 
 
+def calibration_ready(job: dict) -> bool:
+    """A job waiting on `calibration` may go on: guides or confirmed points exist, and for a fit that failed
+    the quality gate, the points file changed after it (a person refined or confirmed them again)."""
+    m = job["match"]
+    if calib_status.state(m) != calib_status.READY:
+        return False
+    need = next((n for n in job.get("needs") or [] if n.get("quality")), None)
+    if need is None:
+        return True
+    p = artefacts.artefact(m, "calibration_points")
+    try:
+        at = dt.datetime.fromisoformat(need.get("at") or "")
+    except ValueError:
+        return True
+    return p.exists() and dt.datetime.fromtimestamp(p.stat().st_mtime) > at
+
+
 class Worker:
     """One worker process. prefix: only matches whose id starts with it (tests use their temp prefix)."""
 
@@ -108,6 +129,8 @@ class Worker:
     def move(self, job: dict, st: str, note: str, **kw) -> None:
         state.transition(job, st, note, **kw)
         self.log(f"{job['match']}: {st} ({job['phase']}) {note}")
+        if st in (DONE, CANCELLED) and astra_approval.drop(job["match"]):
+            self.log(f"{job['match']}: the Astra approval is used up (every run asks again)")
         self.save(job)
 
     def heartbeat(self) -> None:
@@ -116,6 +139,17 @@ class Worker:
         jsonio.write_json(p, {"_doc": "the worker's heartbeat (pipeline/jobs/runner.py)", "pid": os.getpid(),
                               "started_at": self.started_at, "heartbeat_at": _now().isoformat(timespec="seconds"),
                               "running": self.current["match"] if self.current else None}, indent=1)
+
+    def login_ok(self) -> tuple[bool, str]:
+        """The free codex login check (up to 2 x astra_login.TIMEOUT_S), with the heartbeat kept fresh meanwhile."""
+        box: dict = {}
+        t = threading.Thread(target=lambda: box.update(r=self.login_check()), daemon=True)
+        t.start()
+        while t.is_alive():
+            self.heartbeat()
+            t.join(HEARTBEAT_S)
+        self.heartbeat()
+        return box.get("r") or (False, "the login check raised an error")
 
     def recover(self) -> None:
         """After a restart: a job left `running` is queued again (its stages resume from their checkpoints)."""
@@ -134,7 +168,7 @@ class Worker:
             if err is None:
                 try:
                     err = self.handle(req)
-                except (OSError, ValueError, KeyError, SystemExit) as e:
+                except Exception as e:  # noqa: BLE001  (one bad request must not stop the worker or fail a job)
                     err = f"{type(e).__name__}: {e}"
             if err == "skip":
                 continue
@@ -161,14 +195,36 @@ class Worker:
             return f"new: match id {m!r} must match {MATCH_ID.pattern}"
         if self.prefix and not m.startswith(self.prefix):
             return "skip"
+        m = self.free_id(m, video, asked=bool(req.get("match_id")))
+        if m is None:
+            return f"new: match id {req['match_id']!r} belongs to another video; choose another id"
         old = self.job(m)
-        if old and old["state"] == RUNNING:
-            return f"{m} is running"
+        if old and old["state"] not in FINISHED:
+            return f"new: {m} already has a job ({old['state']}): send `run` or `retry` instead"
+        resume_new = bool(old and old["phase"] == PHASE_NEW)        # an earlier `new` of this video did not finish
         job = state.new_job(m, astra=req.get("astra", True), video=str(video), title=req.get("title"),
-                            has_config=C.config_path(m).exists())
+                            has_config=C.config_path(m).exists() and not resume_new)
         job["video_s"] = probe(video)["duration"]
         self.move(job, QUEUED, f"new match from {video.name}")
         return None
+
+    def owner(self, m: str) -> Path | None:
+        """The video match id m belongs to: its match_config's source, else its job's video; None when m is free."""
+        if C.config_path(m).exists():
+            return source_of(m) or Path("/unreadable match_config")
+        job = self.job(m)
+        return Path(job.get("video") or "/job without a video").resolve() if job else None
+
+    def free_id(self, m: str, video: Path, asked: bool) -> str | None:
+        """m when it is free or this video's, else (an id from the file name) the first free m_2, m_3, ...;
+        None when m was asked for explicitly and belongs to another video. Never another match's id."""
+        base, n = m, 1
+        while (o := self.owner(m)) is not None and o != video:
+            if asked:
+                return None         # the request named this id: refuse rather than rename
+            n += 1
+            m = f"{base}_{n}"
+        return m
 
     def req_run(self, req: dict, m: str, job: dict | None) -> str | None:
         if job is None:
@@ -180,27 +236,46 @@ class Worker:
             return f"{m} is running"
         if "astra" in req:
             job["astra"] = req["astra"]
+        if any(n.get("quality") for n in job.get("needs") or []):
+            job["calib_accept"] = True      # go on with the calibration as it is: the next local phase skips the gate
         phase = job["phase"] if job["phase"] != PHASE_END and job["state"] != CANCELLED else PHASE_LOCAL
         self.move(job, QUEUED, f"run requested by {req.get('by')}", phase=phase, queued_at=state.now())
         return None
 
     def req_approve(self, req: dict, m: str, job: dict) -> str | None:
+        """Only for a job waiting on an approval; never more than the estimate it showed (a stale tab or a
+        client's larger numbers are capped)."""
         need = next((n for n in job.get("needs") or [] if n["id"] == "astra_approval"), None)
-        est = (need or {}).get("estimate") or approval_estimate(m)
-        calls, toks = req.get("calls", est["calls"]), req.get("input_tokens", est["input_tokens"])
+        if job["state"] != NEEDS_YOU or need is None:
+            return f"approve: {m} is not waiting for an Astra approval ({job['state']})"
+        est = need.get("estimate") or approval_estimate(m)
+        calls = min(req.get("calls", est["calls"]), est["calls"])
+        toks = min(req.get("input_tokens", est["input_tokens"]), est["input_tokens"])
         astra_approval.save(m, calls, toks, est, by=req.get("by") or "?")
         self.log(f"{m}: Astra approved up to {calls} calls / {toks} input tokens")
-        if job["state"] == NEEDS_YOU:
-            self.move(job, QUEUED, "Astra approved")
+        self.clear_needs(job, ["astra_approval"], "Astra approved")
         return None
 
     def req_confirm(self, req: dict, m: str, job: dict) -> str | None:
         job.setdefault("confirmed", {}).update({i: state.now() for i in req["items"]})
-        if job["state"] == NEEDS_YOU:
-            self.move(job, QUEUED, f"confirmed {', '.join(req['items'])}")
-        else:
+        if not self.clear_needs(job, req["items"], f"confirmed {', '.join(req['items'])}"):
             self.save(job)
         return None
+
+    def clear_needs(self, job: dict, ids: list[str], note: str) -> bool:
+        """A needs-you job loses the needs `ids` (what the request dealt with) and is queued once none is
+        left. False (nothing changed) when it is not waiting on any of them."""
+        needs = job.get("needs") or []
+        left = [n for n in needs if n["id"] not in ids]
+        if job["state"] != NEEDS_YOU or len(left) == len(needs):
+            return False
+        if left:
+            job["needs"] = left
+            self.log(f"{job['match']}: {note}; still needs {', '.join(n['id'] for n in left)}")
+            self.save(job)
+        else:
+            self.move(job, QUEUED, note)
+        return True
 
     def req_retry(self, req: dict, m: str, job: dict) -> str | None:
         if job["state"] == RUNNING:
@@ -227,13 +302,12 @@ class Worker:
             ids = state.need_ids(job)
             if job["state"] == WAITING_CREDITS and job.get("wait_until") and now.isoformat() >= job["wait_until"]:
                 self.move(job, QUEUED, "credits should have refreshed")
-            elif job["state"] == NEEDS_YOU and ids == ["calibration"] and \
-                    calib_status.state(job["match"]) == calib_status.READY:
+            elif job["state"] == NEEDS_YOU and ids == ["calibration"] and calibration_ready(job):
                 self.move(job, QUEUED, "calibration confirmed", phase=PHASE_LOCAL)
             elif job["state"] == NEEDS_YOU and ids == ["astra_login"] and \
                     time.time() - self.login_checked.get(job["match"], 0) > LOGIN_RECHECK_S:
                 self.login_checked[job["match"]] = time.time()
-                if self.login_check()[0]:
+                if self.login_ok()[0]:
                     self.move(job, QUEUED, "codex login works again")
 
     def next_job(self) -> dict | None:
@@ -249,7 +323,7 @@ class Worker:
         if phase == PHASE_GATE:
             return self.gate(job)
         if phase == PHASE_ASTRA and pending_astra(m):
-            ok, why = self.login_check()
+            ok, why = self.login_ok()
             if not ok:
                 self.login_checked[m] = time.time()
                 return self.move(job, NEEDS_YOU, why, phase=PHASE_GATE, needs=["astra_login"])
@@ -268,8 +342,8 @@ class Worker:
 
     def command(self, job: dict) -> list[str]:
         m, run = job["match"], [self.python, str(self.run_py)]
-        if job["phase"] == PHASE_NEW:
-            return [*run, "new", "--video", job["video"], "--match-id", m,
+        if job["phase"] == PHASE_NEW:     # --resume: a `new` stopped by a restart finishes (its own config kept)
+            return [*run, "new", "--video", job["video"], "--match-id", m, "--resume",
                     *(["--title", job["title"]] if job.get("title") else [])]
         if job["phase"] == PHASE_CALIB:
             return [self.python, str(self.calib_ai_py), "propose", "--match", m]
@@ -290,8 +364,12 @@ class Worker:
             run = None          # another run.py's record: not ours
         tail = self.log_tail(job)
         est = approval_estimate(m, run) if rc == astra_approval.NEEDS_APPROVAL else None
+        astra_failed = phase == PHASE_ASTRA and rc not in (0, outcome.RC_QUOTA, astra_approval.NEEDS_APPROVAL) \
+            and (run or {}).get("failed_stage") in [s["name"] for s in stages(m) if s["kind"] == "astra"]
+        if phase == PHASE_LOCAL:
+            job["calib_accept"] = None      # a `run` past a poor calibration covers one local phase
         d = outcome.after_phase(job, phase, rc, run, tail, estimate=est, calib=calib_status.state(m),
-                                proposal=calib_status.proposal(m))
+                                proposal=calib_status.proposal(m), login=self.login_ok() if astra_failed else None)
         if phase == PHASE_NEW and rc == 0:
             run = {"stages": [{"stage": "new", "started_at": job.get("phase_started_at"),
                                "ended_at": state.now(), "rc": 0}]}
@@ -320,8 +398,10 @@ class Worker:
         with open(logp, "w") as logf:
             logf.write(f"# {' '.join(cmd)}\n")
             logf.flush()
+            # the calibration quality gate (calib_status.GATE_ENV) is on unless a person said go on (`run`)
+            env = {**os.environ, calib_status.GATE_ENV: "0" if job.get("calib_accept") else "1"}
             self.proc = subprocess.Popen(cmd, cwd=ROOT, stdout=logf, stderr=subprocess.STDOUT,
-                                         stdin=subprocess.DEVNULL, start_new_session=True)
+                                         stdin=subprocess.DEVNULL, start_new_session=True, env=env)
             self.move(job, RUNNING, " ".join(cmd[2:]), log=rel(logp), pid=self.proc.pid,
                       phase_started_at=state.now())
             last = 0.0

@@ -66,6 +66,9 @@ NEEDS = {
 # `calibration` with an AI proposal to check (its "proposal": calib_status.proposal()); the confirmation is the
 # points file's "status": "confirmed" (web/calibrate.html), not a `confirm` request
 CALIBRATION_PROPOSED_TEXT = "Check and confirm the AI's court points (no earlier match has the same camera)"
+# `calibration` with "quality": the calibrate stage's fit failed the unattended gate (calib_status.quality_problems,
+# in "error"); it leaves when the points file changes (refined / confirmed again) or on `run` (go on as it is)
+CALIBRATION_QUALITY_TEXT = "Check the court calibration: the fit looks poor (fix the points, or Run to go on as it is)"
 CONFIRM_ITEMS = ("players", "facts")       # what a `confirm` request may confirm (needed before Astra)
 
 TEST_PREFIX = "zz-test-"                   # temporary test matches (scripts/test.sh TEMP_PREFIX): never the live worker's
