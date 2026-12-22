@@ -42,6 +42,7 @@ sys.path.insert(0, str(Path(__file__).resolve().parent))
 import artefacts  # noqa: E402
 import calib_ai_answer as A  # noqa: E402
 import calib_setup as CS  # noqa: E402
+import calib_status  # noqa: E402
 import calibrate as CAL  # noqa: E402
 import claude_cli  # noqa: E402
 import config as C  # noqa: E402
@@ -214,14 +215,8 @@ def score(match: str, bg: np.ndarray, points: dict, drift: bool) -> tuple[dict, 
 # ------------------------------------------------------------------------------ propose
 def existing_status(match: str) -> str | None:
     """The status of data/<m>/calibration_points.json: None when absent, 'confirmed' for a file
-    without status (clicked by a person before statuses existed)."""
-    p = artefacts.artefact(match, "calibration_points")
-    if not p.exists():
-        return None
-    try:
-        return json.loads(p.read_text()).get("status", CS.CONFIRMED)
-    except (json.JSONDecodeError, AttributeError):
-        return CS.CONFIRMED
+    without status (clicked by a person before statuses existed). calib_status.points_status."""
+    return calib_status.points_status(match)
 
 
 def answer_path(match: str, key: str) -> Path:

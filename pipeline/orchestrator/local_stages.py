@@ -8,6 +8,7 @@ import subprocess
 from pathlib import Path
 
 import artefacts
+import calib_status
 import config as C
 import media  # ffmpeg / ffprobe (standard library only)
 import progress
@@ -75,10 +76,16 @@ def make_proxies(m: str, dry: bool = False) -> int:
 
 def run_calibrate(m: str, dry: bool = False) -> int:
     """Guides (clicked points newer than the guides win; else a same-camera match) ->
-    calibrate.py. Exit 2 with instructions when neither exists."""
+    calibrate.py. Exit 2 with instructions when neither exists, or when the points are an AI proposal
+    nobody has confirmed yet (the worker waits for the confirmation: docs/WORKER.md)."""
     guides, points = artefacts.artefact(m, "calibration_guides"), artefacts.artefact(m, "calibration_points")
     steps = []
-    if points.exists() and (not guides.exists() or points.stat().st_mtime > guides.stat().st_mtime):
+    newer = points.exists() and (not guides.exists() or points.stat().st_mtime > guides.stat().st_mtime)
+    if newer and calib_status.points_status(m) == calib_status.PROPOSED:
+        print(f"  {rel(points)} is the AI's proposal (pipeline/calib_ai.py), not confirmed yet")
+        print_calibration_help(m)
+        return 2
+    if newer:
         steps.append([PY, "pipeline/calib_setup.py", "guides", "--match", m])
     elif points.exists():
         print(f"  {rel(points)} is older than {rel(guides)}: keeping the guides (touch the points file to use them)")
@@ -100,13 +107,16 @@ def run_calibrate(m: str, dry: bool = False) -> int:
 
 def print_calibration_help(m: str) -> None:
     print(f"""
-Calibration needs the court landmarks once per camera position. Either:
-  * in the browser: `node src/server.js`, open http://localhost:3000/calibrate.html?match={m},
-    click the visible landmarks on the background still and press Save; or
-  * by hand / as an agent: look at work/{m}/calib/background.jpg and write
+Calibration needs the court landmarks once per camera position (docs/CALIBRATION.md "New match"):
+  1. AI first pass: python3 pipeline/calib_ai.py propose --match {m}
+     (one Claude call, ~1 min; the worker runs it by itself) writes data/{m}/calibration_points.json
+     with "status": "proposed";
+  2. a person confirms or refines it: `node src/server.js`, open http://localhost:3000/calibrate.html?match={m},
+     drag / add / remove points and press Confirm points (or, without the AI pass, click the visible landmarks);
+  * or by hand / as an agent: look at work/{m}/calib/background.jpg and write
     data/{m}/calibration_points.json = {{"image_size": [w, h], "points": {{"far_left_corner": [u, v], ...}}}}
     (names: pipeline/calib_setup.py LANDMARKS; >= 4, not all on one line; raw source pixels).
-Then: python3 pipeline/run.py calibrate --match {m}""")
+Then: python3 pipeline/run.py calibrate --match {m} (the worker continues by itself once the points are confirmed)""")
 
 
 def probe(video: Path) -> dict:

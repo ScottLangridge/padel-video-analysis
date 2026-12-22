@@ -76,7 +76,8 @@ the guide part:
 - **Same camera (automatic)**: `calib_setup.py reuse` takes every match with guides and a
   calibration and the same image size, newest first, refines its guide lines on the new
   background (`calibrate.detect_landmarks`) and measures how far the landmarks are from where the
-  OLD homography puts them. Every line found (inlier fraction >= 0.5) and <= 3 px RMS: same camera
+  OLD homography puts them. Every line found (inlier fraction >= 0.5; the side-wall floor edges >= 0.35, since
+  2026-12-22: court3's own 3-minute excerpt gave 0.44 on the left wall at 1.4 px RMS) and <= 3 px RMS: same camera
   position; <= 6 px RMS (max 12): camera nudged, the guides still lie within their bands. Either way
   the old guides are copied (video and check times updated) and `calibrate.py` refits everything on
   the new video. On court7's own footage: 0.99 px RMS; shifted by 4 px: accepted as nudged (4.8 px);
@@ -107,7 +108,9 @@ the guide part:
      dropped points with the reason, notes, score). A bad score is saved too: the person refines it.
      A file a person clicked or confirmed is never replaced (`--force` to). Exit 0 when a proposal was
      written, 2 when not (no background, Claude failed, human points present).
-  `calib_setup.py guides` (and so `run.py calibrate`) **refuses a proposal** until it is confirmed
+  The worker (docs/WORKER.md "Calibration") runs this pass by itself after `new` when reuse failed, then
+  waits for the confirmation.
+  `calib_setup.py guides` (and so `run.py calibrate`, which then exits 2) **refuses a proposal** until it is confirmed
   (`--accept-proposed` overrides, for tests). Then a person opens the calibration page (below): the
   proposal's points are pre-placed (dashed rings, "AI" in the list) with its score and notes; drag a
   point that is off, click to add, ✕ / Del to remove, then **Confirm points** (saves

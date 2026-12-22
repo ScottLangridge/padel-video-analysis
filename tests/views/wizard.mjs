@@ -23,7 +23,17 @@ check(c.prepare.state === "done" && c.facts.state === "ready" && c.process.state
 check(/players · 42 % \(25\/60 chunks\) · about 48 min left/.test(c.process.text), `live line: ${c.process.text}`);
 c = byId(steps({ ...base, job: job({ state: "needs_you", phase: "local", needs: [{ id: "calibration", text: "Calibrate the court" }] }),
   files: { ...base.files, calibration_points: { status: "proposed" } } }));
-check(c.calibration.state === "needs" && /proposed/.test(c.calibration.text), "needs calibration: an AI proposal to confirm");
+check(c.calibration.state === "needs" && /The AI placed the court points/.test(c.calibration.text), "needs calibration: an AI proposal to confirm");
+c = byId(steps({ ...base, job: job({ state: "needs_you", phase: "local", needs: [{ id: "calibration", text: "Check", proposal: { ok: false, why: "far_T far off", rms_px: 4.1, points: 9 } }] }),
+  files: { ...base.files, calibration_points: { status: "proposed", points: 9 } } }));
+check(c.calibration.text === "The AI placed 9 court points. Check it closely: far_T far off. Check them and confirm.", `proposal score: ${c.calibration.text}`);
+c = byId(steps({ ...base, job: job({ state: "needs_you", phase: "local", needs: [{ id: "calibration", text: "Calibrate", error: "claude timed out" }] }) }));
+check(c.calibration.state === "needs" && /AI pass failed: claude timed out/.test(c.calibration.text), "AI pass failed: place the points");
+c = byId(steps({ ...base, job: job({ state: "needs_you", phase: "local", needs: [{ id: "calibration", text: "Check" }] }),
+  files: { ...base.files, calibration_points: { status: "confirmed" } } }));
+check(c.calibration.state === "sent", "confirmed on the page, the worker has not noticed yet: sent");
+c = byId(steps({ ...base, job: job({ phase: "calib" }) }));
+check(c.calibration.state === "running" && c.prepare.state === "done" && c.process.state === "waiting", "the AI pass runs");
 check(currentStep(steps({ ...base, job: job({ state: "needs_you", needs: [{ id: "calibration" }] }) })) === "calibration", "the open step is the one that needs you");
 c = byId(steps({ ...base, job: job({ phase: "gate" }), files: { ...base.files, calibration: true, calibration_points: { status: "confirmed" } } }));
 check(c.calibration.state === "done" && /Confirmed/.test(c.calibration.text), "calibration confirmed on the page");

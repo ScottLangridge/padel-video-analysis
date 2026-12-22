@@ -51,9 +51,9 @@ QUEUED, RUNNING, NEEDS_YOU, WAITING_CREDITS, DONE, FAILED, CANCELLED = (
 STATES = (QUEUED, RUNNING, NEEDS_YOU, WAITING_CREDITS, DONE, FAILED, CANCELLED)
 ACTIVE = (QUEUED, RUNNING, WAITING_CREDITS)     # the worker will run it without anyone's help
 
-# phases of a job, in order: `run.py new`, `run.py all --no-astra`, the gate (no subprocess), `run.py all
-# --use-approval` (Astra, ball, shots, fuse)
-PHASE_NEW, PHASE_LOCAL, PHASE_GATE, PHASE_ASTRA, PHASE_END = "new", "local", "gate", "astra", "end"
+# phases of a job, in order: `run.py new`, `calib_ai.py propose` (only when no calibration could be reused),
+# `run.py all --no-astra`, the gate (no subprocess), `run.py all --use-approval` (Astra, ball, shots, fuse)
+PHASE_NEW, PHASE_CALIB, PHASE_LOCAL, PHASE_GATE, PHASE_ASTRA, PHASE_END = "new", "calib", "local", "gate", "astra", "end"
 
 # needs-you reasons: id -> what the phone and the web say
 NEEDS = {
@@ -63,6 +63,9 @@ NEEDS = {
     "astra_approval": "Approve the Astra spend",
     "astra_login": "Astra login expired: run `docker compose run --rm pipeline codex login --device-auth`",
 }
+# `calibration` with an AI proposal to check (its "proposal": calib_status.proposal()); the confirmation is the
+# points file's "status": "confirmed" (web/calibrate.html), not a `confirm` request
+CALIBRATION_PROPOSED_TEXT = "Check and confirm the AI's court points (no earlier match has the same camera)"
 CONFIRM_ITEMS = ("players", "facts")       # what a `confirm` request may confirm (needed before Astra)
 
 TEST_PREFIX = "zz-test-"                   # temporary test matches (scripts/test.sh TEMP_PREFIX): never the live worker's

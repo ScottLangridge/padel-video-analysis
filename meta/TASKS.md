@@ -23,9 +23,12 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 - [ ] Check Highlights / Momentum / Serves on match-only data in the browser (they read `rallies()` = points, so practice is already out).
 
 ## Web: Add match wizard (2026-12-22, branch am-web)
-- [ ] Worker integration: run the AI calibration proposal (`calib_ai.py propose`) in the worker and set needs
-  `calibration` until the page saves `status: confirmed` (or record `confirmed.calibration`); the wizard's
-  calibration card already reads both (`web/js/jobs/status.js steps`, TODO there).
+- [x] Worker integration of the AI calibration (branch am-integrate, 2026-12-22): phase `calib`, needs `calibration`
+  with the proposal's score, the points file's status is the confirmation (docs/WORKER.md "Calibration").
+- [ ] calibrate.html: after Confirm points the proposal card still says "Proposed by the AI: needs your
+  confirmation" until the page is reloaded (the message below it is right).
+- [ ] The wizard cannot show the proxy video in Playwright's headless Chromium (no H.264): the facts form's video
+  and the app say "proxy not available" there; check on a phone that real browsers play it.
 - [ ] Player check: a mix-up of identities (two players swapped in players.json) has no fix in the web; today the
   card says "do not confirm". Needs a pipeline-side way to swap ids (players.json naming / an override).
 - [ ] Facts entered after the local phase make every stage that reads `match_config.json` stale (activity, players
@@ -62,12 +65,10 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 - Feature ideas not yet planned: meta/IDEAS.md.
 
 ## Pipeline
-- [ ] Add-match wizard, calibration (branch am-calib-ai, 2026-12-22): the worker calls `calib_ai.propose(match)`
-  (or `pipeline/calib_ai.py propose --match M`) when `calib_setup.py reuse` fails, and the Confirm on
-  calibrate.html (status `confirmed`) triggers `run.py calibrate` + the rest; today a person runs it. The page's
-  Confirm is a write, refused from the tailnet until the server's loopback-only write rule changes (web agent).
-  `orchestrator/local_stages.print_calibration_help` and `run.py new`'s hint still only mention clicking: add the
-  AI pass when the worker lands (left alone here to avoid clashing with the worker branch).
+- [x] Add-match wizard, calibration: the worker runs `calib_ai.py propose` when reuse fails and continues once
+  calibrate.html confirms; `print_calibration_help` mentions the AI pass (branch am-integrate, 2026-12-22).
+- [ ] Same-camera reuse: the side-wall inlier threshold was lowered to 0.35 (court3's own excerpt failed at 0.44);
+  re-measure the reuse acceptance on more footage (court7 excerpt, a nudged camera) when a third match arrives.
 - [ ] The claude CLI in the Docker image (2.1.353, seeded credential) is checked only in a throwaway image; run one
   `calib_ai.py propose` in `docker compose run --rm pipeline` after the next image build. Watch for the container's
   token refresh invalidating the host's login (the copy refreshes on its own; scottcast lives with this).

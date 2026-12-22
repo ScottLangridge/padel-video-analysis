@@ -667,3 +667,23 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
   (45). `scripts/test.sh` all 68 suites pass. UI snapshots (worktree, baseline of 2026-12-19): 70 text + pixel
   differences, all expected: "+ Add match" in every header, the court7 Pipeline tab's Worker section, and a
   Court 3 switcher option (data newer than the baseline); logs identical. Baselines NOT re-recorded (needs Scott).
+
+## 2026-12-22 Add-match wizard: integration, AI calibration in the worker, end-to-end run (Claude subagent; branch am-integrate)
+
+- Worker: after `new`, a match without reusable guides goes to phase `calib` (`calib_ai.py propose`, one Claude
+  call), then needs you `calibration` with the proposal's score (`{ok, why, rms_px, points}`) or the AI's error.
+  The confirmation is one mechanism, the points file's `status` (`pipeline/calib_status.py`, read by the worker's
+  wake-up, the calibrate stage and calib_ai; no `confirm` item). The calibrate stage exits 2 (not 1) on an
+  unconfirmed proposal, so the job waits instead of failing. Wizard card: running / score / AI error / "sent"
+  between Confirm and the worker noticing. docs/WORKER.md "Calibration".
+- End to end (host worker with the main .venv, worktree server on :3002, `PADEL_NOTIFY=0`, Playwright through
+  the wizard; 3-min stream-copied excerpt of court3 from 20:00): upload 94 MB in 0.4 s, worker took it in 3 s;
+  `new` 53-59 s; reuse against court3 FAILED on the first run (left side wall inlier 0.44 < 0.5 at 1.36 px RMS)
+  so the AI path ran: calib_ai 29 s (answer 18 s, 10.9k tokens), score ok (fit 1.08 px, drift 0.38 px); Confirm
+  on calibrate.html picked up within 2 s; calibrate 21 s, activity 10 s, players 2 min (4 chunks), facts +
+  players confirmed in the wizard, stopped at the Astra approval (4 calls, 213k tokens; not approved, no Astra
+  call). Fix: side-wall edges need inliers >= 0.35 (others still 0.5); on the excerpt's background: same camera
+  accepted (1.36 px), mirrored / shifted 12 px: lines not found, shifted 8 px: refused (8.3 px RMS). Second
+  upload: reuse accepted, no human calibration step, `new` -> players -> gate in 3 min 5 s.
+- Small fixes found on the way: the wizard printed "null" in the analysis card (`replaceChildren` with a null
+  child), "about under a minute left", calibrate.html's confirm message now points back to the wizard.

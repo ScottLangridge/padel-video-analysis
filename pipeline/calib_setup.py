@@ -7,7 +7,8 @@ pipeline/calibrate.py (docs/CALIBRATION.md), without placing guide lines by hand
   reuse   same camera as an earlier match? For each match with guides + calibration and the same
           image size (newest first): refine its guide lines on this match's background
           (calibrate.detect_landmarks) and compare the landmarks with where the OLD homography puts
-          them. Accepted when every line is found (inliers >= MIN_INLIER_FRAC) and the RMS
+          them. Accepted when every line is found (inliers >= MIN_INLIER_FRAC, side walls
+          MIN_INLIER_FRAC_SIDE) and the RMS
           distance is <= REUSE_RMS_PX (max <= REUSE_MAX_PX; <= SAME_RMS_PX: same position, else
           nudged): the old guides are copied (video and check times updated) and calibrate.py
           refits everything on this match. Report: work/<m>/calib/reuse.json.
@@ -47,13 +48,17 @@ import jsonio  # noqa: E402
 BG_FRAMES = 15
 N_STILLS = 4
 MIN_INLIER_FRAC = 0.5
+# the side-wall floor edges (wide band, glass reflections, players' shadows) are found on fewer samples even on
+# the same camera: court3's own 3-min excerpt (2026-12-22) gave left_side 0.44 at 1.36 px RMS; calib_ai.py
+# OK_MIN_INLIER notes ~0.45-0.6 on good fits. The RMS limits below still refuse a moved camera.
+MIN_INLIER_FRAC_SIDE = 0.35
+SIDE_LINES = ("left_side", "right_side")
 SAME_RMS_PX = 3.0           # landmarks this close to the old homography: same camera position
 REUSE_RMS_PX = 6.0          # up to here (lines found within their bands): camera nudged, guides still fit
 REUSE_MAX_PX = 12.0
 MIN_LINE_PX = 60.0          # a projected line shorter than this inside the frame is not a guide
 EDGE_MARGIN_PX = 4.0
-# calibration_points.json "status" (absent in files saved before 2026-12-22: confirmed by whoever clicked them)
-PROPOSED, CONFIRMED = "proposed", "confirmed"
+from calib_status import CONFIRMED, PROPOSED  # noqa: E402,F401  (calibration_points.json "status"; re-exported)
 
 # court lines: name -> (kind, axis, value, (lo, hi) along the other axis, band px). Kinds as in
 # calibrate.refine_line: white paint, dark net cable, edge = floor / wall boundary.
@@ -173,8 +178,10 @@ def try_reuse(match: str, other: str, bg: np.ndarray) -> dict:
                old_rms_px=cal.get("reprojection_error_px"))
     limit = max(REUSE_RMS_PX, 2 * float(cal.get("reprojection_error_px") or 0))
     same = rms <= max(SAME_RMS_PX, 2 * float(cal.get("reprojection_error_px") or 0))
-    if min(frac.values()) < MIN_INLIER_FRAC:
-        res["why"] = f"weak line fits (inlier fraction {min(frac.values())} < {MIN_INLIER_FRAC})"
+    weak = {k: f for k, f in frac.items() if f < (MIN_INLIER_FRAC_SIDE if k in SIDE_LINES else MIN_INLIER_FRAC)}
+    if weak:
+        res["why"] = (f"weak line fits ({', '.join(f'{k} {f}' for k, f in weak.items())}; need >= {MIN_INLIER_FRAC}, "
+                      f"side walls >= {MIN_INLIER_FRAC_SIDE})")
     elif rms > limit or max(errs.values()) > REUSE_MAX_PX:
         res["why"] = f"landmarks {rms:.1f} px RMS (max {max(errs.values()):.1f}) from {other}'s homography: camera moved"
     else:
