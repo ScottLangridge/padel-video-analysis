@@ -91,7 +91,7 @@ The web app reads, per match, `work/<m>/job.json` (written only by the worker, a
 ```
 
 - `needs[]`: `{"id", "text"}` (+ `estimate` for `astra_approval`: `calls`, `input_tokens`, `output_tokens`,
-  `rows[]` per Astra stage). The texts are `jobs/contract.py` `NEEDS`.
+  `usd_api_equivalent`: rough dollars at API list prices, `rows[]` per Astra stage). The texts are `jobs/contract.py` `NEEDS`.
 - `live` is rewritten every 10 s while running (null otherwise). `percent`/`done`/`total` only for stages
   that report progress; `eta_s` null when unknown.
 - `error.log` / `log`: tail these for the log view.

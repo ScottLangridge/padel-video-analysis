@@ -1,7 +1,7 @@
 // Padel Video Coach dev server. No dependencies.
 //
 //   node src/server.js          (PORT, HOST env vars optional; default 3000 on 127.0.0.1)
-//   HOST=0.0.0.0 node src/server.js   opt in to serving the LAN (read-only for other hosts);
+//   HOST=0.0.0.0 node src/server.js   opt in to serving the LAN (writes from LAN / tailnet devices, src/lib/policy.js);
 //                               the Docker `web` service (compose.yaml) runs this way, with host networking
 //
 // Routes
@@ -18,12 +18,13 @@
 //                                   coverage, Astra usage; without match: the matches with a config
 //   PUT   /data/<id>/calibration_points.json  court landmarks clicked in /calibrate.html
 //                                   ({image_size: [w, h], points: {name: [u, v]}}; needs match_config.json)
+//   /api/matches                    src/api/matches.js (also matches still being processed)
+//   /api/uploads/**                 src/api/uploads.js (chunked, resumable video upload -> `new` request)
+//   /api/jobs/**                    src/api/jobs.js (worker job status, requests, match facts, player check)
 //
 // Every static route supports HEAD, HTTP Range (206) and If-Modified-Since (304), so
 // <video> can seek and reloads don't re-download big JSON.
-// Requests whose Host header is not a loopback name are refused (DNS-rebinding guard),
-// unless HOST opts in to the LAN. Writes need a loopback client, a loopback Host, a
-// same-origin (or absent) Origin and Content-Type: application/json.
+// Who may read and write: src/lib/policy.js (one place; docs/WEB.md "Who may write").
 "use strict";
 const http = require("node:http");
 const { execFile } = require("node:child_process");
@@ -31,51 +32,20 @@ const crypto = require("node:crypto");
 const fs = require("node:fs");
 const fsp = require("node:fs/promises");
 const path = require("node:path");
+const { TYPES, send, readJsonBody } = require("./lib/http.js");
+const { REPO, MATCH_ID, exists, atomicWrite, withLock } = require("./lib/files.js");
+const { HOST, LAN, hostAllowed, writeRefused } = require("./lib/policy.js");
+const matchesApi = require("./api/matches.js");
+const uploadsApi = require("./api/uploads.js");
+const jobsApi = require("./api/jobs.js");
 
 const PORT = Number(process.env.PORT) || 3000;
-const HOST = process.env.HOST || "127.0.0.1";
-const LAN = !["127.0.0.1", "localhost", "::1"].includes(HOST);
-const REPO = path.resolve(__dirname, "..");
 const MOUNTS = [
   // [url prefix, directory]; first match wins, so "/" goes last.
   ["/data/", path.join(REPO, "data")],
   ["/work/", path.join(REPO, "work")],
   ["/", path.join(REPO, "web")],
 ];
-const MATCH_ID = /^[a-z0-9][a-z0-9_-]*$/;
-const MAX_BODY = 4 * 1024 * 1024;
-
-const TYPES = {
-  ".html": "text/html; charset=utf-8",
-  ".js": "text/javascript; charset=utf-8",
-  ".mjs": "text/javascript; charset=utf-8",
-  ".css": "text/css; charset=utf-8",
-  ".json": "application/json; charset=utf-8",
-  ".svg": "image/svg+xml",
-  ".png": "image/png",
-  ".jpg": "image/jpeg",
-  ".jpeg": "image/jpeg",
-  ".webp": "image/webp",
-  ".ico": "image/x-icon",
-  ".mp4": "video/mp4",
-  ".webm": "video/webm",
-  ".csv": "text/csv; charset=utf-8",
-  ".txt": "text/plain; charset=utf-8",
-  ".md": "text/markdown; charset=utf-8",
-  ".wav": "audio/wav",
-  ".woff2": "font/woff2",
-};
-
-function send(res, status, body, headers = {}) {
-  const buf = typeof body === "string" || Buffer.isBuffer(body) ? body : JSON.stringify(body);
-  res.writeHead(status, {
-    "Content-Type": typeof body === "object" && !Buffer.isBuffer(body) ? TYPES[".json"] : "text/plain; charset=utf-8",
-    "Content-Length": Buffer.byteLength(buf),
-    ...headers,
-  });
-  res.end(buf);
-}
-
 /** Map a URL path to a file inside one of the mounts, or null if it escapes the mount. */
 function resolvePath(urlPath) {
   for (const [prefix, dir] of MOUNTS) {
@@ -151,90 +121,19 @@ async function serveStatic(req, res, urlPath) {
   stream.pipe(res);
 }
 
-const exists = (file) => fsp.access(file).then(() => true, () => false);
-
 /**
- * GET / HEAD of data/<id>/overrides.json: the file, or 204 when the match exists but nobody has
+ * GET / HEAD of data/<id>/overrides.json: the file, or 204 when the match exists (match.json, or
+ * match_config.json while it is being processed: the wizard names the players) but nobody has
  * corrected anything yet (the app then applies no override layer, without a failed request).
  */
 async function readOverrides(req, res, id, urlPath) {
   const dir = path.join(REPO, "data", id);
-  if (MATCH_ID.test(id) && !(await exists(path.join(dir, "overrides.json"))) && await exists(path.join(dir, "match.json"))) {
+  if (MATCH_ID.test(id) && !(await exists(path.join(dir, "overrides.json"))) 
+      && (await exists(path.join(dir, "match.json")) || await exists(path.join(dir, "match_config.json")))) {
     res.writeHead(204, { "Cache-Control": "no-cache" });
     return res.end();
   }
   return serveStatic(req, res, urlPath);
-}
-
-async function listMatches(res) {
-  // Only folders that hold a readable match.json are listed (a calibration-only folder is not a match).
-  const dataDir = path.join(REPO, "data");
-  const out = [];
-  let dirs = [];
-  try { dirs = await fsp.readdir(dataDir, { withFileTypes: true }); } catch { /* no data yet */ }
-  for (const d of dirs) {
-    if (!d.isDirectory() || !MATCH_ID.test(d.name)) continue;
-    try {
-      const m = JSON.parse(await fsp.readFile(path.join(dataDir, d.name, "match.json"), "utf8"));
-      out.push({
-        id: d.name,
-        title: m.title ?? d.name,
-        recorded_at: m.recorded_at ?? null,
-        rallies: Array.isArray(m.rallies) ? m.rallies.length : null,
-        synthetic: Boolean(m.ext?.synthetic),
-        pipeline: await exists(path.join(dataDir, d.name, "match_config.json")),
-      });
-    } catch { /* no or broken match.json: skip */ }
-  }
-  // Real matches first (newest first), synthetic data last.
-  out.sort((a, b) => (a.synthetic - b.synthetic) || String(b.recorded_at).localeCompare(String(a.recorded_at)));
-  send(res, 200, out);
-}
-
-function isLoopback(req) {
-  const a = req.socket.remoteAddress || "";
-  return a === "127.0.0.1" || a === "::1" || a === "::ffff:127.0.0.1";
-}
-
-const LOOPBACK_NAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
-
-/** Host name (lower case, without port) of a Host header or an origin URL's host. */
-function hostName(host) {
-  const m = /^(\[[^\]]*\]|[^:]*)(?::\d+)?$/.exec(String(host ?? "").trim().toLowerCase());
-  return m ? m[1] : "";
-}
-
-/** DNS-rebinding guard: a page on evil.example resolving to 127.0.0.1 sends Host: evil.example. */
-function hostAllowed(req) {
-  return LAN || LOOPBACK_NAMES.has(hostName(req.headers.host));
-}
-
-/** Checks shared by PUT and PATCH. Returns an error [status, message] or null. */
-function writeRefused(req) {
-  if (!isLoopback(req) || !LOOPBACK_NAMES.has(hostName(req.headers.host))) {
-    return [403, "Changes can only be saved from localhost"];
-  }
-  const origin = req.headers.origin;
-  if (origin !== undefined) {
-    let o;
-    try { o = new URL(origin); } catch { return [403, "Bad Origin"]; }
-    if (o.host.toLowerCase() !== String(req.headers.host).toLowerCase()) return [403, "Cross-origin write refused"];
-  }
-  const type = String(req.headers["content-type"] ?? "").split(";")[0].trim().toLowerCase();
-  if (type !== "application/json") return [415, "Content-Type must be application/json"];
-  return null;
-}
-
-async function readJsonBody(req) {
-  const chunks = [];
-  let size = 0;
-  for await (const c of req) {
-    size += c.length;
-    if (size > MAX_BODY) return { error: [413, "Too large"] };
-    chunks.push(c);
-  }
-  try { return { body: JSON.parse(Buffer.concat(chunks).toString("utf8")) }; }
-  catch { return { error: [400, "Invalid JSON"] }; }
 }
 
 const etagOf = (text) => `"${crypto.createHash("sha1").update(text).digest("hex").slice(0, 20)}"`;
@@ -248,20 +147,9 @@ function mergeKeepNulls(target, patch) {
   return out;
 }
 
-// Writes to one match's overrides.json are serialised, so two quick edits cannot interleave.
-const locks = new Map();
-function withLock(id, fn) {
-  const prev = locks.get(id) ?? Promise.resolve();
-  const next = prev.then(fn, fn);
-  const tail = next.catch(() => {});
-  locks.set(id, tail);
-  tail.then(() => { if (locks.get(id) === tail) locks.delete(id); });
-  return next;
-}
-
 /**
  * The common start of a write to data/<id>/: refuse a cross-origin or non-JSON request, check the
- * match id and that data/<id>/<requires> exists, read the JSON body. Returns { dir, body }, or
+ * match id and that data/<id>/<requires> exists (one of them, for a list), read the JSON body. Returns { dir, body }, or
  * null once the error response is sent.
  */
 async function beginWrite(req, res, id, requires, missing) {
@@ -269,22 +157,16 @@ async function beginWrite(req, res, id, requires, missing) {
   if (refused) { send(res, ...refused); return null; }
   if (!MATCH_ID.test(id)) { send(res, 400, "Bad match id"); return null; }
   const dir = path.join(REPO, "data", id);
-  try { await fsp.access(path.join(dir, requires)); } catch { send(res, 404, missing); return null; }
+  const found = await Promise.all([requires].flat().map((f) => exists(path.join(dir, f))));
+  if (!found.some(Boolean)) { send(res, 404, missing); return null; }
   const { body, error } = await readJsonBody(req);
   if (error) { send(res, ...error); return null; }
   return { dir, body };
 }
 
-let tmpSeq = 0;   // atomicWrite's temp file counter
-/** Write dir/name atomically: a uniquely named temp file in the same folder, then rename. */
-async function atomicWrite(dir, name, text) {
-  const tmp = path.join(dir, `.${path.basename(name, ".json")}.${process.pid}.${++tmpSeq}.${crypto.randomBytes(4).toString("hex")}.tmp`);
-  await fsp.writeFile(tmp, text);
-  await fsp.rename(tmp, path.join(dir, name));
-}
-
 async function writeOverrides(req, res, id, method) {
-  const begun = await beginWrite(req, res, id, "match.json", "No such match");
+  // The wizard names the players before match.json exists: a match_config.json is enough.
+  const begun = await beginWrite(req, res, id, ["match.json", "match_config.json"], "No such match");
   if (!begun) return;
   const { dir, body } = begun;
   if (!body || typeof body !== "object" || Array.isArray(body)) return send(res, 400, "Expected an object");
@@ -400,7 +282,9 @@ const server = http.createServer(async (req, res) => {
     if (urlPath.includes("\0")) return send(res, 400, "Bad URL");
     if (!hostAllowed(req)) return send(res, 403, "Unknown Host");
 
-    if (urlPath === "/api/matches" && (req.method === "GET" || req.method === "HEAD")) return await listMatches(res);
+    if (urlPath === "/api/matches" && (req.method === "GET" || req.method === "HEAD")) return await matchesApi.list(res);
+    if (urlPath.startsWith("/api/uploads")) return await uploadsApi.handle(req, res, urlPath);
+    if (urlPath.startsWith("/api/jobs")) return await jobsApi.handle(req, res, urlPath);
     if (urlPath === "/api/status" && req.method === "GET") return await pipelineStatus(req, res, new URL(req.url, "http://x").searchParams.get("match"));
     const cp = /^\/data\/([^/]+)\/calibration_points\.json$/.exec(urlPath);
     if (cp && req.method === "PUT") return await writeCalibrationPoints(req, res, cp[1]);
@@ -419,5 +303,5 @@ server.listen(PORT, HOST, () => {
   const { address, port } = server.address();
   const shown = address.includes(":") ? `[${address}]` : address;
   console.log(`Padel Video Coach on http://${LAN ? shown : "localhost"}:${port}` +
-              (LAN ? "  (LAN: anyone on this network can read data/ and work/)" : ""));
+              (LAN ? "  (LAN: anyone on this network can read data/ and work/; LAN / tailnet devices can save, src/lib/policy.js)" : ""));
 });

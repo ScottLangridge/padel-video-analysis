@@ -12,9 +12,9 @@ x-app: &app
   build: .
   pull_policy: never           # local image: `docker compose pull` (~/scripts/docker/update-all.sh) skips it; rebuild with `docker compose build`
   init: true
-  # Host network: the server listens on every interface (HOST below): LAN/tailnet clients read only, writes are
-  # allowed only from a loopback client (src/server.js isLoopback), as with the old systemd unit. Published
-  # ports would make the host's own browser arrive from the bridge IP.
+  # Host network: the server listens on every interface (HOST below): LAN/tailnet clients read, and may write
+  # (corrections, uploads, worker requests) under the rules of src/lib/policy.js (docs/WEB.md "Who may write").
+  # Published ports would make every client arrive from the bridge IP.
   network_mode: host
   working_dir: ${PADEL_REPO:-${HOME}/repositories/padel-video-analysis}
   volumes:
