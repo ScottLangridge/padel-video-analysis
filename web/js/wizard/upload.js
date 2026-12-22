@@ -45,7 +45,7 @@ export async function uploadFile(file, { title, astra = true, onProgress = () =>
         received = res.body?.received ?? received;
         complete = Boolean(res.body?.complete);
         fails = 0;
-      } else if (res.status >= 500 || res.status === 408) throw new Error(res.text);
+      } else if ((res.status >= 500 && res.status !== 507) || res.status === 408) throw new Error(res.text);   // 507: disk full, stop
       else throw Object.assign(new Error(res.body?.error ?? res.text), { fatal: true });
     } catch (e) {
       if (e.fatal || e.name === "AbortError") throw e;
@@ -62,6 +62,13 @@ export async function uploadFile(file, { title, astra = true, onProgress = () =>
   const done = await json(await post(`/api/uploads/${up.id}/submit`, { title: title || undefined, astra }));
   if (!done.ok) throw new Error(done.body?.error ?? done.text);
   return done.body;
+}
+
+/** Send a complete upload to the worker again, after it refused it (e.g. another match was running). */
+export async function resubmit(id, { fetchImpl = globalThis.fetch } = {}) {
+  const r = await json(await fetchImpl(`/api/uploads/${encodeURIComponent(id)}/submit`, { method: "POST", headers: { "Content-Type": "application/json" }, body: "{}" }));
+  if (!r.ok) throw new Error(r.body?.error ?? r.text);
+  return r.body;
 }
 
 /** Poll the upload until the worker has named its match: resolves {match} or {error}. */

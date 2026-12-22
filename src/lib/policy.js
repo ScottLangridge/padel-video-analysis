@@ -6,13 +6,19 @@
 // Writes (PUT / PATCH / POST: corrections, calibration points, match facts, worker requests,
 // uploads) are allowed from any device on the LAN or the tailnet (Scott, 2026-12-22: everything
 // a match needs happens in the web app, from the phone too). A write needs:
+//   * no Tailscale-Funnel-Request header: a request that came in through a Tailscale Funnel came from the
+//     public internet, whatever address it arrives from.
 //   * a client address on a private network: loopback, 10/8, 172.16/12, 192.168/16, the tailnet's
 //     100.64/10, link-local, IPv6 ULA / link-local. A public client is refused even if the port is
-//     ever forwarded.
+//     ever forwarded. A reverse proxy on this machine (Caddy, `tailscale serve`) connects from loopback
+//     for every client, so a request carrying X-Forwarded-For, Forwarded or X-Real-IP is refused,
+//     unless $WRITE_TRUST_PROXY=1: then a private peer is taken to be a trusted proxy and the
+//     client is the last X-Forwarded-For entry (the address that proxy saw), which must be private.
 //   * a Host that cannot be a DNS-rebinding page: a loopback name, an IP literal, a single-label name
 //     (`homeserver`, MagicDNS / LAN names) or a name under a private suffix (WRITE_HOST_SUFFIXES, or
 //     $WRITE_HOSTS: comma-separated names, ".suffix" entries match subdomains). A public name such as
-//     evil.example that resolves to this machine is refused.
+//     evil.example that resolves to this machine is refused, and so is a *.ts.net name by default (a
+//     Funnel makes it public; add a tailnet-only one to $WRITE_HOSTS).
 //   * an Origin (when the browser sends one) equal to that Host, and no Sec-Fetch-Site: cross-site,
 //     so a page on another site cannot post here even from a trusted device.
 //   * the route's Content-Type (application/json; an upload chunk application/octet-stream), which a
@@ -25,7 +31,9 @@ const LAN = !["127.0.0.1", "localhost", "::1"].includes(HOST);
 
 const LOOPBACK_NAMES = new Set(["localhost", "127.0.0.1", "[::1]"]);
 /** Name suffixes nobody outside can register, so a rebinding page cannot have them. */
-const WRITE_HOST_SUFFIXES = [".homeserver", ".local", ".lan", ".home.arpa", ".internal", ".ts.net"];
+const WRITE_HOST_SUFFIXES = [".homeserver", ".local", ".lan", ".home.arpa", ".internal"];
+/** Headers a reverse proxy adds; the socket's peer is then the proxy, not the client. */
+const FORWARD_HEADERS = ["x-forwarded-for", "forwarded", "x-real-ip"];
 
 /** Host name (lower case, without port) of a Host header or an origin URL's host. */
 function hostName(host) {
@@ -56,6 +64,18 @@ function extraHosts() {
   return String(process.env.WRITE_HOSTS ?? "").split(",").map((s) => s.trim().toLowerCase()).filter(Boolean);
 }
 
+/**
+ * The client address a write is judged by: the socket's peer, or behind a trusted proxy ($WRITE_TRUST_PROXY)
+ * the last X-Forwarded-For entry. null when the request was proxied and the proxy is not trusted.
+ */
+function writeClient(req, trustProxy = /^(1|true|yes)$/i.test(process.env.WRITE_TRUST_PROXY ?? "")) {
+  const peer = req.socket?.remoteAddress ?? "";
+  if (!FORWARD_HEADERS.some((h) => req.headers[h] !== undefined)) return peer;
+  if (!trustProxy || !privateAddress(peer)) return null;
+  const xff = String(req.headers["x-forwarded-for"] ?? "").split(",").map((s) => s.trim()).filter(Boolean);
+  return xff.at(-1)?.replace(/^\[|\]$/g, "") ?? null;
+}
+
 /** May a write arrive under this Host name? (see the header) */
 function writeHostTrusted(name) {
   if (!name) return false;
@@ -71,7 +91,10 @@ function writeHostTrusted(name) {
  * `type`: the Content-Type the route takes.
  */
 function writeRefused(req, { type = "application/json" } = {}) {
-  if (!privateAddress(req.socket.remoteAddress)) return [403, "Changes are accepted only from the local network or the tailnet"];
+  if (req.headers["tailscale-funnel-request"] !== undefined) return [403, "Changes are not accepted through a Tailscale Funnel"];
+  const client = writeClient(req);
+  if (client === null) return [403, `Changes are not accepted through a reverse proxy unless WRITE_TRUST_PROXY is set (docs/WEB.md "Who may write")`];
+  if (!privateAddress(client)) return [403, "Changes are accepted only from the local network or the tailnet"];
   if (!writeHostTrusted(hostName(req.headers.host))) {
     return [403, `Changes are not accepted under the name ${hostName(req.headers.host) || "?"} (docs/WEB.md "Who may write")`];
   }
@@ -88,6 +111,6 @@ function writeRefused(req, { type = "application/json" } = {}) {
 }
 
 /** Who sent a request, for the worker's log (`by` of a request). */
-const clientLabel = (req) => `web ${String(req.socket.remoteAddress || "?").replace(/^::ffff:/, "")}`;
+const clientLabel = (req) => `web ${String(writeClient(req) || req.socket.remoteAddress || "?").replace(/^::ffff:/, "")}`;
 
-module.exports = { HOST, LAN, hostAllowed, writeRefused, privateAddress, writeHostTrusted, hostName, clientLabel };
+module.exports = { HOST, LAN, hostAllowed, writeRefused, writeClient, privateAddress, writeHostTrusted, hostName, clientLabel };

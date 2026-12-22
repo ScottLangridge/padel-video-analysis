@@ -95,6 +95,19 @@ export function calibrationText(job, cp) {
   return `Place the court points on the still.${n?.error ? ` (The AI pass failed: ${n.error})` : ""}`;
 }
 
+/**
+ * The two teams as the facts and players steps name them, from the line-up at the match start (`lineup` of
+ * GET /api/jobs/<m> or of the player check: {teams: {A, B}, near}; team A is the pair with P1, as fuse
+ * counts winner_team): {A, B, hint}. Before player tracking there is no line-up yet.
+ */
+export function teamsText(lineup, names = {}) {
+  if (!lineup?.teams) return { A: "P1's pair", B: "the other pair", hint: "Team A is the pair with P1; who partners whom is known after player tracking." };
+  const who = (ids) => ids.map((id) => names[id] ?? id).join(" + ");
+  const { A, B } = lineup.teams;
+  return { A: who(A), B: who(B),
+    hint: `Team A = ${who(A)}, team B = ${who(B)} (partners at the match start, from the player tracking)${lineup.near ? `; team ${lineup.near} starts at the near end` : ""}.` };
+}
+
 const PHASE_ORDER = ["new", "calib", "local", "gate", "astra", "end"];
 const past = (job, phase) => job && PHASE_ORDER.indexOf(job.phase) > PHASE_ORDER.indexOf(phase);
 const pendingConfirm = (st, item) => (st?.pending ?? []).some((r) => r.kind === "confirm" && r.items?.includes(item));

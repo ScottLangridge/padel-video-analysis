@@ -38,7 +38,12 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
   section (the baseline of 2026-12-19 also predates court3's data: its switcher option differs too).
 - [ ] Reads in LAN mode still accept any `Host` (a DNS-rebinding page can read data/ and work/); applying
   `policy.writeHostTrusted` to reads too would close it, if Scott never uses another name.
-- [ ] Uploads: abandoned `.part` files under `assets/uploads/` are never cleaned up (list: `GET /api/uploads`).
+- [x] Uploads: abandoned unfinished uploads expire after 7 days; the disk check counts every unfinished upload
+  (branch am-fix-web, 2026-12-22).
+- [ ] Pipeline-side: `run.py status --json` could report `calibration.points_status` itself (calib_status.py);
+  the web server adds it today (src/server.js pipelineStatus).
+- [ ] A Caddy route `padel.homeserver` (needs `WRITE_TRUST_PROXY=1` on the `web` service; docs/WEB.md "Who may
+  write", "Behind Caddy later"). Reads through a Funnel are not refused (only writes): never funnel the app.
 
 ## Web: features and polish
 - [ ] **Progress view (multi-match)**, not started in the repo. Design worked out:

@@ -1,9 +1,11 @@
 // The worker's jobs as the web sees them (docs/WORKER.md, docs/WEB.md "Add match wizard"):
 //
 //   GET  /api/jobs                    {worker, jobs: [job.json of every match]}
-//   GET  /api/jobs/<m>                {match, job, worker, pending, outcomes, config, files}: everything the wizard
+//   GET  /api/jobs/<m>                {match, job, worker, pending, outcomes, config, files, lineup}: everything the wizard
 //                                     and the Pipeline tab show for one match
-//   POST /api/jobs/<m>/requests       {kind: run|approve|confirm|retry|cancel, ...fields} -> a request file
+//   POST /api/jobs/<m>/requests       {kind: run|approve|confirm|retry|cancel, ...fields} -> a request file;
+//                                     `approve` only while the job asks for it (needsRefusal), `confirm` not while
+//                                     the job waits for something else
 //   PUT  /api/jobs/<m>/facts          {phases} -> match_config.json `phases` (validated), then `confirm facts`
 //   GET  /api/jobs/<m>/players?k=N    the player check: frame N of a few with all four players and their boxes
 //
@@ -15,10 +17,12 @@ const { send, readJsonBody, isObject } = require("../lib/http.js");
 const { writeRefused, clientLabel } = require("../lib/policy.js");
 const queue = require("../lib/queue.js");
 const { writePhases } = require("../lib/phases.js");
-const { playerCheck, SPREAD } = require("../lib/playerstill.js");
+const { playerCheck, lineupAtStart, SPREAD } = require("../lib/playerstill.js");
 
 const WEB_KINDS = ["run", "approve", "confirm", "retry", "cancel"];
-const FIELDS = { run: ["astra"], approve: ["calls", "input_tokens"], confirm: ["items"], retry: ["stage"], cancel: [] };
+// Fields passed on to the worker. `approve` passes none: the worker approves the estimate in the job's
+// astra_approval need, never an amount a client chose.
+const FIELDS = { run: ["astra"], approve: [], confirm: ["items"], retry: ["stage"], cancel: [] };
 
 /** A repo-relative path as a URL the server serves (work/ and data/ only), else null. */
 const urlOf = (rel) => (typeof rel === "string" && /^(work|data)\/[\w./+-]+$/.test(rel) && !rel.includes("..") ? `/${rel}` : null);
@@ -46,14 +50,43 @@ async function matchStatus(m) {
     config: cfg ? { title: cfg.title ?? m, recorded_at: cfg.recorded_at ?? null, duration: v.source?.duration ?? null,
       proxy: (await exists(path.join(REPO, proxy))) ? urlOf(proxy) : null, phases: cfg.phases ?? null } : null,
     files,
+    lineup: cfg ? await lineupAtStart(m, cfg) : null,
     log: urlOf(job?.error?.log ?? job?.log),
   };
+}
+
+const openNeeds = (job) => (job?.state === "needs_you" ? (job.needs ?? []).map((n) => n?.id) : []);
+
+/**
+ * Why an `approve` or `confirm` from the web is refused now ([status, message]), or null. A request that
+ * answers nothing open must not requeue a job that waits for something else, nor spend on a stale tab:
+ *   approve   only while the job needs you `astra_approval`; `calls` / `input_tokens`, when sent (the
+ *             estimate the page showed), must equal that need's estimate (else it changed: reload);
+ *   confirm   while the job needs you, only items that are among its needs; otherwise (queued,
+ *             running, ...) it is a confirmation ahead of the gate, which the worker only records.
+ */
+function needsRefusal(job, body) {
+  const open = openNeeds(job);
+  if (body.kind === "approve") {
+    if (!open.includes("astra_approval")) return [409, "Nothing to approve: the worker is not asking for an Astra approval now"];
+    const est = job.needs.find((n) => n?.id === "astra_approval").estimate ?? {};
+    for (const k of ["calls", "input_tokens"]) {
+      if (body[k] !== undefined && body[k] !== est[k]) return [409, "The estimate changed since the page showed it: reload and approve again"];
+    }
+  }
+  if (body.kind === "confirm" && job?.state === "needs_you" && Array.isArray(body.items)) {
+    const other = body.items.filter((i) => !open.includes(i));
+    if (other.length) return [409, `The worker is waiting for ${open.join(", ")}, not ${other.join(", ")}: answer that first`];
+  }
+  return null;
 }
 
 async function postRequest(req, res, m) {
   const { body, error } = await readJsonBody(req);
   if (error) return send(res, ...error);
   if (!isObject(body) || !WEB_KINDS.includes(body.kind)) return send(res, 400, `kind must be one of ${WEB_KINDS.join(", ")}`);
+  const refused = needsRefusal(await queue.readJob(m), body);
+  if (refused) return send(res, ...refused);
   const fields = { match: m };
   for (const k of FIELDS[body.kind]) if (body[k] !== undefined) fields[k] = body[k];
   try {
@@ -70,9 +103,12 @@ async function putFacts(req, res, m) {
   if (!isObject(body)) return send(res, 400, "Expected {phases}");
   const r = await writePhases(m, body.phases);
   if (r.error) return send(res, ...r.error);
-  // The facts are written; tell the worker they are confirmed (it records it even before its gate).
-  const request = (await queue.readJob(m)) ? await queue.submit("confirm", { match: m, items: ["facts"] }, clientLabel(req)) : null;
-  send(res, 200, { ok: true, phases: r.phases, request });
+  // The facts are written; tell the worker they are confirmed (it records it even before its gate), unless
+  // the job waits for something else: then the confirmation waits until the worker asks for the facts.
+  const job = await queue.readJob(m);
+  const deferred = Boolean(job && needsRefusal(job, { kind: "confirm", items: ["facts"] }));
+  const request = job && !deferred ? await queue.submit("confirm", { match: m, items: ["facts"] }, clientLabel(req)) : null;
+  send(res, 200, { ok: true, phases: r.phases, request, deferred });
 }
 
 async function handle(req, res, urlPath) {

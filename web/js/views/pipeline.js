@@ -74,7 +74,7 @@ export default function pipelineView() {
         ? `Landmark fit ${c.reprojection_error_px} px RMS, drift over the match ${c.drift_max_px ?? "?"} px, confidence ${c.confidence ?? "?"}.`
         : "Not calibrated yet."),
       c.reuse ? hAttr("p.pv-note", `Same-camera check: ${c.reuse}`) : null,
-      hAttr("p.pv-note", c.guides ? "Guide lines exist" : "No guide lines", c.points ? " · clicked landmarks saved" : "", " · ", link));
+      hAttr("p.pv-note", c.guides ? "Guide lines exist" : "No guide lines", c.points ? (c.points_status === "proposed" ? " · AI proposal, not confirmed" : " · clicked landmarks saved") : "", " · ", link));
   }
 
   async function render(ctx) {

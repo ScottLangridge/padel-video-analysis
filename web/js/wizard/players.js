@@ -4,6 +4,7 @@
 import { h } from "../ui/dom.js";
 import { persist } from "../corrections.js";
 import { playerCheck, sendRequest } from "../jobs/api.js";
+import { teamsText } from "../jobs/status.js";
 
 const PAD = 0.18;        // margin around a player's box in a crop (share of the box height)
 
@@ -35,7 +36,7 @@ export function namesPatch(typed, known) {
 /** The players step into `el`. st: GET /api/jobs/<m>; names: {P1: "Scott"}; onSaved(): refresh. */
 export function renderPlayers(el, st, { names = {}, onSaved = () => {} } = {}) {
   const m = st.match;
-  let k = 0;
+  let k = 0, of = 1;
   const body = h("div.wz-players-body", h("p.wz-hint", "Finding a moment with all four players…"));
   const msg = h("p.wz-msg", { role: "status" });
   const inputs = {};
@@ -43,6 +44,7 @@ export function renderPlayers(el, st, { names = {}, onSaved = () => {} } = {}) {
   const confirm = h("button.wz-btn.wz-primary", { type: "button" }, "Save names and confirm the players");
 
   const draw = (pc) => {
+    of = pc.of;
     const frame = h("div.wz-frame", { style: { aspectRatio: `${pc.source_size[0]} / ${pc.source_size[1]}` } },
       h("img", { src: pc.image, alt: `All four players at ${Math.round(pc.t)} s` }),
       pc.players.map((p) => h(`div.wz-box.wz-team-${(p.team ?? "a").toLowerCase()}`, {
@@ -60,7 +62,7 @@ export function renderPlayers(el, st, { names = {}, onSaved = () => {} } = {}) {
           inputs[p.id]));
     });
     body.replaceChildren(frame, h("p.wz-hint", `Frame ${pc.k + 1} of ${pc.of}, at ${Math.floor(pc.t / 60)}:${String(Math.floor(pc.t % 60)).padStart(2, "0")}. `,
-      "P1 + P2 are team A (near end at the start), P3 + P4 team B. If two players are mixed up in every frame, do not confirm: say so (the tracking needs a rerun)."),
+      teamsText(pc.lineup, names).hint, " If two players are mixed up in every frame, do not confirm: say so (the tracking needs a rerun)."),
     h("div.wz-player-grid", cards));
   };
 
@@ -70,7 +72,7 @@ export function renderPlayers(el, st, { names = {}, onSaved = () => {} } = {}) {
     catch (err) { body.replaceChildren(h("p.wz-error", `No player frame: ${err.message}`)); }
     finally { another.disabled = false; }
   };
-  another.addEventListener("click", () => { k = (k + 1) % 6; load(); });
+  another.addEventListener("click", () => { k = (k + 1) % of; load(); });   // `of`: the server's frame count
   confirm.addEventListener("click", async () => {
     confirm.disabled = true; msg.className = "wz-msg"; msg.textContent = "Saving…";
     try {

@@ -29,6 +29,27 @@ async function playersJson(m) {
   return doc;
 }
 
+/**
+ * Who partners whom at the match start, as pipeline/lineup_rules.py lineups() defines the teams (fuse's
+ * winner_team, match_config phases result): match_config `lineups` (an override), else players.json
+ * `lineups`, the one in force at the match phase's t0; team A is the pair with P1. {teams: {A, B}, near}
+ * ("A" | "B" | null: the team at the near end then), or null before player tracking.
+ */
+function startLineup(pj, cfg) {
+  const own = Array.isArray(cfg?.lineups) && cfg.lineups.length ? cfg.lineups.map((x) => ({ t0: x.from_s ?? 0, ...x })) : null;
+  const list = (own ?? (pj?.lineups ?? []).map((x, i) => ({ ...x, t0: i ? x.t0 : 0 })))
+    .filter((x) => Array.isArray(x?.teams?.A) && Array.isArray(x?.teams?.B));
+  if (!list.length) return null;
+  const t = (cfg?.phases ?? []).find((p) => p?.kind === "match")?.t0 ?? 0;
+  const lu = list.filter((x) => t >= (x.t0 ?? 0)).at(-1) ?? list[0];
+  const near = ["A", "B"].includes(lu.near) ? lu.near : null;
+  if (!lu.teams.A.includes("P1") && lu.teams.B.includes("P1")) return { teams: { A: lu.teams.B, B: lu.teams.A }, near: near && (near === "A" ? "B" : "A") };
+  return { teams: { A: lu.teams.A, B: lu.teams.B }, near };
+}
+
+/** startLineup of match m, with its match_config `cfg` already read. */
+const lineupAtStart = async (m, cfg) => startLineup(await playersJson(m), cfg);
+
 const overlap = (a, b) => {
   const w = Math.min(a[0] + a[2], b[0] + b[2]) - Math.max(a[0], b[0]);
   const h = Math.min(a[1] + a[3], b[1] + b[3]) - Math.max(a[1], b[1]);
@@ -76,8 +97,8 @@ function ffmpegFrame(video, t, out, scale) {
 }
 
 /**
- * The player check for match m, frame k: {k, of, t, image, source_size, players: [{id, team, appearance,
- * colour, box}], naming}, or {error: [status, message]}.
+ * The player check for match m, frame k: {k, of, t, lineup (startLineup), image, source_size, players: [{id,
+ * team (at the match start), appearance, colour, box}], naming}, or {error: [status, message]}.
  */
 async function playerCheck(m, k) {
   const pj = await playersJson(m);
@@ -109,18 +130,19 @@ async function playerCheck(m, k) {
     }
   });
   if (made) return { error: [500, made] };
-  const team0 = pj.lineups?.[0]?.teams ?? { A: ["P1", "P2"], B: ["P3", "P4"] };
+  const lineup = startLineup(pj, cfg);
+  const teams = lineup?.teams ?? {};
   return {
-    k, of: SPREAD, t: frame.t,
+    k, of: SPREAD, t: frame.t, lineup,
     image: `/work/${m}/wizard/${name}`,
     source_size: [src.width ?? 1920, src.height ?? 1080],
     players: IDS.map((id, n) => {
       const p = pj.players[id];
-      return { id, team: team0.A?.includes(id) ? "A" : team0.B?.includes(id) ? "B" : p.team ?? null,
+      return { id, team: teams.A?.includes(id) ? "A" : teams.B?.includes(id) ? "B" : p.team ?? null,
         appearance: p.appearance ?? null, colour: p.colours?.torso ?? null, box: frame.boxes[n] };
     }),
     naming: pj.naming?.method ?? null,
   };
 }
 
-module.exports = { playerCheck, pickFrame, sampleAt, SPREAD };
+module.exports = { playerCheck, pickFrame, sampleAt, startLineup, lineupAtStart, SPREAD };

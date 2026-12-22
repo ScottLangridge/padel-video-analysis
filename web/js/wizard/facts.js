@@ -4,6 +4,7 @@
 // sends `confirm facts` (PUT /api/jobs/<m>/facts).
 import { h, fmtTime } from "../ui/dom.js";
 import { saveFacts } from "../jobs/api.js";
+import { teamsText } from "../jobs/status.js";
 
 /** "1:02:03" / "62:03" / "3723" / "3723.5" -> seconds; "" -> null; anything else -> NaN. */
 export function parseTime(text) {
@@ -77,7 +78,7 @@ export function renderFacts(el, st, { names = {}, onSaved = () => {} } = {}) {
   const duration = st.config?.duration ?? null;
   const init = phasesToForm(st.config?.phases);
   const video = st.config?.proxy ? h("video.wz-video", { src: st.config.proxy, controls: true, preload: "metadata", playsinline: true }) : null;
-  const pair = (a, b) => `${names[a] ?? a} + ${names[b] ?? b}`;
+  const teams = teamsText(st.lineup, names);
   const timeField = (key, label, hint) => {
     const input = h("input.wz-time", { name: key, inputmode: "decimal", placeholder: "m:ss", value: showTime(init[key]), autocomplete: "off" });
     const now = video ? h("button.wz-btn.wz-small", { type: "button", title: "Use the video's current time", on: { click: () => { input.value = showTime(Math.round(video.currentTime * 10) / 10); } } }, "Use video time") : null;
@@ -94,11 +95,11 @@ export function renderFacts(el, st, { names = {}, onSaved = () => {} } = {}) {
       h("label.wz-field", h("span.wz-label", "Final set"), select("finalSet", [["set", "A normal set"], ["super_tiebreak", "Super tie-break"]], init.finalSet))),
     h("label.wz-check", h("input", { type: "checkbox", name: "complete", checked: init.complete }), "Played to the end (the last set was finished)"),
     h("fieldset.wz-fieldset", h("legend", "Result (if you know it)"),
-      h("label.wz-field", h("span.wz-label", "Winner"), select("winner", [["", "Not given"], ["A", `Team A (${pair("P1", "P2")})`], ["B", `Team B (${pair("P3", "P4")})`]], init.winner)),
+      h("label.wz-field", h("span.wz-label", "Winner"), select("winner", [["", "Not given"], ["A", `Team A (${teams.A})`], ["B", `Team B (${teams.B})`]], init.winner)),
       h("div.wz-grid",
         h("label.wz-field", h("span.wz-label", "Sets won by A"), num("setsA", init.setsA)),
         h("label.wz-field", h("span.wz-label", "Sets won by B"), num("setsB", init.setsB))),
-      h("p.wz-hint", "Team A = P1 + P2, the pair at the near end at the start.")),
+      h("p.wz-hint", teams.hint)),
     h("label.wz-check", h("input", { type: "checkbox", name: "practiceAfter", checked: init.practiceAfter }), "They kept playing after the match without scoring (practice until the end of the video)"),
     h("label.wz-field", h("span.wz-label", "Note (optional)"), h("textarea", { name: "note", rows: 2, maxlength: 1000 }, init.note)));
   const msg = h("p.wz-msg", { role: "status" });
@@ -114,8 +115,8 @@ export function renderFacts(el, st, { names = {}, onSaved = () => {} } = {}) {
     if (r.error) { msg.textContent = r.error; msg.className = "wz-msg wz-error"; return; }
     save.disabled = true; msg.textContent = "Saving…"; msg.className = "wz-msg";
     try {
-      await saveFacts(st.match, r.phases);
-      msg.textContent = "Saved and confirmed.";
+      const res = await saveFacts(st.match, r.phases);
+      msg.textContent = res?.deferred ? "Saved. The worker is waiting for something else now: confirm them here once it asks for the facts." : "Saved and confirmed.";
       onSaved();
     } catch (err) {
       msg.textContent = `Not saved: ${err.message}`; msg.className = "wz-msg wz-error";

@@ -687,3 +687,21 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
   upload: reuse accepted, no human calibration step, `new` -> players -> gate in 3 min 5 s.
 - Small fixes found on the way: the wizard printed "null" in the analysis card (`replaceChildren` with a null
   child), "about under a minute left", calibrate.html's confirm message now points back to the wizard.
+
+## 2026-12-22 Add-match review fixes, web side (Claude subagent; branch am-fix-web)
+
+- Review findings 6, 7, 9, 14-17, 21-24 (`~/claude-workspace/add-match-findings.json`); the pipeline side is
+  branch am-fix-pipe.
+- `approve` is accepted only while the job needs you `astra_approval`, passes no amount (the worker takes the
+  need's estimate) and a stale page's amount is refused (409). `confirm` while the job needs you only for items
+  among its needs; otherwise it is a pre-confirmation. Facts saved while the job waits for something else are
+  written, the confirm waits (`deferred`). Wizard: "This approval covers this run only; a later re-run asks again."
+- Write policy: the `Tailscale-Funnel-Request` header refuses a write; a proxied request (X-Forwarded-For,
+  Forwarded, X-Real-IP) is refused unless `WRITE_TRUST_PROXY=1` (then the last X-Forwarded-For entry must be
+  private); `*.ts.net` is no longer a default write Host. docs/WEB.md says how to add a Caddy route safely.
+- Uploads: free disk checked against the new upload plus what the unfinished ones still need, and per chunk
+  (507, which the client no longer retries); unfinished uploads idle 7 days are deleted at start and on create;
+  a refused upload can be sent again (a fresh `new`; "Send it to the worker again" in the wizard).
+- Wizard polling is one loop (`wizard/poll.js`); facts and players name the teams from the line-up at the match
+  start (`lineup` in `GET /api/jobs/<m>` and the player check; team A = P1's pair, as lineup_rules); "Another
+  frame" uses the server's `of`; the Pipeline card says "AI proposal, not confirmed" (`points_status`).

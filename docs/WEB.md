@@ -51,14 +51,14 @@ policy is `src/lib/policy.js`, shared helpers `src/lib/{http,files}.js`, and the
 | `GET /api/matches` | `[{id, title, recorded_at, rallies, synthetic, pipeline, ready, job}]`: each `data/<id>/match.json` (`ready: true`), plus matches still being added (`ready: false`: a worker job in `work/<id>/job.json` or a `match_config.json` without `match.json`); `pipeline`: it has a `match_config.json`; `job`: `{state, phase, needs, updated_at}` or null. Being added first, then real matches (newest first), synthetic last |
 | `PUT /data/<id>/overrides.json` | replace user corrections; optional `If-Match: <ETag>` (412 if the file changed) |
 | `PATCH /data/<id>/overrides.json` | merge a patch into them on the server (RFC 7386, nulls kept as delete instructions) |
-| `GET /api/status[?match=<id>]` | pipeline state from `pipeline/run.py status --json` (stages, outputs, coverage, Astra usage, calibration); without `match`: the matches that have a `match_config.json` |
-| `POST /api/uploads` | start or resume an upload: `{name, size, title?, astra?}` (a video extension, at most 40 GB, enough free disk); the same name and size returns the existing upload |
+| `GET /api/status[?match=<id>]` | pipeline state from `pipeline/run.py status --json` (stages, outputs, coverage, Astra usage, calibration; the server adds `calibration.points_status`, `proposed` / `confirmed`, from `calibration_points.json`); without `match`: the matches that have a `match_config.json` |
+| `POST /api/uploads` | start or resume an upload: `{name, size, title?, astra?}` (a video extension, at most 40 GB; free disk for it, for what the unfinished uploads still have to receive and 2 GB, else 507); the same name and size returns the existing upload |
 | `GET /api/uploads[/<id>]` | uploads: `{id, name, size, received, complete, video, request, match, pending, error}` (`match`: the job whose video is this file; `error`: the worker's refusal) |
-| `PUT /api/uploads/<id>?offset=N` | one chunk (`application/octet-stream`, at most 64 MB), appended only at `offset` = `received` (else 409 with `received`) |
-| `POST /api/uploads/<id>/submit` | a complete upload -> one `new` request (`{video, title, astra}`) |
-| `GET /api/jobs[/<id>]` | the worker's heartbeat and job records; per match `{job, worker, pending, outcomes, config, files, log}` |
-| `POST /api/jobs/<id>/requests` | `{kind: run \| approve \| confirm \| retry \| cancel, ...}` -> a request file (docs/WORKER.md "Requests") |
-| `PUT /api/jobs/<id>/facts` | `{phases}` -> `match_config.json` `phases` (validated), then `confirm facts` |
+| `PUT /api/uploads/<id>?offset=N` | one chunk (`application/octet-stream`, at most 64 MB), appended only at `offset` = `received` (else 409 with `received`; 507 when the disk would keep less than 2 GB free) |
+| `POST /api/uploads/<id>/submit` | a complete upload -> one `new` request (`{video, title, astra}`); after the worker refused it (`error`, e.g. "X is running") a fresh one (the refused names under `refused` in its `upload.json`) |
+| `GET /api/jobs[/<id>]` | the worker's heartbeat and job records; per match `{job, worker, pending, outcomes, config, files, lineup, log}` (`lineup`: who partners whom at the match start, `{teams: {A, B}, near}`, below) |
+| `POST /api/jobs/<id>/requests` | `{kind: run \| approve \| confirm \| retry \| cancel, ...}` -> a request file (docs/WORKER.md "Requests"). `approve` only while the job needs you `astra_approval` (else 409), and it passes no amount: the worker approves the estimate in that need; `calls` / `input_tokens` the page sends must equal that estimate (else 409: it changed, reload). `confirm` while the job needs you: only items among its needs (409 otherwise); in any other state it is a confirmation ahead of the gate, which the worker records |
+| `PUT /api/jobs/<id>/facts` | `{phases}` -> `match_config.json` `phases` (validated), then `confirm facts` (not while the job needs you for something else: `deferred: true`, the wizard asks again when the worker does) |
 | `GET /api/jobs/<id>/players?k=0..5` | the player check: a frame with all four players and their boxes (`work/<id>/wizard/players_*.jpg`) |
 | `PUT /data/<id>/calibration_points.json` | court landmarks clicked or confirmed in `/calibrate.html` (`{image_size, points: {name: [u, v]}, status?}`, status `proposed` / `confirmed`; an existing `ai` record is kept, names from `pipeline/calib_setup.py`, inside the image); needs `data/<id>/match_config.json` |
 
@@ -75,14 +75,29 @@ from any device that reaches it, LAN or tailnet, phone included). Reads: a reque
 `localhost`, `127.0.0.1` or `[::1]` gets 403 unless `HOST` opts in to the LAN (the Docker `web` service
 does). Every write (overrides, calibration points, match facts, worker requests, uploads) needs:
 
+* no `Tailscale-Funnel-Request` header: a request through a Tailscale Funnel came from the internet;
 * a client on a private network: loopback, 10/8, 172.16/12, 192.168/16, the tailnet's 100.64/10,
-  link-local, IPv6 ULA / link-local (until 2026-12-22: loopback only);
+  link-local, IPv6 ULA / link-local (until 2026-12-22: loopback only). A reverse proxy on this machine
+  connects from loopback for every client, so a request with `X-Forwarded-For`, `Forwarded` or
+  `X-Real-IP` is refused unless `$WRITE_TRUST_PROXY=1`; then a private peer counts as the proxy and the
+  client is the last `X-Forwarded-For` entry (what the proxy saw), which must be private;
 * a `Host` a DNS-rebinding page cannot have: a loopback name, an IP literal, a single-label name
-  (`homeserver`) or a name under `.homeserver`, `.local`, `.lan`, `.home.arpa`, `.internal`, `.ts.net`;
-  `$WRITE_HOSTS` adds names (comma-separated, `.suffix` entries match subdomains);
+  (`homeserver`) or a name under `.homeserver`, `.local`, `.lan`, `.home.arpa`, `.internal`;
+  `$WRITE_HOSTS` adds names (comma-separated, `.suffix` entries match subdomains). `*.ts.net` is not
+  trusted by default (a Funnel makes such a name public): add the node's own name only if it is never
+  funnelled;
 * an `Origin` (if sent) equal to that host, and no `Sec-Fetch-Site: cross-site`;
 * the route's `Content-Type` (`application/json`; an upload chunk `application/octet-stream`), and a
   JSON body of at most 4 MB (an upload chunk: 64 MB).
+
+**Behind Caddy later.** The app has no Caddy route today (it is reached at `homeserver:3000` / the LAN
+address). To add one (`padel.homeserver { tls internal; reverse_proxy localhost:3000 }` in the Caddyfile):
+Caddy passes the original `Host` (`padel.homeserver`, a trusted suffix) and the browser's `Origin`
+matches it, but Caddy adds `X-Forwarded-For`, so writes are refused until the `web` service gets
+`WRITE_TRUST_PROXY=1`. Set it only while every way into the app's port goes through that proxy or
+comes from a private address: Caddy here is reached only over the tailnet (dnsmasq answers
+`*.homeserver` with the Tailscale IP), and the app must never be put on a Tailscale Funnel (as
+`filebrowser` is); the Funnel header is refused either way.
 
 No other file under `data/` can be written; match ids and upload ids are checked against their patterns,
 upload file names are reduced to a safe base name, and `/work/` stays read-only. `/api/status` runs `python3` (or `$PYTHON`) with an argument list (no shell), the
@@ -241,8 +256,14 @@ Phone-sized screens work (one column; the facts video sticks to the top while sc
    what it has, under `assets/uploads/<upload id>/` (a source video must live under the repo). Picking the
    same file again (same name and size) resumes, from any device. A screen wake lock keeps a phone awake.
    When complete: a `new` request, then `?upload=<id>` waits until the worker's job names the match (the
-   job's `video` is this file) or shows the worker's refusal (e.g. ffprobe cannot read it).
-2. **The match** (`?match=<id>`, `#<step>` opens a step): polled every 3 s (15 s in a background tab).
+   job's `video` is this file) or shows the worker's refusal (e.g. ffprobe cannot read it, or another
+   match with that id is running) with "Send it to the worker again" (a fresh `new` request; picking
+   the same file again does the same). The server checks free disk for the new upload plus what the
+   unfinished ones still need (2 GB margin), and per chunk; an unfinished upload with no chunk for 7 days
+   (`$PADEL_UPLOAD_EXPIRE_DAYS`) is deleted at server start and on the next create. Finished uploads are
+   the matches' source videos and stay.
+2. **The match** (`?match=<id>`, `#<step>` opens a step): polled every 3 s (15 s in a background tab; one loop, `wizard/poll.js`: a refresh during a poll only
+   asks for one more).
    The header says whether the worker is alive (heartbeat < 1 min), the job's state, requests not yet
    taken and the last refused one. Step cards from `jobs/status.js steps()`: upload, prepare (`new`
    phase), **calibration** (running during the worker's AI pass, phase `calib`; needs `calibration` -> the
@@ -251,12 +272,15 @@ Phone-sized screens work (one column; the facts video sticks to the top while sc
    "Calibration"), **match facts** (available once the
    proxy exists; changing them later makes stages that read `match_config.json` stale), **players**
    (after the players stage), **Astra approval** (the estimate in the job's need: calls, tokens, rough $ at
-   API prices; one tap approves exactly what was shown, `approve {calls, input_tokens}`; every run asks
-   again), **analysis** (stage, %, ETA, error, log, retry / run again / cancel) and **open the match**.
+   API prices; one tap approves exactly what was shown: the server accepts `approve` only while the job
+   asks and only for that estimate; the approval covers this run only, a later re-run asks again), **analysis** (stage, %, ETA, error, log, retry / run again / cancel) and **open the match**.
    A card is "Needs you", "You can do this now", "Sent" (answered, the worker has not taken it yet),
    "Running", "Later", "Done", "Failed" or "Skipped".
 3. **Facts** (`facts.js`): warm-up end (empty = none), match start, match end, best of 1/3/5, final set
-   (set / super tie-break), played to the end, result (winner, sets won), practice after (from the match
+   (set / super tie-break), played to the end, result (winner, sets won; the teams are named from the
+   line-up at the match start, `lineup` of `GET /api/jobs/<m>`: match_config `lineups`, else players.json
+   `lineups`, team A = the pair with P1, as `pipeline/lineup_rules.py lineups()` and fuse count
+   `winner_team`; before player tracking only "P1's pair"), practice after (from the match
    end to the end of the video), note. "Use video time" fills a field from the 720p proxy's position,
    "Show" seeks to it. Written as `phases` (docs/SCHEMA.md §3.3): `warmup` 0..end, `match` with
    `format {best_of, final_set}`, `complete`, `result {winner_team, sets_won, source}`, `practice`. The
@@ -265,7 +289,8 @@ Phone-sized screens work (one column; the facts video sticks to the top while sc
    under a per-match lock (the web's only writer of it), then sends `confirm facts`.
 4. **Players** (`players.js`): one frame (from the source video, else the proxy) in which all four are
    detected, confident and apart (`src/lib/playerstill.js`: the match phase in 6 parts, "Another frame"
-   walks through them), the boxes drawn on it and a crop per player with its appearance and colour.
+   walks through them), the boxes drawn on it and a crop per player with its appearance, colour and team
+   at the match start (the same line-up as the facts).
    Names are saved through `corrections.js persist` (the app's one writer of `overrides.json`,
    `players.<id>.name`), then `confirm players`. A mix-up of identities cannot be fixed here: do not
    confirm.
@@ -273,9 +298,10 @@ Phone-sized screens work (one column; the facts video sticks to the top while sc
 The Pipeline tab shows the same job (`views/pipeline-job.js`) with links into the wizard's steps; the
 worker's phone pushes link to `/?match=<id>&view=pipeline`, which opens the wizard while the match has
 no `match.json`. Tests: `node tests/server/wizard-api.mjs` (API against a temp queue and upload folder:
-request files and their shape, the Python validator, phases, chunk / resume / submit, the policy),
-`node tests/views/wizard.mjs` (step cards, facts <-> phases, crops, the upload against a stub server,
-the switcher).
+request files and their shape, approve / confirm against the job's needs, the Python validator, phases,
+line-ups, chunk / resume / submit / resubmit, disk sum and expiry, the policy incl. Funnel and proxies),
+`node tests/views/wizard.mjs` (step cards, facts <-> phases, team names, crops, the upload against a stub
+server, the polling loop, the switcher).
 
 ## Rally Replay and Shot Explorer
 

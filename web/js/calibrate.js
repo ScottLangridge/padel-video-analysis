@@ -1,8 +1,8 @@
 // web/calibrate.html?match=<id>: place, check or refine the visible court landmarks on the player-free
 // background still (work/<id>/calib/background.jpg, made by `run.py new`), then Confirm. Saves
-// data/<id>/calibration_points.json (PUT, localhost only) with "status": "confirmed";
-// `run.py calibrate --match <id>` turns the points into guide lines (pipeline/calib_setup.py) and runs
-// pipeline/calibrate.py.
+// data/<id>/calibration_points.json (PUT; who may save: src/lib/policy.js, docs/WEB.md "Who may write") with
+// "status": "confirmed"; `run.py calibrate --match <id>` turns the points into guide lines
+// (pipeline/calib_setup.py) and runs pipeline/calibrate.py.
 //
 // For a new camera position the AI first pass (pipeline/calib_ai.py) has usually saved a PROPOSAL
 // ("status": "proposed", its score under "ai"): the points arrive pre-placed, the court is drawn through
