@@ -51,8 +51,9 @@ docker compose --profile worker up -d worker            # the unattended pipelin
   create a missing one root-owned.
 - Never run compose with sudo: the mount paths and `HOME` come from `${HOME}` (root's would be used).
 - `network_mode: host` and `HOST=0.0.0.0`: the server listens on every interface, as the old systemd unit did.
-  LAN and tailnet clients can read (`data/`, `work/`); writes need a loopback client (`src/server.js`
-  `isLoopback`). With published ports the host's own browser would arrive from the bridge IP and be read-only.
+  LAN and tailnet clients can read (`data/`, `work/`) and write (corrections, the Add match wizard's uploads
+  and worker requests) under `src/lib/policy.js` (docs/WEB.md "Who may write"). With published ports every
+  client would arrive from the bridge IP.
 - `worker` (profile `worker`, `restart: unless-stopped`): `python pipeline/worker.py serve`, the unattended
   pipeline worker (docs/WORKER.md). Same image, mounts and `cpu_shares` as `pipeline`, plus `~/.config/ntfy`
   read-only (the Pushover user key for its phone pushes). `docker compose up -d` without the profile

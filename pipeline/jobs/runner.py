@@ -75,7 +75,7 @@ def approval_estimate(m: str, run: dict | None = None) -> dict:
                  "output_tokens": need["calls"] * astra_cost.RECIPE[r["stage"]]["out"], "basis": "exact (runner)"}
         rows.append({k: r[k] for k in ("stage", "calls", "input_tokens", "output_tokens", "basis")})
     tot = {k: sum(r[k] for r in rows) for k in ("calls", "input_tokens", "output_tokens")}
-    return {**tot, "rows": rows}
+    return {**tot, "usd_api_equivalent": astra_cost.usd(tot["input_tokens"], tot["output_tokens"]), "rows": rows}
 
 
 class Worker:

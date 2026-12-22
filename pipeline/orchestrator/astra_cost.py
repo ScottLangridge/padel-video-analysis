@@ -119,13 +119,17 @@ def fmt_tokens(n: float) -> str:
     return f"{n / 1e6:.2f}M" if n >= 1e6 else f"{n / 1e3:.0f}k"
 
 
+def usd(input_tokens: float, output_tokens: float) -> float:
+    """Rough dollars at API list prices (the Codex plan pays in credits; meta/ASTRA.md)."""
+    return round(input_tokens * ((1 - CACHED_SHARE) * API_PRICE["in"] + CACHED_SHARE * API_PRICE["cached"])
+                 + output_tokens * API_PRICE["out"], 1)
+
+
 def estimate(m: str, names: list[str]) -> dict:
     """The run's estimate over the Astra stages `names`: per-stage rows and totals (+ API-price dollars)."""
     rows = [astra_estimate(m, n) for n in names]
     tot = {k: sum(r[k] for r in rows) for k in ("calls", "input_tokens", "output_tokens")}
-    usd = tot["input_tokens"] * ((1 - CACHED_SHARE) * API_PRICE["in"] + CACHED_SHARE * API_PRICE["cached"]) \
-        + tot["output_tokens"] * API_PRICE["out"]
-    return {"rows": rows, **tot, "usd_api_equivalent": round(usd, 1)}
+    return {"rows": rows, **tot, "usd_api_equivalent": usd(tot["input_tokens"], tot["output_tokens"])}
 
 
 def print_estimate(m: str, names: list[str]) -> dict:

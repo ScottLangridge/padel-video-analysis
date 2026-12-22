@@ -1,0 +1,152 @@
+// What a worker job means for a person: state and phase texts, live progress, the worker's heartbeat,
+// the Astra estimate, and the wizard's step cards. Pure (no DOM, no fetch): shared by the Add match
+// wizard (web/wizard.html), the Pipeline tab and the header's match switcher.
+// Input: the document of GET /api/jobs/<m> (src/api/jobs.js; the job record is docs/WORKER.md "Status").
+
+export const STATE_TEXT = {
+  queued: "Queued",
+  running: "Running",
+  needs_you: "Needs you",
+  waiting_credits: "Waiting for Astra credits",
+  done: "Done",
+  failed: "Failed",
+  cancelled: "Cancelled",
+};
+export const PHASE_TEXT = {
+  new: "Preparing the video (probe, proxies, stills)",
+  local: "Local analysis (calibration, players, rallies)",
+  gate: "Checking what it needs from you",
+  astra: "Astra, ball, shots and fusion",
+  end: "Finished",
+};
+/** Wizard step ids, in order; also the #fragment of a deep link into the wizard. */
+export const STEPS = ["upload", "prepare", "calibration", "facts", "players", "astra", "process", "done"];
+/** Needs-you ids (jobs/contract.py NEEDS) -> the wizard step that answers them. */
+export const NEED_STEP = { calibration: "calibration", facts: "facts", players: "players", astra_approval: "astra", astra_login: "process" };
+
+export const wizardUrl = (m, step = null) => `/wizard.html?match=${encodeURIComponent(m)}${step ? `#${step}` : ""}`;
+export const appUrl = (m) => `/?match=${encodeURIComponent(m)}`;
+
+/** 3725 -> "1 h 2 min", 95 -> "2 min", 20 -> "under a minute". */
+export function fmtEta(s) {
+  if (s == null || !Number.isFinite(s)) return null;
+  if (s < 45) return "under a minute";
+  const min = Math.round(s / 60);
+  return min < 60 ? `${min} min` : `${Math.floor(min / 60)} h ${min % 60} min`;
+}
+
+/** 1.3e6 -> "1.30M", 52000 -> "52k". */
+export const fmtTokens = (n) => (n == null ? "?" : n >= 1e6 ? `${(n / 1e6).toFixed(2)}M` : n >= 1e3 ? `${Math.round(n / 1e3)}k` : String(n));
+
+export const needIds = (job) => (job?.needs ?? []).map((n) => n.id);
+
+/** The worker's heartbeat as a line: {online, text}. */
+export function workerLine(worker) {
+  if (worker?.online) return { online: true, text: worker.running ? `Worker running ${worker.running}` : "Worker idle, ready" };
+  return { online: false, text: worker?.heartbeat_at ? `Worker offline (last seen ${worker.heartbeat_at})` : "Worker offline: nothing will run until it starts (docs/WORKER.md \"Ops\")" };
+}
+
+/** The live progress of a running job: {stage, percent, text} or null. */
+export function liveLine(job) {
+  const l = job?.state === "running" ? job.live : null;
+  if (!l) return null;
+  const pct = Number.isFinite(l.percent) ? Math.max(0, Math.min(100, l.percent)) : null;
+  const parts = [`Stage ${l.stage ?? "?"}`];
+  if (pct != null) parts.push(`${Math.round(pct)} %${l.total ? ` (${l.done}/${l.total} ${l.unit ?? ""})`.replace(/ \)$/, ")") : ""}`);
+  const eta = fmtEta(l.eta_s);
+  if (eta) parts.push(`about ${eta} left`);
+  return { stage: l.stage ?? null, percent: pct, text: parts.join(" · ") };
+}
+
+/** The job as one headline: {state, text, detail}. */
+export function headline(st) {
+  const job = st?.job;
+  if (!job) {
+    if (st?.pending?.length) return { state: "queued", text: "Sent to the worker", detail: "Waiting for the worker to take the request." };
+    return { state: "none", text: "No worker job", detail: "This match has no job yet." };
+  }
+  const phase = PHASE_TEXT[job.phase] ?? job.phase;
+  if (job.state === "needs_you") return { state: job.state, text: STATE_TEXT.needs_you, detail: (job.needs ?? []).map((n) => n.text).join(" · ") };
+  if (job.state === "failed") return { state: job.state, text: `Failed${job.error?.stage ? ` in ${job.error.stage}` : ""}`, detail: job.error?.message?.split("\n").filter(Boolean).at(-1) ?? "" };
+  if (job.state === "waiting_credits") return { state: job.state, text: STATE_TEXT.waiting_credits, detail: job.wait_until ? `Resumes around ${job.wait_until.replace("T", " ").slice(0, 16)}` : "" };
+  if (job.state === "running") return { state: job.state, text: phase, detail: liveLine(job)?.text ?? "" };
+  return { state: job.state, text: STATE_TEXT[job.state] ?? job.state, detail: job.state === "done" ? "" : phase };
+}
+
+/** The Astra estimate of a needs-you `astra_approval`: {calls, input_tokens, output_tokens, usd, rows} or null. */
+export function approvalOf(job) {
+  const e = (job?.needs ?? []).find((n) => n.id === "astra_approval")?.estimate;
+  if (!e) return null;
+  return { calls: e.calls, input_tokens: e.input_tokens, output_tokens: e.output_tokens, usd: e.usd_api_equivalent ?? null, rows: e.rows ?? [] };
+}
+
+/** One line for the approve button: "12 calls · 1.30M input tokens · ~$11". */
+export const approvalText = (a) => `${a.calls} call${a.calls === 1 ? "" : "s"} · ${fmtTokens(a.input_tokens)} input tokens · ${fmtTokens(a.output_tokens)} output${a.usd != null ? ` · ~$${Math.round(a.usd)} at API prices` : ""}`;
+
+const PHASE_ORDER = ["new", "local", "gate", "astra", "end"];
+const past = (job, phase) => job && PHASE_ORDER.indexOf(job.phase) > PHASE_ORDER.indexOf(phase);
+const pendingConfirm = (st, item) => (st?.pending ?? []).some((r) => r.kind === "confirm" && r.items?.includes(item));
+const pendingKind = (st, kind) => (st?.pending ?? []).some((r) => r.kind === kind);
+
+/**
+ * The wizard's cards for a match: [{id, title, state, text}] in STEPS order.
+ * state: "done" | "needs" (Scott's turn) | "ready" (can be done now, not yet required) | "running" |
+ * "waiting" (nothing to do yet) | "sent" (answered; the worker has not taken it yet) | "failed" | "skipped".
+ */
+export function steps(st) {
+  const job = st?.job ?? null, needs = new Set(needIds(job)), f = st?.files ?? {}, conf = job?.confirmed ?? {};
+  const running = job?.state === "running";
+  const cards = [];
+  const add = (id, title, state, text) => cards.push({ id, title, state, text });
+
+  add("upload", "Upload the video", "done", "Uploaded.");
+
+  const prepDone = Boolean(st?.config?.proxy) || past(job, "new");
+  add("prepare", "Prepare the video", prepDone ? "done" : job?.phase === "new" && job.state === "failed" ? "failed" : running && job.phase === "new" ? "running" : "waiting",
+    prepDone ? "Proxies and stills made." : "The worker probes the file and makes the proxies (a few minutes per hour of video).");
+
+  // Calibration: the worker asks (needs `calibration`) when no earlier match has the same camera; the
+  // AI first pass proposes points that a person confirms on /calibrate.html (status "confirmed").
+  // TODO(worker integration): when the worker runs the AI proposal itself and waits for the confirmation,
+  // it sets needs `calibration` and may record `confirmed.calibration`; both are read here already.
+  const cp = f.calibration_points;
+  if (needs.has("calibration")) add("calibration", "Calibrate the court", "needs", cp?.status === "proposed" ? "Check the proposed court points and confirm them." : "Place the court points on the still.");
+  else if (conf.calibration || cp?.status === "confirmed") add("calibration", "Calibrate the court", "done", "Confirmed by you.");
+  else if (f.calibration) add("calibration", "Calibrate the court", "done", cp ? "Calibrated from the points." : "Calibrated automatically (same camera as an earlier match). You can still check it.");
+  else add("calibration", "Calibrate the court", "waiting", prepDone ? "The worker calibrates next (or asks you)." : "After the video is prepared.");
+
+  const factsState = pendingConfirm(st, "facts") ? "sent" : needs.has("facts") ? "needs" : conf.facts ? "done" : prepDone ? "ready" : "waiting";
+  add("facts", "Match facts", factsState, {
+    needs: "Warm-up, match start and end, format and result.", done: "Confirmed.", sent: "Saved; the worker records it next.",
+    ready: "Enter them now (changing them later reruns a few local stages).", waiting: "After the video is prepared.",
+  }[factsState]);
+
+  const playersState = pendingConfirm(st, "players") ? "sent" : needs.has("players") ? "needs" : conf.players ? "done" : f.players ? "ready" : "waiting";
+  add("players", "Players", playersState, {
+    needs: "Check who is who and enter the names.", done: "Confirmed.", sent: "Saved; the worker records it next.",
+    ready: "Check who is who and enter the names.", waiting: "After player tracking (part of the local analysis).",
+  }[playersState]);
+
+  const appr = approvalOf(job);
+  const astraState = job?.astra === false ? "skipped" : needs.has("astra_approval") ? (pendingKind(st, "approve") ? "sent" : "needs")
+    : past(job, "gate") || job?.phase === "astra" ? "done" : "waiting";
+  add("astra", "Approve the Astra spend", astraState, {
+    skipped: "This match runs without Astra.", needs: appr ? approvalText(appr) : "Approve the estimate.", sent: "Approved; the worker continues next.",
+    done: "Approved.", waiting: "Asked once the players and facts are confirmed.",
+  }[astraState]);
+
+  const procState = job?.state === "done" ? "done" : job?.state === "failed" ? "failed" : needs.has("astra_login") ? "needs"
+    : running && job.phase !== "new" ? "running" : "waiting";
+  add("process", "Analysis", procState, procState === "running" ? liveLine(job)?.text ?? PHASE_TEXT[job.phase] : procState === "failed"
+    ? headline(st).detail : procState === "needs" ? (job.needs.find((n) => n.id === "astra_login")?.text ?? "") : job?.state === "waiting_credits"
+      ? headline(st).detail : procState === "done" ? "Every stage ran." : PHASE_TEXT[job?.phase] ?? "Waits for the steps above.");
+
+  add("done", "Open the match", f.match && job?.state === "done" ? "done" : f.match ? "ready" : "waiting",
+    f.match ? "The match data exists." : "When the analysis is done.");
+  return cards;
+}
+
+/** The first card that is Scott's turn, else the first one not done; its id. */
+export function currentStep(cards) {
+  return (cards.find((c) => c.state === "needs") ?? cards.find((c) => !["done", "skipped"].includes(c.state)) ?? cards.at(-1)).id;
+}

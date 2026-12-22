@@ -32,10 +32,11 @@ The Docker image has all of it except Playwright (host-only):
 - `node src/server.js` binds to **127.0.0.1**. In WSL2, a Windows browser normally reaches it at
   `http://localhost:3000` through WSL's localhost forwarding. If that does not work,
   `HOST=0.0.0.0 node src/server.js` and open the WSL IP. This exposes `data/` and `work/` to
-  your LAN. Saving corrections still needs a loopback client.
-- The Docker `web` service sets `HOST=0.0.0.0` with host networking: on homeserver the app is readable from
-  the LAN and the tailnet; saving corrections works only from homeserver itself (loopback). On homeserver
-  the container holds :3000, so a host `node src/server.js` needs `PORT=3001`.
+  your LAN, and lets LAN devices save (docs/WEB.md "Who may write").
+- The Docker `web` service sets `HOST=0.0.0.0` with host networking: on homeserver the app is usable from
+  any device on the LAN and the tailnet, phone included: corrections, uploads and the Add match wizard
+  (writes: [docs/WEB.md "Who may write"](docs/WEB.md#who-may-write)). On homeserver the container holds
+  :3000, so a host `node src/server.js` needs `PORT=3001`.
 - The video is the 720p proxy in `work/proxy/` (gitignored, on this machine). Without it the app
   runs on a simulated clock and shows a "No video yet" note.
 - Deep links: `?match=<id>&view=<tab>&t=<seconds>&rally=R042&playlist=best`.
@@ -57,7 +58,18 @@ The Docker image has all of it except Playwright (host-only):
 | **Rallies** | Sortable, filterable table of every rally, length histograms, CSV. Click a row to play it. |
 | **Momentum** | Point-differential step chart per line-up, with runs, biggest leads and lead changes. |
 | **Highlights** | Ready-made reels (longest rallies, best points, comebacks, winners per player). "Play reel" or "Copy link". |
-| **Pipeline** | Stage states, coverage, Astra usage and calibration for the match (`/api/status`). |
+| **Pipeline** | The worker's job for the match (state, stage, % and ETA, what it needs from you, the last error and log, retry / cancel), then stage states, coverage, Astra usage and calibration (`/api/status`). |
+
+**Header:** the match switcher lists every match, including those still being added (they open the
+wizard), and **+ Add match** opens the wizard.
+
+**Add match wizard** (`/wizard.html`, works on a phone): upload the video (resumable: pick the same
+file again after a drop), then follow the match through the worker's steps. Cards marked "Needs you":
+calibration (opens the calibration page), the match facts (warm-up end, match start and end, best of,
+final set, result, practice after; "Use video time" buttons next to the video), the players (a still
+of each, confirm who is who and type the names), and the Astra approval (one tap; shows calls, tokens,
+rough dollars). Then "Open the match". Reopening the wizard for a match shows where it is
+([docs/WEB.md](docs/WEB.md#add-match-wizard)).
 
 **Key shortcuts (Viewer):** Space/K play · ←/→ ±5 s · J/L ±10 s · ,/. frame · ↑/↓ speed ·
 S 0.25× slow-mo · N/P next/previous rally · C condensed/full · A/B set the rally winner ·
@@ -188,6 +200,7 @@ python3 pipeline/run.py status --match <id>           # or the app's Pipeline ta
   [PIPELINE](docs/PIPELINE.md#process-a-new-match).
 - Unattended: the `worker` service runs these one match at a time and pushes to Scott's phone when a
   match needs him (calibration, players, facts, the Astra approval) or is done ([WORKER](docs/WORKER.md)).
+  From the browser: **+ Add match** (the Add match wizard) uploads the video and answers what the worker asks.
 
 ## Astra usage (court7)
 

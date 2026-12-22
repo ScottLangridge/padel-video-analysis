@@ -73,6 +73,8 @@ body.one-view { --head-h: 54px; }
 }
 .match-picker:hover { border-color: var(--line-2); }
 .match-picker option { background: var(--panel); }
+.add-match { font-size: 13px; color: var(--muted); text-decoration: none; padding: 3px 8px; border: 1px solid var(--line-2); border-radius: 99px; white-space: nowrap; }
+.add-match:hover { color: var(--text); border-color: var(--muted); }
 .badge { font-size: 12px; padding: 1px 8px; border-radius: 99px; color: var(--ball); border: 1px solid rgba(228, 242, 92, .35); white-space: nowrap; }
 
 .tabs { order: 10; flex: 1 0 100%; display: flex; gap: 2px; height: 36px; margin: 4px 0 0 -14px; overflow: hidden; }

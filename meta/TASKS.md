@@ -22,6 +22,21 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 - [ ] Rallies table / Review queue: show the phase; keep practice out of the review queue.
 - [ ] Check Highlights / Momentum / Serves on match-only data in the browser (they read `rallies()` = points, so practice is already out).
 
+## Web: Add match wizard (2026-12-22, branch am-web)
+- [ ] Worker integration: run the AI calibration proposal (`calib_ai.py propose`) in the worker and set needs
+  `calibration` until the page saves `status: confirmed` (or record `confirmed.calibration`); the wizard's
+  calibration card already reads both (`web/js/jobs/status.js steps`, TODO there).
+- [ ] Player check: a mix-up of identities (two players swapped in players.json) has no fix in the web; today the
+  card says "do not confirm". Needs a pipeline-side way to swap ids (players.json naming / an override).
+- [ ] Facts entered after the local phase make every stage that reads `match_config.json` stale (activity, players
+  export, rallies_local, ...), so the Astra phase reruns them. The wizard asks for the facts as soon as the proxy
+  exists; a finer fingerprint (only the keys a stage reads) would avoid the reruns.
+- [ ] Re-record the UI baselines with Scott's OK: every header gains "+ Add match", the Pipeline tab a "Worker"
+  section (the baseline of 2026-12-19 also predates court3's data: its switcher option differs too).
+- [ ] Reads in LAN mode still accept any `Host` (a DNS-rebinding page can read data/ and work/); applying
+  `policy.writeHostTrusted` to reads too would close it, if Scott never uses another name.
+- [ ] Uploads: abandoned `.part` files under `assets/uploads/` are never cleaned up (list: `GET /api/uploads`).
+
 ## Web: features and polish
 - [ ] **Progress view (multi-match)**, not started in the repo. Design worked out:
   - pure `web/js/views/progressdata.js`: `PROGRESS_KEYS = ["hits", "outcomes", "zones", "movement"]`;

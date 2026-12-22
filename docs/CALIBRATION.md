@@ -121,7 +121,7 @@ the guide part:
 - **Clicked landmarks**: `http://localhost:3000/calibrate.html?match=<m>` (dev server). Click the
   visible landmarks on the background (a magnifier follows the pointer; with 4+ points the court
   is drawn through their homography, and the fit error is shown), drag a point to move it, then
-  Confirm: `PUT /data/<m>/calibration_points.json` (localhost only, same rules as overrides). The
+  Confirm: `PUT /data/<m>/calibration_points.json` (the write rules of overrides: docs/WEB.md "Who may write"). The
   picture sits in a grey margin (outside the camera's view; a checkbox hides it) where the fitted
   court shows the projected near corners as dashed diamonds: they are not clickable, and should sit
   symmetrically below-left and below-right of the frame on the side walls' continuation. On the near

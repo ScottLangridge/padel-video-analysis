@@ -137,7 +137,7 @@ async function persistNow(matchId, change, { fetchImpl = globalThis.fetch } = {}
   const local = applyChange(readLocalOverrides(matchId) ?? { schema: "padel-overrides/1", match_id: matchId }, change, { track: true });
   const stored = safeWrite(matchId, local);
   const url = `${DATA_BASE}/${matchId}/overrides.json`;
-  const why = (res) => res.status === 403 ? "the server only accepts edits from localhost"
+  const why = (res) => res.status === 403 ? "the server refused it (only LAN / tailnet devices may save)"
     : res.status === 409 ? "overrides.json has a syntax error; fix it by hand" : `server said ${res.status}`;
   const failed = (w) => ({ saved: "local", why: stored ? w : `${w}; and this browser could not store it either` });
   try {

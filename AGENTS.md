@@ -23,6 +23,7 @@ Analyses a fixed-camera padel match video: condensed playback, rally timeline, b
 - `pipeline/players.py`: CLI of player tracking; the code is `pipeline/player_tracking/`. Readers of players.json use `player_tracks.py`.
 - `pipeline/ball.py`: CLI of the ball stage over `ball_{camera,cache,detect,seeds,rally,flight,export,image,sync,verify,params}.py` + `court.py`. Research tools: `tools/ball/` (`python -m tools.ball.<name>`; the pipeline never imports them).
 - Astra: `astra.py` (the only way to call it), `astra_job.py` (shared run loop), `astra_clips.py`, `astra_annotate/merge/endings/adjudicate.py`. Shared helpers: `jsonio.py` (atomic writes), `media.py` (ffmpeg/ffprobe).
+- Server: `src/server.js` (static, overrides, status) + `src/api/` (matches, uploads, worker jobs) over `src/lib/` (`policy.js`: who may read / write, one place). Add match wizard: `web/wizard.html` + `web/js/wizard/` (docs/WEB.md "Add match wizard").
 - Web (`web/js/`): `viewer/` (player, overlay, timeline, rally card), `views/` (one file per tab, shared parts in `views/kit/`), `ui/` (shell pieces), `analyses/` (pure plugins, run in a Web Worker; shared helpers in `analyses/common/`), `insights/` (rules engine). `docs/WEB.md` "Module map".
 
 ## Regression gates
