@@ -41,10 +41,10 @@ decoding and ~5 min of training on this machine). Training reads the frozen v2 r
 `work/<match>/ball/rallies_v2/`.
 
 Options: `--match` (default: the only match, `match_cli.default_match`) and `--workers` (default 6
-processes). Match facts with code defaults in `pipeline/ball_config.py`, which
-`data/<match>/match_config.json` `ball` may override for one match: `burned_in_masks` (the camera
-feed's logo overlays, which the candidate search skips, as fractions of the frame; applied to every
-match) and `verifier_holdout_rallies` (never used to train the verifier).
+processes). Match facts from `data/<match>/match_config.json` `ball` (`pipeline/ball_config.py`; no code
+defaults since 2026-12-22, when court7's moved into its config): `burned_in_masks` (the camera feed's
+logo overlays, which the candidate search skips, as fractions of the frame; unset: none, so set them for
+a new camera before the ball stage) and `verifier_holdout_rallies` (never used to train the verifier).
 
 Inputs:
 - the source video: `video.source.path` of `data/<match>/match_config.json` (pipeline/config.py).

@@ -26,11 +26,16 @@ check = Checks()
 
 def test_names():
     n = new_match.name_from_file(Path("Court7___16-12-2026___20-00-46___21-30-17__000__2L_1L_192.168.194.7__04a0b816.mp4"))
-    check(n["id"] == "court7_2026-12-16", n)
+    check(n["id"] == "court7_2026-12-16_2000", n)    # court + date + start time: two sessions a day differ
     check(n["title"] == "Court 7, Wed 16 Dec 2026, 20:00", n)
     check(n["recorded_at"] == "2026-12-16T20:00:46" and n["recorded_end"] == "2026-12-16T21:30:17", n)
     o = new_match.name_from_file(Path("/x/My Match (final).MP4"))
     check(new_match.MATCH_ID.match(o["id"]) and o["id"] == "my_match_final", o)
+    check(new_match.match_id_for(Path("/x/v.mp4"), "given") == "given", "--match-id wins")
+    if C.config_path(REAL_MATCH).exists():     # a video registered under the old id rule keeps its id
+        check(new_match.match_id_for(C.video(REAL_MATCH).resolve()) == REAL_MATCH, "existing match keeps its id")
+    else:
+        skip_part(f"existing-id check: no data/{REAL_MATCH}")
 
 
 def test_wanted():
@@ -94,6 +99,10 @@ def test_fuse_no_astra():
         check(all("no_astra" in r["ext"]["flags"] and r["sides"] for r in rs), "flagged, sides known")
         check(out["format"]["golden_point"] is None, out["format"])
         check((tmp / "match.json").exists() and (tmp / "fuse_report.md").exists(), "written to the temp dir")
+        # no Astra overview either: the fallback ends are players.json's line-ups, and the report says so
+        check(all(r["prov"]["sides"]["source"] in ("cv", "fused") for r in rs), "no side credited to Astra")
+        report = (tmp / "fuse_report.md").read_text()
+        check("the overview" not in report and "players.json line-ups" in report, "report names the real source")
     finally:
         shutil.rmtree(tmp, ignore_errors=True)
 

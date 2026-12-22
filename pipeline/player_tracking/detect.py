@@ -159,8 +159,9 @@ def load_detections(ctx: Ctx, partial: bool = False):
     for f in det_chunks(ctx):
         zd = np.load(f)
         d = zd["det"]
-        if "tiles" in zd.files and json.loads(str(zd["tiles"])) != [list(t) for t in ctx.tiles]:
-            raise SystemExit(f"{f.name} was detected with other tiles: re-detect, or pin them in "
+        if ("tiles" in zd.files and json.loads(str(zd["tiles"])) != [list(t) for t in ctx.tiles]) or \
+                ("crop_y0" in zd.files and int(zd["crop_y0"]) != ctx.crop_y0):
+            raise SystemExit(f"{f.name} was detected with other tiles or crop_y0: re-detect, or pin them in "
                              f"match_config.json `detect`")
         a = ctx.app_dir / f.name
         if not a.exists():

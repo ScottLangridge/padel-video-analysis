@@ -120,7 +120,8 @@ def derive_tiles(cal: dict, pad: int = 16) -> dict:
     """Detection tiles from the calibrated camera: the far tile is the image box of the far half
     (court + COURT_MARGIN, ground to PLAYER_TOP) at full resolution; the near tile spans the frame
     width from the top of a player standing at the net down to the frame bottom, at NEAR_SCALE.
-    crop_y0 is the first row either tile needs."""
+    crop_y0 is the first row either tile needs, rounded down to even: ffmpeg's crop of a yuv420
+    source snaps an odd offset, and the frame readers would then read one row too many per frame."""
     W, H = cal["image_size"]
     hw, hl = 5 + COURT_MARGIN, 10 + COURT_MARGIN
 
@@ -135,7 +136,7 @@ def derive_tiles(cal: dict, pad: int = 16) -> dict:
     ny0 = max(0, min(int(nv0) - pad, fy1 - 2 * pad))   # overlaps the far tile (cut boxes are dropped)
     tiles = [("far", fx0, fy0, fx1, fy1, 1.0, _round32(max(fx1 - fx0, fy1 - fy0))),
              ("near", 0, ny0, W, H, NEAR_SCALE, _round32(max(W, H - ny0) * NEAR_SCALE))]
-    return {"tiles": tiles, "crop_y0": min(fy0, ny0)}
+    return {"tiles": tiles, "crop_y0": min(fy0, ny0) // 2 * 2}
 
 
 def on_court(xy: np.ndarray, margin: float = COURT_MARGIN) -> np.ndarray:
