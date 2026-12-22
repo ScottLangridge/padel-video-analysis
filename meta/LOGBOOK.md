@@ -622,4 +622,9 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
   without an overview credits the players.json line-ups for the fallback sides.
 - Smoke: the real worker on a 20 s synthetic video (temp match): new (proxies, stills) -> local -> needs you
   "calibration", as designed. compose service `worker` (profile `worker`), `docker compose config` OK; not started.
+- gate.sh from the worktree: test PASS, astra PASS (snapshot identical), golden: court7 with Astra identical; the
+  10 differences are all the intended fuse change in the no-Astra variant (9 rallies' `prov.sides` astra ->
+  fused, note "overview" -> "players.json line-ups", one fuse_report line): baselines NOT re-recorded (needs
+  Scott's OK). ui: synthetic ran, court7 timed out loading in the worktree (known); no web code changed. clean:
+  only the temporary .venv/work/assets symlinks.
 
