@@ -38,7 +38,6 @@
   "pipeline/ball_flight.py::outcome_of": {"max": 18, "reason": "events and outcome of a flight: one branch per event kind"},
   "pipeline/ball_rally.py::track_rally": {"max": 17, "reason": "fits every flight of one rally, with the per-flight fallbacks"},
   "pipeline/ball_seeds.py::build_tracklets": {"max": 17, "reason": "greedy 2D tracklet growth"},
-  "pipeline/calib_setup.py::guides_from_points": {"max": 17, "reason": "builds guide lines from the clicked landmarks, one branch per line kind"},
   "pipeline/fusion/adjudication.py::read_answers": {"max": 17, "reason": "parses the adjudication answers (rounds 1 and 2, legacy fields)"},
   "pipeline/fusion/evidence.py::evidence": {"max": 16, "reason": "collects the winner evidence per rally, one branch per source"},
   "pipeline/fusion/hitters.py::choose_hitters": {"max": 22, "reason": "hitter choice between Astra and the tracks, many cases"},
