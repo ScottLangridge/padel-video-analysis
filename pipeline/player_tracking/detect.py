@@ -11,7 +11,7 @@ from pathlib import Path
 import cv2
 import numpy as np
 
-import jsonio
+import progress
 
 from .common import (CHUNK_S, COURT_MARGIN, DET_CONF, DT, MODEL, MODEL_OV, RATE, Ctx, Geometry, box_containment,
                      box_iou, media, on_court)
@@ -116,14 +116,17 @@ def stage_detect(ctx: Ctx, workers: int, threads: int, start=None, dur=None, for
     s0 = 0.0 if start is None else start
     s1 = ctx.duration if dur is None else min(ctx.duration, s0 + dur)
     jobs = []
+    n_chunks = 0
     t = s0
     while t < s1 - 1e-6:
         d = min(CHUNK_S, s1 - t)
         out = ctx.det_dir / f"c{t:07.1f}_{d:04.1f}.npz"
+        n_chunks += 1
         if force or not out.exists():
             jobs.append((t, d, str(out)))
         t += d
-    prog = ctx.dir / "detect_progress.json"
+    cached = n_chunks - len(jobs)
+    progress.report(ctx.match, "players", cached, n_chunks, "chunks", force=True)
     if not jobs:
         print("detect: all chunks cached")
         return
@@ -141,9 +144,7 @@ def stage_detect(ctx: Ctx, workers: int, threads: int, start=None, dur=None, for
             frames_done += r["frames"]
             el = time.time() - t_start
             eta = el / done * (len(jobs) - done)
-            msg = {"done": done, "total": len(jobs), "elapsed_s": round(el), "eta_s": round(eta),
-                   "fps": round(frames_done / el, 2), "last": r}
-            jsonio.write_json(prog, msg, indent=None)
+            progress.report(ctx.match, "players", cached + done, n_chunks, "chunks")
             print(f"  chunk {r['start']:7.1f}: {r['frames']} fr {r['dets']} dets {r['sec']:.0f}s | "
                   f"{done}/{len(jobs)} {frames_done / el:.2f} fr/s eta {eta / 60:.1f} min", flush=True)
 
