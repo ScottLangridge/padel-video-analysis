@@ -17,8 +17,10 @@ pipeline/calibrate.py (docs/CALIBRATION.md), without placing guide lines by hand
           frame becomes a guide segment; landmarks = intersections of the lines that are visible.
 
 calibration_points.json: {"image_size": [w, h], "points": {"far_left_corner": [u, v], ...}}
-in raw source pixels; names in LANDMARKS. Then run pipeline/calibrate.py (run.py calibrate does
-all of this in order).
+in raw source pixels; names in LANDMARKS. Optional "status": "proposed" (written by the AI first
+pass, pipeline/calib_ai.py) or "confirmed" (a person confirmed them in web/calibrate.html); a file
+without it was clicked by a person. `guides` refuses a proposal until it is confirmed. Then run
+pipeline/calibrate.py (run.py calibrate does all of this in order).
 
 Usage:
   .venv/bin/python pipeline/calib_setup.py stills|reuse|guides --match M [--from OTHER]
@@ -50,6 +52,8 @@ REUSE_RMS_PX = 6.0          # up to here (lines found within their bands): camer
 REUSE_MAX_PX = 12.0
 MIN_LINE_PX = 60.0          # a projected line shorter than this inside the frame is not a guide
 EDGE_MARGIN_PX = 4.0
+# calibration_points.json "status" (absent in files saved before 2026-12-22: confirmed by whoever clicked them)
+PROPOSED, CONFIRMED = "proposed", "confirmed"
 
 # court lines: name -> (kind, axis, value, (lo, hi) along the other axis, band px). Kinds as in
 # calibrate.refine_line: white paint, dark net cable, edge = floor / wall boundary.
@@ -221,20 +225,9 @@ def general_position(court: np.ndarray) -> bool:
     return any(not any(col(*t) for t in combinations(q, 3)) for q in combinations(court.tolist(), 4))
 
 
-def guides_from_points(match: str) -> dict:
-    pp = artefacts.artefact(match, "calibration_points")
-    if not pp.exists():
-        raise SystemExit(f"no {rel(pp)}: click the landmarks in web/calibrate.html?match={match} first")
-    doc = json.loads(pp.read_text())
-    w, h = doc["image_size"]
-    sj = artefacts.work_dir(match) / "calib" / "stills.json"
-    if sj.exists() and list(json.loads(sj.read_text())["image_size"]) != [w, h]:
-        raise SystemExit(f"guides: points were clicked on a {w}x{h} image, the video is "
-                         f"{json.loads(sj.read_text())['image_size']}")
-    pts = {k: v for k, v in doc["points"].items() if k in LANDMARKS and v is not None}
-    unknown = sorted(set(doc["points"]) - set(LANDMARKS))
-    if unknown:
-        print(f"guides: ignoring unknown landmark names {unknown}")
+def point_homography(pts: dict) -> tuple[np.ndarray, np.ndarray]:
+    """Court -> px homography of landmark points {name: [u, v]} (names in LANDMARKS, >= 4, some 4 in
+    general position) and each point's distance from it (px). SystemExit when no usable one."""
     if len(pts) < 4:
         raise SystemExit(f"guides: {len(pts)} landmarks clicked; at least 4 needed (not all on one line)")
     court = np.array([LANDMARKS[k][0] for k in pts], float)
@@ -245,13 +238,13 @@ def guides_from_points(match: str) -> dict:
     H, _ = cv2.findHomography(court, px, 0)
     if H is None or not np.isfinite(H).all() or np.linalg.cond(H) > 1e12:
         raise SystemExit("guides: the clicked points give no usable homography; check them")
-    if len(pts) == 4:
-        print("guides: WARNING exactly 4 points fit exactly, so a mis-click cannot show; 6+ are checked")
-    proj = cv2.perspectiveTransform(court[None], H)[0]
-    err = np.linalg.norm(proj - px, axis=1)
-    for k, e in zip(pts, err):
-        if e > 8:
-            print(f"guides: WARNING {k} is {e:.1f} px off the homography of the other clicks (mis-click?)")
+    return H, np.linalg.norm(cv2.perspectiveTransform(court[None], H)[0] - px, axis=1)
+
+
+def guide_geometry(H: np.ndarray, w: int, h: int) -> tuple[dict, dict]:
+    """Every court line projected through H and clipped to the w x h frame (lines shorter than
+    MIN_LINE_PX dropped) as guide segments, and the landmarks where two visible lines cross inside
+    the frame: (lines, landmarks) in the calibration_guides.json format."""
     lines = {}
     for name, (kind, axis, val, (lo, hi), band) in LINES.items():
         s = np.linspace(lo, hi, 200)
@@ -274,6 +267,34 @@ def guides_from_points(match: str) -> dict:
                 landmarks[name] = {"court": xy, "lines": [l1, l2]}
     if len(landmarks) < 4:
         raise SystemExit(f"guides: only {len(landmarks)} landmarks visible from the clicks; need >= 4")
+    return lines, landmarks
+
+
+def guides_from_points(match: str, accept_proposed: bool = False) -> dict:
+    pp = artefacts.artefact(match, "calibration_points")
+    if not pp.exists():
+        raise SystemExit(f"no {rel(pp)}: click the landmarks in web/calibrate.html?match={match} first")
+    doc = json.loads(pp.read_text())
+    if doc.get("status") == PROPOSED and not accept_proposed:
+        raise SystemExit(f"guides: {rel(pp)} is a proposal of the AI first pass (pipeline/calib_ai.py), not "
+                         f"confirmed yet: check or refine it in web/calibrate.html?match={match} and press Confirm "
+                         "(or pass --accept-proposed)")
+    w, h = doc["image_size"]
+    sj = artefacts.work_dir(match) / "calib" / "stills.json"
+    if sj.exists() and list(json.loads(sj.read_text())["image_size"]) != [w, h]:
+        raise SystemExit(f"guides: points were clicked on a {w}x{h} image, the video is "
+                         f"{json.loads(sj.read_text())['image_size']}")
+    pts = {k: v for k, v in doc["points"].items() if k in LANDMARKS and v is not None}
+    unknown = sorted(set(doc["points"]) - set(LANDMARKS))
+    if unknown:
+        print(f"guides: ignoring unknown landmark names {unknown}")
+    H, err = point_homography(pts)
+    if len(pts) == 4:
+        print("guides: WARNING exactly 4 points fit exactly, so a mis-click cannot show; 6+ are checked")
+    for k, e in zip(pts, err):
+        if e > 8:
+            print(f"guides: WARNING {k} is {e:.1f} px off the homography of the other clicks (mis-click?)")
+    lines, landmarks = guide_geometry(H, w, h)
     g = {"_doc": (f"Guides generated by pipeline/calib_setup.py guides from {len(pts)} clicked landmarks "
                   f"({rel(pp)}, {dt.date.today().isoformat()}); click RMS {float(np.sqrt(np.mean(err ** 2))):.1f} px. "
                   "calibrate.py refines each line within `band` px. See docs/CALIBRATION.md."),
@@ -288,6 +309,8 @@ def main(argv=None) -> int:
     ap.add_argument("cmd", choices=["stills", "reuse", "guides"])
     match_cli.add_match_arg(ap)
     ap.add_argument("--from", dest="src", help="reuse: only try this match")
+    ap.add_argument("--accept-proposed", action="store_true",
+                    help="guides: use points the AI first pass proposed even though nobody confirmed them")
     a = ap.parse_args(argv)
     m = match_cli.match_arg(a)
     if a.cmd == "stills":
@@ -295,7 +318,7 @@ def main(argv=None) -> int:
     elif a.cmd == "reuse":
         return 0 if reuse(m, a.src)["ok"] else 1
     else:
-        guides_from_points(m)
+        guides_from_points(m, a.accept_proposed)
     return 0
 
 

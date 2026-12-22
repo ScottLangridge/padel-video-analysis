@@ -82,10 +82,50 @@ the guide part:
   the new video. On court7's own footage: 0.99 px RMS; shifted by 4 px: accepted as nudged (4.8 px);
   8 px: refused (9.1 px); 12 px, rotated or mirrored: lines not found. Report:
   `work/<m>/calib/reuse.json`.
+- **New camera position: AI first pass, then a person confirms** (Scott, 2026-12-22: "an AI does the
+  first pass, then the human confirms or refines"). `pipeline/calib_ai.py propose --match <m>` (about
+  1 minute; one subscription Claude call through `pipeline/claude_cli.py`, the only place the pipeline
+  runs `claude`):
+  1. images: the background with pixel rulers (labels in source px) scaled to 1280 px, plus one
+     280 px crop at 2.5x around where each landmark sat on the newest earlier calibration of the same
+     image size (`--prior <match>`; `--prior none` or no calibration at all: a 4x2 grid of crops).
+     About 10 images, ~11k input tokens. Prompt, images and answer are kept in `work/<m>/calib/ai/`;
+     the answer is cached per input (`--fresh` asks again).
+  2. Claude answers in a JSON schema (`calib_ai_answer.py`): pixel positions of the 10 landmarks that
+     can be in view, `visible`, a confidence, notes. The **near corners are not in the vocabulary**:
+     the camera hangs at the near back glass, so they are below and beside the frame (they are in
+     `ext.not_visible` of every calibration so far). The answer is checked: names, inside the frame,
+     finite; a RANSAC homography drops a point more than 20 px from the consistent others.
+  3. guides through the points (as for clicked points) and `calibrate.fit_camera` on the background
+     refine the lines. When the refined landmarks fit (≤ 2.5 px RMS), every point is **snapped** to
+     its refined line crossing (and landmarks the answer lacked but the lines give are added);
+     otherwise only points within 12 px are. Score: the fit RMS, each point's snap distance, line
+     inlier fractions (each ≥ 0.3; side-wall edges are ~0.45-0.6 on good fits), camera position,
+     drift on single frames at the check times (≤ 2 px). Overlays: `work/<m>/calib/ai/check/`.
+  4. `data/<m>/calibration_points.json` gets the snapped points with `"status": "proposed"`,
+     `"source": "pipeline/calib_ai.py"` and an `"ai"` record (raw answer points, confidence,
+     dropped points with the reason, notes, score). A bad score is saved too: the person refines it.
+     A file a person clicked or confirmed is never replaced (`--force` to). Exit 0 when a proposal was
+     written, 2 when not (no background, Claude failed, human points present).
+  `calib_setup.py guides` (and so `run.py calibrate`) **refuses a proposal** until it is confirmed
+  (`--accept-proposed` overrides, for tests). Then a person opens the calibration page (below): the
+  proposal's points are pre-placed (dashed rings, "AI" in the list) with its score and notes; drag a
+  point that is off, click to add, ✕ / Del to remove, then **Confirm points** (saves
+  `"status": "confirmed"`, keeps the `ai` record). Files without `status` (clicked before
+  2026-12-22) count as confirmed.
+  Measured on 2026-12-22 against the accepted calibrations (crops placed from the OTHER court):
+  court3 answer 9.5 px RMS (8 of 10 within 5 px, worst the far left corner 24 px), after snapping
+  1.2 px RMS (max 2.5); court7 answer 3.5 px RMS (max 5.4), after snapping 0.6 px (max 2.0).
+  calibrate.py on the snapped points: court3 1.39 px reprojection RMS, keypoints 1.1 px RMS from
+  court3's own (max 2.1); court7 1.09 px RMS, keypoints 0.4 px from court7's.
 - **Clicked landmarks**: `http://localhost:3000/calibrate.html?match=<m>` (dev server). Click the
   visible landmarks on the background (a magnifier follows the pointer; with 4+ points the court
-  is drawn through their homography, and the fit error is shown), then Save: `PUT
-  /data/<m>/calibration_points.json` (localhost only, same rules as overrides). An agent can write
+  is drawn through their homography, and the fit error is shown), drag a point to move it, then
+  Confirm: `PUT /data/<m>/calibration_points.json` (localhost only, same rules as overrides). The
+  picture sits in a grey margin (outside the camera's view; a checkbox hides it) where the fitted
+  court shows the projected near corners as dashed diamonds: they are not clickable, and should sit
+  symmetrically below-left and below-right of the frame on the side walls' continuation. On the near
+  side use the near service line ends and the near T instead. An agent can write
   the same file after looking at the background still:
   `{"image_size": [1920, 1080], "points": {"far_left_corner": [u, v], "near_T": [u, v], ...}}`,
   raw source pixels; names: `far_left_corner`, `far_right_corner`, `far_service_left`, `far_T`,

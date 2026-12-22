@@ -19,7 +19,7 @@
  "artefacts": {
   "_doc": "artefacts.ARTEFACTS name declared by no stage in run.py -> reason (test_artefact_owners.py).",
   "calibration_guides": "an input of the calibrate stage, written before it by `run.py new` / `run.py calibrate` (calib_setup.py) or by hand (docs/CALIBRATION.md)",
-  "calibration_points": "the landmarks a person clicks in web/calibrate.html (saved by src/server.js), not a pipeline stage",
+  "calibration_points": "the landmarks a person clicks or confirms in web/calibrate.html (saved by src/server.js), or the AI first pass proposes (pipeline/calib_ai.py, before the calibrate stage, for a person to confirm); not a pipeline stage",
   "adjudication": "astra_adjudicate.py is never automatic: its questions are written per match from the fuse report (docs/PIPELINE.md), so it is not in run.py's stage table; fuse reads its output when present"
  },
  "facts": {
@@ -38,7 +38,6 @@
   "pipeline/ball_flight.py::outcome_of": {"max": 18, "reason": "events and outcome of a flight: one branch per event kind"},
   "pipeline/ball_rally.py::track_rally": {"max": 17, "reason": "fits every flight of one rally, with the per-flight fallbacks"},
   "pipeline/ball_seeds.py::build_tracklets": {"max": 17, "reason": "greedy 2D tracklet growth"},
-  "pipeline/calib_setup.py::guides_from_points": {"max": 17, "reason": "builds guide lines from the clicked landmarks, one branch per line kind"},
   "pipeline/fusion/adjudication.py::read_answers": {"max": 17, "reason": "parses the adjudication answers (rounds 1 and 2, legacy fields)"},
   "pipeline/fusion/evidence.py::evidence": {"max": 16, "reason": "collects the winner evidence per rally, one branch per source"},
   "pipeline/fusion/hitters.py::choose_hitters": {"max": 22, "reason": "hitter choice between Astra and the tracks, many cases"},

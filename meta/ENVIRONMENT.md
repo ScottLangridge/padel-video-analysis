@@ -39,15 +39,16 @@ docker compose --profile worker up -d worker            # the unattended pipelin
 ```
 
 - Image: ubuntu:24.04 (the host's ffmpeg 6.1.1 and Python 3.12.3), Node 24.14.1, the requirements in
-  `/opt/venv` (first on PATH), `codex-cli 0.178.0` (the version `meta/ASTRA.md` was written for),
+  `/opt/venv` (first on PATH), `codex-cli 0.178.0` (the version `meta/ASTRA.md` was written for), `claude` 2.1.353,
   host locale and time zone (en_GB.UTF-8, Europe/London). No code is copied in.
 - The repo is bind-mounted at its **host path** (`PADEL_REPO`, default `~/repositories/padel-video-analysis`),
   so Astra cache keys, match_config paths and golden inputs are unchanged; `data/`, `work/`, `assets/` are the
   live host folders. compose sets `PYTHON=/opt/venv/bin/python`, which every Python lookup honours first
   (`scripts/lib/python.sh` for test/gate/golden.sh, `orchestrator/common.py` `PY`, `golden.py`, `npm run lint`, the server's
   `/api/status`), so the host `.venv` in the mounted repo is not used. Runs as uid 1000 with the host's `HOME`.
-  Only the `pipeline` service mounts `~/.codex` (login, sessions) and `~/.config/Ultralytics` (read-write; `web`
-  needs neither). Create both on the host before the first run: Docker would create a missing one root-owned.
+  Only the `pipeline` service mounts `~/.codex` (login, sessions), `~/.config/Ultralytics` (read-write) and
+  `~/.claude` (read-only, below); `web` needs none. Create them on the host before the first run: Docker would
+  create a missing one root-owned.
 - Never run compose with sudo: the mount paths and `HOME` come from `${HOME}` (root's would be used).
 - `network_mode: host` and `HOST=0.0.0.0`: the server listens on every interface, as the old systemd unit did.
   LAN and tailnet clients can read (`data/`, `work/`); writes need a loopback client (`src/server.js`
@@ -73,6 +74,18 @@ docker compose --profile worker up -d worker            # the unattended pipelin
   container ("No permissions to create a new namespace"). It wraps only shell commands, which the Astra script
   never runs (code-mode JS + MCP calls); the smoke test's codex start-up showed no sandbox error. Not yet
   confirmed on a call that reaches the model.
+- The `claude` CLI (Claude Code `2.1.353`, npm `@anthropic-ai/claude-code`, pinned in the Dockerfile,
+  `DISABLE_AUTOUPDATER=1`) is in the image for the AI calibration first pass (`pipeline/calib_ai.py`, which calls
+  it only through `pipeline/claude_cli.py`; one subscription call per new camera position). Login: the `pipeline`
+  service mounts the host's `~/.claude` **read-only** at `/seed/claude` (the folder, not the file: the CLI renames
+  `.credentials.json` when it refreshes the token, so a single-file mount goes stale) and sets
+  `PADEL_CLAUDE_SEED=/seed/claude/.credentials.json`, `CLAUDE_CONFIG_DIR=/tmp/padel-claude`; `claude_cli.py`
+  copies only the credential into that private dir before every call, so the container never writes the host's
+  `~/.claude` and sees none of its settings (the scottcast stack on homeserver does the same). The call runs with
+  `--safe-mode --tools "" --no-session-persistence` (images in, JSON-schema answer out, no tools). On the host the
+  CLI is `~/.local/bin/claude` (native installer; `CLAUDE_BIN` overrides) with the normal `~/.claude` login.
+  Not exercised in the container against the real stack yet (checked on 2026-12-22 with a throwaway image:
+  the pinned npm install runs and a seeded credential answers).
 - A throwaway Astra test needs no code change: `--match astra-smoke --source work/proxy/match_360p10.mp4` caches
   under `work/astra-smoke/astra/` (any match id; with `--source`, no match_config is read), away from court7's cache.
 - Rollback to the systemd user service (unit `~/.config/systemd/user/padel-video.service` kept, disabled):

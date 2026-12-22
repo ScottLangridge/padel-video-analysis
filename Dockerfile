@@ -32,6 +32,12 @@ ENV PATH=/opt/venv/bin:$PATH VIRTUAL_ENV=/opt/venv
 # codex CLI: the version pipeline/astra.py and meta/ASTRA.md were tested with
 RUN npm install -g @openai/codex@0.178.0 && npm cache clean --force
 
+# claude CLI (Claude Code), pinned: pipeline/claude_cli.py runs it headless for the AI calibration first pass
+# (pipeline/calib_ai.py). Login: compose.yaml mounts the host's ~/.claude read-only and claude_cli.py seeds the
+# credential into CLAUDE_CONFIG_DIR before each call. No self-update inside a container.
+RUN npm install -g @anthropic-ai/claude-code@2.1.353 && npm cache clean --force
+ENV DISABLE_AUTOUPDATER=1
+
 # Run as the host user so files in data/ and work/ stay owned by it (ubuntu:24.04 ships uid 1000 as "ubuntu")
 RUN userdel -r ubuntu 2>/dev/null; groupadd -g $GID $USER && useradd -u $UID -g $GID -m -d /home/$USER -s /bin/bash $USER
 USER $UID:$GID

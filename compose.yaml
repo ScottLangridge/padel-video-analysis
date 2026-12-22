@@ -43,12 +43,17 @@ services:
     cpu_shares: 64              # cgroup v2 cpu.weight 12 vs 100 for every other container: yields to Jellyfin & co.
     environment:
       <<: *env
+      # claude CLI login (pipeline/claude_cli.py): the credential is copied from the read-only host ~/.claude
+      # into a private config dir before each call, so the container never writes the host's ~/.claude
+      PADEL_CLAUDE_SEED: /seed/claude/.credentials.json
+      CLAUDE_CONFIG_DIR: /tmp/padel-claude
     # Only the pipeline needs these (web's `run.py status` reads neither). A missing source folder would be
-    # created root-owned by Docker: create it on the host first (mkdir -p ~/.codex ~/.config/Ultralytics).
+    # created root-owned by Docker: create it on the host first (mkdir -p ~/.codex ~/.config/Ultralytics ~/.claude).
     volumes:
       - *repo
       - ${HOME}/.codex:${HOME}/.codex                             # codex login + sessions (astra.py reads them)
       - ${HOME}/.config/Ultralytics:${HOME}/.config/Ultralytics   # same YOLO settings as on the host
+      - ${HOME}/.claude:/seed/claude:ro                           # claude login (the folder: the CLI renames the file on refresh)
 
   # The unattended pipeline worker (docs/WORKER.md): one match phase at a time through run.py, requests from
   # work/_queue/requests/, status in work/<m>/job.json, phone pushes. Same image, mounts and CPU priority as
@@ -63,8 +68,11 @@ services:
     stop_grace_period: 30s      # SIGTERM stops the running run.py and queues the job again (it resumes on start)
     environment:
       <<: *env
+      PADEL_CLAUDE_SEED: /seed/claude/.credentials.json
+      CLAUDE_CONFIG_DIR: /tmp/padel-claude
     volumes:
       - *repo
       - ${HOME}/.codex:${HOME}/.codex
       - ${HOME}/.config/Ultralytics:${HOME}/.config/Ultralytics
       - ${HOME}/.config/ntfy:${HOME}/.config/ntfy:ro               # Pushover user key (jobs/notify.py)
+      - ${HOME}/.claude:/seed/claude:ro                           # claude login (the folder: the CLI renames the file on refresh)

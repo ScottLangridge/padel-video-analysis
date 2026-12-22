@@ -319,6 +319,10 @@ const LANDMARKS = new Set(["far_left_corner", "far_right_corner", "far_service_l
   "net_post_left_base", "net_post_right_base", "near_service_left", "near_service_right", "near_T",
   "near_left_corner", "near_right_corner"]);
 
+// calibration_points.json "status": "proposed" by the AI first pass (pipeline/calib_ai.py), "confirmed" by a
+// person on the calibration page (pipeline/calib_setup.py guides refuses a proposal).
+const POINT_STATUS = new Set(["proposed", "confirmed"]);
+
 /** Validate a calibration_points.json body; returns an error message or null. */
 function badPoints(body) {
   if (!body || typeof body !== "object" || Array.isArray(body)) return "Expected an object";
@@ -332,6 +336,7 @@ function badPoints(body) {
     if (!Array.isArray(v) || v.length !== 2 || !v.every(Number.isFinite)) return `${k} must be [u, v]`;
     if (v[0] < 0 || v[1] < 0 || v[0] > size[0] || v[1] > size[1]) return `${k} lies outside the image`;
   }
+  if (body.status !== undefined && !POINT_STATUS.has(body.status)) return `status must be one of ${[...POINT_STATUS].join(", ")}`;
   return null;
 }
 
@@ -343,7 +348,11 @@ async function writeCalibrationPoints(req, res, id) {
   if (bad) return send(res, 400, bad);
   const doc = { image_size: body.image_size, points: Object.fromEntries(Object.entries(body.points).filter(([, v]) => v !== null)),
                 saved: new Date().toISOString(), source: "web/calibrate.html" };
+  if (body.status) doc.status = body.status;
   return withLock(`${id}/calibration_points`, async () => {
+    // keep the AI first pass's record (its raw answer and score) when a person confirms its proposal
+    const prev = await fsp.readFile(path.join(dir, "calibration_points.json"), "utf8").then(JSON.parse).catch(() => null);
+    if (prev?.ai) doc.ai = prev.ai;
     const text = JSON.stringify(doc, null, 1) + "\n";
     await atomicWrite(dir, "calibration_points.json", text);
     send(res, 200, { ok: true, points: Object.keys(doc.points).length });

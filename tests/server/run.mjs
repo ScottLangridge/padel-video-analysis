@@ -97,6 +97,13 @@ try {
   const cp = await req("PUT", cpUrl, { headers: JSONH, body: good });
   const saved = JSON.parse(readFileSync(path.join(dir2, "calibration_points.json"), "utf8"));
   check(cp.status === 200 && saved.points.far_left_corner[0] === 779 && !("far_T" in saved.points), "calibration points saved (nulls dropped)");
+  check(!("status" in saved), "no status unless the page sends one");
+  check((await req("PUT", cpUrl, { headers: JSONH, body: { ...good, status: "approved" } })).status === 400, "unknown points status refused");
+  // confirming an AI proposal (pipeline/calib_ai.py) keeps its record and sets the status
+  writeFileSync(path.join(dir2, "calibration_points.json"), JSON.stringify({ ...good, status: "proposed", ai: { model: "stub", score: { ok: true } } }));
+  const conf = await req("PUT", cpUrl, { headers: JSONH, body: { ...good, status: "confirmed" } });
+  const confirmed = JSON.parse(readFileSync(path.join(dir2, "calibration_points.json"), "utf8"));
+  check(conf.status === 200 && confirmed.status === "confirmed" && confirmed.ai?.model === "stub", "confirm keeps the AI record");
   check((await req("PUT", `/data/${ID2}/other.json`, { headers: JSONH, body: good })).status === 405, "other data files stay read-only");
   check(!readdirSync(dir2).some((f) => f.endsWith(".tmp")), "atomic writes leave no temp files");
   // The landmark names the server accepts are the ones the calibration page offers.
