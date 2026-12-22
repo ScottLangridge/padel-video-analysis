@@ -6,7 +6,7 @@ with overlays, a court minimap, a rally ribbon and analysis views.
 
 ```
 node src/server.js            # http://localhost:3000   (PORT, HOST env vars optional)
-HOST=0.0.0.0 node src/server.js   # opt in to the LAN: anyone on the network can read data/ and work/
+HOST=0.0.0.0 node src/server.js   # opt in to the LAN: anyone on the network can read data/ and work/, LAN / tailnet devices can save ("Who may write")
 ```
 
 The server binds to `127.0.0.1` by default.
@@ -39,28 +39,53 @@ The app opens on the Viewer in condensed mode at the first rally (condensed is r
 
 ## Server (`src/server.js`, no dependencies)
 
+`src/server.js` holds the static routes, overrides, calibration points and `/api/status`; the access
+policy is `src/lib/policy.js`, shared helpers `src/lib/{http,files}.js`, and the Add match API lives in
+`src/api/` (`matches.js`, `uploads.js`, `jobs.js`) over `src/lib/{queue,phases,playerstill}.js`.
+
 | Route | What |
 |---|---|
 | `GET /` | `web/` |
 | `GET /data/**` | `data/` (match.json, tracks.json, overrides.json); `overrides.json` of a match nobody corrected yet answers 204 (no body: no override layer), so a clean match loads without a failed request |
 | `GET /work/**` | `work/` (proxy videos), read-only |
-| `GET /api/matches` | `[{id, title, recorded_at, rallies, synthetic, pipeline}]` for each `data/<id>/match.json` (`pipeline`: it has a `match_config.json`) |
+| `GET /api/matches` | `[{id, title, recorded_at, rallies, synthetic, pipeline, ready, job}]`: each `data/<id>/match.json` (`ready: true`), plus matches still being added (`ready: false`: a worker job in `work/<id>/job.json` or a `match_config.json` without `match.json`); `pipeline`: it has a `match_config.json`; `job`: `{state, phase, needs, updated_at}` or null. Being added first, then real matches (newest first), synthetic last |
 | `PUT /data/<id>/overrides.json` | replace user corrections; optional `If-Match: <ETag>` (412 if the file changed) |
 | `PATCH /data/<id>/overrides.json` | merge a patch into them on the server (RFC 7386, nulls kept as delete instructions) |
 | `GET /api/status[?match=<id>]` | pipeline state from `pipeline/run.py status --json` (stages, outputs, coverage, Astra usage, calibration); without `match`: the matches that have a `match_config.json` |
+| `POST /api/uploads` | start or resume an upload: `{name, size, title?, astra?}` (a video extension, at most 40 GB, enough free disk); the same name and size returns the existing upload |
+| `GET /api/uploads[/<id>]` | uploads: `{id, name, size, received, complete, video, request, match, pending, error}` (`match`: the job whose video is this file; `error`: the worker's refusal) |
+| `PUT /api/uploads/<id>?offset=N` | one chunk (`application/octet-stream`, at most 64 MB), appended only at `offset` = `received` (else 409 with `received`) |
+| `POST /api/uploads/<id>/submit` | a complete upload -> one `new` request (`{video, title, astra}`) |
+| `GET /api/jobs[/<id>]` | the worker's heartbeat and job records; per match `{job, worker, pending, outcomes, config, files, log}` |
+| `POST /api/jobs/<id>/requests` | `{kind: run \| approve \| confirm \| retry \| cancel, ...}` -> a request file (docs/WORKER.md "Requests") |
+| `PUT /api/jobs/<id>/facts` | `{phases}` -> `match_config.json` `phases` (validated), then `confirm facts` |
+| `GET /api/jobs/<id>/players?k=0..5` | the player check: a frame with all four players and their boxes (`work/<id>/wizard/players_*.jpg`) |
 | `PUT /data/<id>/calibration_points.json` | court landmarks clicked or confirmed in `/calibrate.html` (`{image_size, points: {name: [u, v]}, status?}`, status `proposed` / `confirmed`; an existing `ai` record is kept, names from `pipeline/calib_setup.py`, inside the image); needs `data/<id>/match_config.json` |
 
 All static routes support `HEAD`, `Range` (206/416; a multi-range request gets the whole file
 with 200) and `If-Modified-Since` (304), which `<video>` needs to seek. `overrides.json` also gets
 a content `ETag`. Paths are resolved inside their mount and symlinks escaping the repo are refused.
-`/api/matches` lists only folders that contain a readable `match.json`: real matches first
-(newest first), synthetic last.
+`overrides.json` can be written for a match that has `match.json` or, while it is being added,
+`match_config.json` (the wizard names the players before fusion).
 
-Security: a request whose `Host` header is not `localhost`, `127.0.0.1` or `[::1]` (any port)
-gets 403 unless `HOST` opts in to the LAN. This blocks DNS-rebinding pages. Writes (PUT/PATCH)
-also need a loopback client address, a loopback `Host`, an `Origin` (if sent) equal to that host,
-`Content-Type: application/json`, and a JSON object of at most 4 MB. No other file under `data/`
-can be written. `/api/status` runs `python3` (or `$PYTHON`) with an argument list (no shell), the
+### Who may write
+
+One policy, `src/lib/policy.js` (Scott, 2026-12-22: everything a match needs happens in the web app,
+from any device that reaches it, LAN or tailnet, phone included). Reads: a request whose `Host` is not
+`localhost`, `127.0.0.1` or `[::1]` gets 403 unless `HOST` opts in to the LAN (the Docker `web` service
+does). Every write (overrides, calibration points, match facts, worker requests, uploads) needs:
+
+* a client on a private network: loopback, 10/8, 172.16/12, 192.168/16, the tailnet's 100.64/10,
+  link-local, IPv6 ULA / link-local (until 2026-12-22: loopback only);
+* a `Host` a DNS-rebinding page cannot have: a loopback name, an IP literal, a single-label name
+  (`homeserver`) or a name under `.homeserver`, `.local`, `.lan`, `.home.arpa`, `.internal`, `.ts.net`;
+  `$WRITE_HOSTS` adds names (comma-separated, `.suffix` entries match subdomains);
+* an `Origin` (if sent) equal to that host, and no `Sec-Fetch-Site: cross-site`;
+* the route's `Content-Type` (`application/json`; an upload chunk `application/octet-stream`), and a
+  JSON body of at most 4 MB (an upload chunk: 64 MB).
+
+No other file under `data/` can be written; match ids and upload ids are checked against their patterns,
+upload file names are reduced to a safe base name, and `/work/` stays read-only. `/api/status` runs `python3` (or `$PYTHON`) with an argument list (no shell), the
 match id checked against the folder-name pattern, a 20 s timeout. Writes to one match are
 serialised under an in-process lock and use a unique temp file, so PATCHes never lose updates.
 Tests: `scripts/test.sh` runs every `tests/**/*.mjs`, every `tests/**/test_*.py` and
@@ -170,7 +195,10 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
 |---|---|
 | `web/index.html` | the app; loads `css/app.css` and `js/app.js` |
 | `web/calibrate.html`, `js/calibrate.js`, `css/calibrate.css` | court calibration for a new match: confirm / refine the AI proposal (`pipeline/calib_ai.py`) or click landmarks on `work/<id>/calib/background.jpg` (drag to move), live homography preview with the projected out-of-frame near corners in a margin, confirm (docs/CALIBRATION.md "New match") |
-| `web/js/views/pipeline.js` | Pipeline tab: stage states, coverage, Astra usage, calibration, fuse report counts (`/api/status`); a match with `pipeline: false` in `/api/matches` (no `match_config.json`, e.g. synthetic) gets a note instead |
+| `web/js/views/pipeline.js`, `pipeline-job.js` | Pipeline tab: the worker's job (state, stage %, ETA, needs-you links into the wizard, error + log, retry / run / cancel; `pipeline-job.js`), stage states, coverage, Astra usage, calibration, fuse report counts (`/api/status`); a match with `pipeline: false` in `/api/matches` (no `match_config.json`, e.g. synthetic) gets a note instead |
+| `web/wizard.html`, `js/wizard/*.js`, `css/wizard.css` | the Add match wizard ("Add match wizard" below): `main.js` (screens, step cards, polling), `upload.js` (chunked resumable upload), `facts.js` (form <-> phases), `players.js` (player stills, names) |
+| `web/js/jobs/status.js`, `api.js` | pure: what a worker job means (state texts, live progress, the wizard's step cards, the Astra estimate); the fetch calls of the worker API |
+| `web/js/ui/matchswitch.js` | the header's match switcher (matches being added open the wizard) and "+ Add match" |
 | `web/css/app.css` | all shell + viewer styles; design tokens at the top (`--team-a`, `--ball`, ...) |
 | `web/js/app.js` | boot: match list, load, header (match picker, tabs, scoreboard), view registry, ctx, deep-link restore |
 | `web/js/ui/viewhost.js` | tab panes: unmount, "Computing …" note, wait for `needs`, mount on the next frame, `?view` |
@@ -201,6 +229,52 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
 | `web/js/views/explorer.js`, `shotdata.js` | Shot Explorer view; per-shot records (flight, phase, contact zone, depth, net height), filter, summary |
 | `web/js/views/review.js`, `review-data.js`, `review-deck.js` | Review queue view; pure queue / answer logic; double-buffered clip player |
 | `web/js/views/*`, `web/js/analyses/*` | analysis views and pure stat functions (separate doc/owner) |
+
+## Add match wizard
+
+`/wizard.html` (`web/js/wizard/`), its own page because the app shell needs a finished `match.json`.
+Phone-sized screens work (one column; the facts video sticks to the top while scrolling the form).
+
+1. **Upload** (`/wizard.html`): pick the file, optional title, "Use Astra". `upload.js` sends 8 MB
+   chunks; after a failure (Wi-Fi drop, phone asleep, server restart) it asks the server how much it holds
+   and goes on (backoff 1 to 30 s, forever until paused). The server keeps a `.part` file whose size is
+   what it has, under `assets/uploads/<upload id>/` (a source video must live under the repo). Picking the
+   same file again (same name and size) resumes, from any device. A screen wake lock keeps a phone awake.
+   When complete: a `new` request, then `?upload=<id>` waits until the worker's job names the match (the
+   job's `video` is this file) or shows the worker's refusal (e.g. ffprobe cannot read it).
+2. **The match** (`?match=<id>`, `#<step>` opens a step): polled every 3 s (15 s in a background tab).
+   The header says whether the worker is alive (heartbeat < 1 min), the job's state, requests not yet
+   taken and the last refused one. Step cards from `jobs/status.js steps()`: upload, prepare (`new`
+   phase), **calibration** (needs `calibration` -> link to `/calibrate.html?match=<id>`; "confirmed" when
+   `calibration_points.json` has `status: confirmed` or the job has `confirmed.calibration`; the worker's AI
+   proposal step is a later integration: the card reads both already), **match facts** (available once the
+   proxy exists; changing them later makes stages that read `match_config.json` stale), **players**
+   (after the players stage), **Astra approval** (the estimate in the job's need: calls, tokens, rough $ at
+   API prices; one tap approves exactly what was shown, `approve {calls, input_tokens}`; every run asks
+   again), **analysis** (stage, %, ETA, error, log, retry / run again / cancel) and **open the match**.
+   A card is "Needs you", "You can do this now", "Sent" (answered, the worker has not taken it yet),
+   "Running", "Later", "Done", "Failed" or "Skipped".
+3. **Facts** (`facts.js`): warm-up end (empty = none), match start, match end, best of 1/3/5, final set
+   (set / super tie-break), played to the end, result (winner, sets won), practice after (from the match
+   end to the end of the video), note. "Use video time" fills a field from the 720p proxy's position,
+   "Show" seeks to it. Written as `phases` (docs/SCHEMA.md §3.3): `warmup` 0..end, `match` with
+   `format {best_of, final_set}`, `complete`, `result {winner_team, sets_won, source}`, `practice`. The
+   server validates the shape `pipeline/config.py phases()` and fuse read (kinds, ordered, inside the
+   video, best-of, a consistent result), rounds times to 0.1 s, writes `match_config.json` atomically
+   under a per-match lock (the web's only writer of it), then sends `confirm facts`.
+4. **Players** (`players.js`): one frame (from the source video, else the proxy) in which all four are
+   detected, confident and apart (`src/lib/playerstill.js`: the match phase in 6 parts, "Another frame"
+   walks through them), the boxes drawn on it and a crop per player with its appearance and colour.
+   Names are saved through `corrections.js persist` (the app's one writer of `overrides.json`,
+   `players.<id>.name`), then `confirm players`. A mix-up of identities cannot be fixed here: do not
+   confirm.
+
+The Pipeline tab shows the same job (`views/pipeline-job.js`) with links into the wizard's steps; the
+worker's phone pushes link to `/?match=<id>&view=pipeline`, which opens the wizard while the match has
+no `match.json`. Tests: `node tests/server/wizard-api.mjs` (API against a temp queue and upload folder:
+request files and their shape, the Python validator, phases, chunk / resume / submit, the policy),
+`node tests/views/wizard.mjs` (step cards, facts <-> phases, crops, the upload against a stub server,
+the switcher).
 
 ## Rally Replay and Shot Explorer
 

@@ -22,6 +22,7 @@ import { bindKeys } from "./viewer/keyboard.js";
 import { parseUrlState, buildUrl, videoUrl } from "./ui/urlstate.js";
 import { createTabs } from "./ui/tabs.js";
 import { createViewHost } from "./ui/viewhost.js";
+import { matchSwitcher, firstReady } from "./ui/matchswitch.js";
 
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("app");
@@ -67,9 +68,15 @@ async function main() {
   const viewsP = loadViews();
 
   const matches = await matchesP;
-  if (!matches.length) return fatal("No matches yet", "Put a match in data/<id>/match.json (see docs/SCHEMA.md), then reload.");
+  // Matches still being processed (no match.json) are listed for the switcher; the app opens a ready one.
+  const ready = matches.filter((m) => m.ready !== false);
+  if (!ready.length) {
+    if (matches.length) { location.replace(`/wizard.html?match=${encodeURIComponent(matches[0].id)}`); return; }
+    return fatal("No matches yet", h("span", "Add one: ", h("a", { href: "/wizard.html" }, "upload a match video"), " (or put a match in data/<id>/match.json, docs/SCHEMA.md)."));
+  }
   const explicit = params.get("match");
-  const id = explicit ?? (guess && matches.some((m) => m.id === guess) ? guess : matches[0].id);
+  if (explicit && matches.find((m) => m.id === explicit)?.ready === false) { location.replace(`/wizard.html?match=${encodeURIComponent(explicit)}`); return; }
+  const id = explicit ?? (guess && ready.some((m) => m.id === guess) ? guess : firstReady(matches).id);
 
   let match, analyses;
   try {
@@ -101,13 +108,9 @@ async function main() {
   // --- shell ------------------------------------------------------------------------
   const tabsEl = h("nav.tabs", { role: "tablist" });
   const scoreEl = h("div.scoreboard", { "aria-label": "Score" });
-  const picker = h("select.match-picker", {
-    "aria-label": "Match",
-    on: { change: (e) => { location.href = buildUrl(location.href, { match: e.target.value, t: null, rally: null, playlist: null }); } },
-  }, matches.map((m) => h("option", { value: m.id, selected: m.id === id }, m.title ?? m.id)));
   const header = h("header.app-head",
     h("div.brand", { title: "Padel Video Coach" }, h("span.brand-mark", { "aria-hidden": "true" }), h("span", "Padel Video Coach")),
-    h("div.match-meta", picker, match.ext?.synthetic ? h("span.badge", { title: "Generated test data, not a real match" }, "Synthetic data") : null),
+    h("div.match-meta", ...matchSwitcher(matches, id), match.ext?.synthetic ? h("span.badge", { title: "Generated test data, not a real match" }, "Synthetic data") : null),
     tabsEl,
     scoreEl);
   const main = h("main.app-main");

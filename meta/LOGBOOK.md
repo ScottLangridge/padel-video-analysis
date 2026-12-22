@@ -649,3 +649,21 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
 - Docker: the image installs `@anthropic-ai/claude-code@2.1.353` (npm), the `pipeline` service mounts `~/.claude`
   read-only at /seed/claude and `claude_cli.py` seeds the credential into `CLAUDE_CONFIG_DIR` per call (the
   scottcast pattern). Checked with a throwaway image only; the live stack was not rebuilt.
+
+## 2026-12-22 Add-match wizard: web side (Claude subagent; branch am-web)
+
+- Scott: a separate Add match wizard; everything a match needs happens in the web app, from any device on the
+  LAN or tailnet; Astra spend asked every time, one tap. Built: chunked resumable upload (`src/api/uploads.js`,
+  `assets/uploads/<id>/`, `.part` size = what the server holds, same name + size resumes, then a `new`
+  request), the worker API (`src/api/jobs.js`: status, requests, facts -> match_config `phases` + `confirm
+  facts`, player check frames via ffmpeg), `/api/matches` with matches being added, the wizard page
+  (`web/wizard.html`, `web/js/wizard/`), the Pipeline tab's Worker section, the header switcher + "+ Add match".
+- Write policy changed deliberately in one place (`src/lib/policy.js`, docs/WEB.md "Who may write"): writes from
+  private clients (LAN, tailnet 100.64/10) under a Host a rebinding page cannot have, same-origin, the route's
+  content type. Until now: loopback only (the calibration page's Confirm was refused over the tailnet).
+- server.js 414 -> ~310 lines (helpers to `src/lib/`). The approval estimate now carries `usd_api_equivalent`
+  (`astra_cost.usd`, also used by the run estimate). Tests: `tests/server/wizard-api.mjs` (93 checks, temp queue
+  and upload dir; the Python `jobs/requests.validate` accepts the web's request files), `tests/views/wizard.mjs`
+  (45). `scripts/test.sh` all 68 suites pass. UI snapshots (worktree, baseline of 2026-12-19): 70 text + pixel
+  differences, all expected: "+ Add match" in every header, the court7 Pipeline tab's Worker section, and a
+  Court 3 switcher option (data newer than the baseline); logs identical. Baselines NOT re-recorded (needs Scott).

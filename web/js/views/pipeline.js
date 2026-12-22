@@ -3,8 +3,10 @@
 // incomplete, by content fingerprints, else file mtimes), data coverage (players, ball,
 // rallies, Astra chunks), the Astra usage totals from the cached answers, calibration quality
 // and the fuse report's counts.
-// Read-only: the commands to run are shown, nothing is started from the browser.
+// The "Worker" section (views/pipeline-job.js) shows the unattended worker's job and sends it
+// retry / run / cancel requests; the stage table itself stays read-only.
 import { hAttr, clear } from "./kit/dom.js";
+import { workerCard } from "./pipeline-job.js";
 import { fmtNum } from "./kit/format.js";
 import { section, empty, tile } from "./kit/controls.js";
 
@@ -79,7 +81,7 @@ export default function pipelineView() {
     const my = ++seq;
     const id = ctx.state?.get?.("matchId") ?? ctx.match.id;
     clear(root).append(hAttr("p.pv-note", "Reading the pipeline state…"));
-    let st;
+    let st, worker;
     try {
       // A match without data/<id>/match_config.json (synthetic or hand-made data) has no pipeline
       // to report on: say so instead of asking /api/status for it (that answers 404).
@@ -89,9 +91,11 @@ export default function pipelineView() {
         clear(root).append(empty(`No pipeline for this match: data/${id}/ has no match_config.json (synthetic or hand-made data).`));
         return;
       }
+      const workerP = workerCard(id, () => render(ctx));
       const r = await fetch(`/api/status?match=${encodeURIComponent(id)}`, { cache: "no-store" });
       if (!r.ok) throw new Error(`${r.status} ${await r.text()}`);
       st = await r.json();
+      worker = await workerP;
     } catch (err) {
       if (my === seq && root) clear(root).append(empty(`Pipeline state unavailable (${err.message}). It needs the dev server (node src/server.js) and python3.`));
       return;
@@ -102,6 +106,7 @@ export default function pipelineView() {
     const pending = st.stages.filter((s) => s.state !== "fresh");
     const fr = st.fuse_report?.counts ?? [];
     clear(root).append(
+      section("Worker", worker),
       section("Pipeline",
         hAttr("div.pv-pipe-head", hAttr("p.pv-note", `State of every stage for ${st.match}, from file times (${ago(st.generated)}). `,
           pending.length ? `${pending.length} stage${pending.length === 1 ? "" : "s"} not done.` : "Everything is up to date."), refresh),
