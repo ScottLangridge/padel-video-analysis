@@ -23,10 +23,12 @@ python3 pipeline/run.py status --match ID             # or the app's Pipeline ta
 2. **Calibration** (once per camera position, docs/CALIBRATION.md "New match"). `new` first tries
    every earlier calibrated match: its guide lines are refined on the new background and the
    landmarks compared with the old homography (`pipeline/calib_setup.py reuse`; <= 3 px RMS = same
-   position, <= 6 px = nudged, both reuse the guides). Otherwise click the landmarks: `node
-   src/server.js`, open `http://localhost:3000/calibrate.html?match=<id>`, click 4+ landmarks
-   (the page draws the court through them), Save; or write `data/<id>/calibration_points.json`
-   by hand. `run.py calibrate --match <id>` (also run by `all`) turns the points into guides and
+   position, <= 6 px = nudged, both reuse the guides). Otherwise the AI first pass proposes the
+   landmarks (`pipeline/calib_ai.py propose --match <id>`, one Claude call, ~1 min; saved with
+   `"status": "proposed"`) and a person confirms or refines them: `node src/server.js`, open
+   `http://localhost:3000/calibrate.html?match=<id>`, drag / click 4+ landmarks (the page draws the
+   court through them), Confirm. Or click them from scratch there, or write
+   `data/<id>/calibration_points.json` by hand. A proposal is not used until it is confirmed. `run.py calibrate --match <id>` (also run by `all`) turns the points into guides and
    runs `calibrate.py`; check `work/<id>/calib_check/overlay_background.jpg`.
 3. **`all`** runs every stage that is missing or stale, in order. Before the first Astra stage it
    prints the calls and tokens it expects (from the match length or the existing plans, minus

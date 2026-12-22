@@ -1,12 +1,17 @@
-/* web/calibrate.html: click court landmarks on the player-free background still. */
+/* web/calibrate.html: place, check or refine court landmarks on the player-free background still. */
 .cal-head { display: flex; align-items: baseline; gap: 18px; padding: 10px 16px; border-bottom: 1px solid var(--line); }
 .cal-head h1 { margin: 0; font-size: 18px; font-weight: 600; }
 .cal-brand { color: var(--muted); text-decoration: none; font-weight: 600; }
 .cal-muted { color: var(--muted); font-weight: 400; }
 .cal-main { display: grid; grid-template-columns: minmax(0, 1fr) 330px; gap: 16px; padding: 16px; align-items: start; }
 .cal-stage { position: relative; background: #000; border: 1px solid var(--line); border-radius: var(--r-md); overflow: hidden; }
-.cal-stage img { display: block; width: 100%; height: auto; user-select: none; }
-.cal-stage svg { position: absolute; inset: 0; width: 100%; height: 100%; cursor: crosshair; }
+.cal-stage .cal-canvas { display: block; width: 100%; height: auto; cursor: crosshair; user-select: none; touch-action: none; }
+/* the margin around the picture (outside the camera's view): the projected near corners show there */
+.cal-outside { fill: #23292d; }
+.cal-frame { fill: none; stroke: #fff; stroke-opacity: .5; stroke-width: 2; pointer-events: none; }
+.cal-margin-label { fill: var(--muted); font-size: 32px; pointer-events: none; }
+.cal-near-mark { fill: none; stroke: var(--out); stroke-width: 3; stroke-dasharray: 6 4; pointer-events: none; }
+.cal-near-label { fill: var(--out); font-size: 28px; pointer-events: none; }
 .cal-loupe { position: absolute; width: 190px; height: 190px; border: 2px solid var(--ball); border-radius: 50%;
   pointer-events: none; box-shadow: 0 4px 18px rgba(0, 0, 0, .6); display: none; }
 .cal-side { display: flex; flex-direction: column; gap: 12px; }
@@ -23,7 +28,8 @@
 .cal-xy { color: var(--muted); font-size: 12px; }
 .cal-list button { background: none; border: 0; color: var(--faint); padding: 0 4px; }
 .cal-list button:hover { color: var(--out); }
-.cal-actions { display: flex; gap: 8px; flex-wrap: wrap; }
+.cal-actions { display: flex; gap: 8px; flex-wrap: wrap; align-items: center; }
+.cal-toggle { color: var(--muted); font-size: 13px; }
 .cal-btn { background: var(--panel-2); border: 1px solid var(--line-2); border-radius: var(--r-sm); padding: 6px 12px; }
 .cal-btn.cal-primary { background: var(--court); border-color: #2f6f8e; }
 .cal-btn:disabled { opacity: .5; cursor: default; }
@@ -37,5 +43,10 @@
 .cal-court circle { fill: var(--panel-2); stroke: var(--muted); stroke-width: .06; }
 .cal-court circle.cal-set { fill: var(--ball); stroke: var(--ball); }
 .cal-court circle.cal-active { stroke: #fff; stroke-width: .18; }
+.cal-court circle.cal-off { fill: none; stroke: var(--out); stroke-dasharray: .15 .1; }
+.cal-ai { color: var(--ball); font-size: 11px; }
+.cal-card p.cal-good { color: var(--in); }
+.cal-card p.cal-bad { color: var(--out); }
+.cal-card p.cal-near { margin: 10px 0 0; font-size: 12.5px; }
 .cal-matches a { color: var(--text); }
 @media (max-width: 900px) { .cal-main { grid-template-columns: 1fr; } }

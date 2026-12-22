@@ -47,6 +47,15 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 - Feature ideas not yet planned: meta/IDEAS.md.
 
 ## Pipeline
+- [ ] Add-match wizard, calibration (branch am-calib-ai, 2026-12-22): the worker calls `calib_ai.propose(match)`
+  (or `pipeline/calib_ai.py propose --match M`) when `calib_setup.py reuse` fails, and the Confirm on
+  calibrate.html (status `confirmed`) triggers `run.py calibrate` + the rest; today a person runs it. The page's
+  Confirm is a write, refused from the tailnet until the server's loopback-only write rule changes (web agent).
+  `orchestrator/local_stages.print_calibration_help` and `run.py new`'s hint still only mention clicking: add the
+  AI pass when the worker lands (left alone here to avoid clashing with the worker branch).
+- [ ] The claude CLI in the Docker image (2.1.353, seeded credential) is checked only in a throwaway image; run one
+  `calib_ai.py propose` in `docker compose run --rm pipeline` after the next image build. Watch for the container's
+  token refresh invalidating the host's login (the copy refreshes on its own; scottcast lives with this).
 - [ ] Shot types: the local classifier (`shots.py`) has shipped and beats Astra on the hand labels (43/55 vs 28/55), but is still weak; next round with more labels in data/<m>/labels/shot_types.json.
 - [ ] Hits: a detection-level phantom test (does one ballistic path explain the detections across the claimed hit?) in the ball stage (docs/PIPELINE.md "The audit").
 

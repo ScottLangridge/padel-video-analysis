@@ -48,7 +48,7 @@ The app opens on the Viewer in condensed mode at the first rally (condensed is r
 | `PUT /data/<id>/overrides.json` | replace user corrections; optional `If-Match: <ETag>` (412 if the file changed) |
 | `PATCH /data/<id>/overrides.json` | merge a patch into them on the server (RFC 7386, nulls kept as delete instructions) |
 | `GET /api/status[?match=<id>]` | pipeline state from `pipeline/run.py status --json` (stages, outputs, coverage, Astra usage, calibration); without `match`: the matches that have a `match_config.json` |
-| `PUT /data/<id>/calibration_points.json` | court landmarks clicked in `/calibrate.html` (`{image_size, points: {name: [u, v]}}`, names from `pipeline/calib_setup.py`, inside the image); needs `data/<id>/match_config.json` |
+| `PUT /data/<id>/calibration_points.json` | court landmarks clicked or confirmed in `/calibrate.html` (`{image_size, points: {name: [u, v]}, status?}`, status `proposed` / `confirmed`; an existing `ai` record is kept, names from `pipeline/calib_setup.py`, inside the image); needs `data/<id>/match_config.json` |
 
 All static routes support `HEAD`, `Range` (206/416; a multi-range request gets the whole file
 with 200) and `If-Modified-Since` (304), which `<video>` needs to seek. `overrides.json` also gets
@@ -169,7 +169,7 @@ app.js ── openMatch(id) (analyses/client.js) ── createStore() (ui/store.
 | File | Role |
 |---|---|
 | `web/index.html` | the app; loads `css/app.css` and `js/app.js` |
-| `web/calibrate.html`, `js/calibrate.js`, `css/calibrate.css` | court calibration for a new match: click landmarks on `work/<id>/calib/background.jpg`, live homography preview, save (docs/CALIBRATION.md "New match") |
+| `web/calibrate.html`, `js/calibrate.js`, `css/calibrate.css` | court calibration for a new match: confirm / refine the AI proposal (`pipeline/calib_ai.py`) or click landmarks on `work/<id>/calib/background.jpg` (drag to move), live homography preview with the projected out-of-frame near corners in a margin, confirm (docs/CALIBRATION.md "New match") |
 | `web/js/views/pipeline.js` | Pipeline tab: stage states, coverage, Astra usage, calibration, fuse report counts (`/api/status`); a match with `pipeline: false` in `/api/matches` (no `match_config.json`, e.g. synthetic) gets a note instead |
 | `web/css/app.css` | all shell + viewer styles; design tokens at the top (`--team-a`, `--ball`, ...) |
 | `web/js/app.js` | boot: match list, load, header (match picker, tabs, scoreboard), view registry, ctx, deep-link restore |

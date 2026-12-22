@@ -601,3 +601,25 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
 - Why: on court7 `status` showed 8 stages "not done" (`pipeline/schema.py is newer`) with current outputs, and
   `all --no-astra` would have re-run the multi-hour ball stage for identical output. To do after the merge: golden
   check, then `run.py accept --match court7_2026-12-16 --stage ...` for the stages it vouches for.
+
+## 2026-12-22 Add-match wizard: AI calibration first pass + confirm page (Claude subagent; branch am-calib-ai)
+
+- Scott: for a new court "an AI does the first pass, then the human confirms or refines", with special handling
+  of the two near corners that are out of frame. `pipeline/calib_ai.py propose`: background with pixel rulers +
+  zoomed crops where the landmarks were on another calibration -> one `claude -p` call
+  (`pipeline/claude_cli.py`: stream-json images in, JSON schema out, no tools, `--safe-mode`) -> answer checks
+  (`calib_ai_answer.py`: vocabulary without the near corners, in-frame, RANSAC outliers) -> guides +
+  `calibrate.fit_camera` on the background -> points snapped to the refined line crossings -> score (fit RMS,
+  snap distances, inliers, drift) -> `calibration_points.json` with `status: proposed` + `ai` record.
+  `calib_setup.py guides` refuses a proposal until a person confirms it on calibrate.html (now: drag points,
+  margin with the projected near corners, proposal score card, Confirm saves `status: confirmed`; the server
+  validates the status and keeps the `ai` record). `guides_from_points` split into `point_homography` +
+  `guide_geometry` (complexity entry removed from the allowlist).
+- Measured (temp copies, crops placed from the other court; reference = the accepted calibration's keypoints):
+  court3 answer 9.5 px RMS (worst far left corner 24 px), snapped 1.2 px RMS (max 2.5), calibrate.py 1.39 px
+  reprojection RMS, keypoints 1.1 px from court3's own; court7 answer 3.5 px RMS (max 5.4), snapped 0.6 px
+  (max 2.0), calibrate.py 1.09 px, keypoints 0.4 px from court7's. Each call ~20-27 s, ~11k input tokens
+  (opus). court3 with its own positions as the crop prior: answer 3.9 px RMS, snapped 0.6 px.
+- Docker: the image installs `@anthropic-ai/claude-code@2.1.353` (npm), the `pipeline` service mounts `~/.claude`
+  read-only at /seed/claude and `claude_cli.py` seeds the credential into `CLAUDE_CONFIG_DIR` per call (the
+  scottcast pattern). Checked with a throwaway image only; the live stack was not rebuilt.
