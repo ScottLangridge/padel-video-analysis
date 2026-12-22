@@ -10,35 +10,66 @@ from pathlib import Path
 import artefacts
 import config as C
 import media  # ffmpeg / ffprobe (standard library only)
+import progress
 
 from .common import PY, rel
 
 
+def proxy_argv(src, outs: dict) -> list[str]:
+    """ONE ffmpeg pass that decodes the source once and writes every proxy in `outs` (key -> path),
+    each with its own media.PROXY_ARGS (same settings as one encode per proxy), reporting progress
+    on stdout (`-progress pipe:1`: key=value lines, out_time_us among them)."""
+    args = [a for k, out in outs.items() for a in (*media.PROXY_ARGS[k], out)]
+    return media.ffmpeg_argv("-progress", "pipe:1", "-i", src, *args, log_flag="-v", nostats=True)
+
+
+def _encode(cmd: list, m: str, duration: float) -> int:
+    """Run an encode from proxy_argv, turning its -progress lines into progress.report (seconds)."""
+    p = subprocess.Popen(cmd, stdout=subprocess.PIPE, text=True)
+    for line in p.stdout:
+        t = progress.ffmpeg_out_time(line)
+        if t is not None:
+            progress.report(m, "proxy", min(t, duration), duration, "s")
+    return p.wait()
+
+
 def make_proxies(m: str, dry: bool = False) -> int:
-    """360p10 (activity, Astra clips), 720p25 (the browser), 16 kHz mono wav (activity). Each is
-    written to a temp name and renamed, so an interrupted encode is never taken for a proxy."""
+    """360p10 (activity, Astra clips), 720p25 (the browser), 16 kHz mono wav (activity), the missing
+    ones in one decode of the source (proxy_argv; until 2026-12-22 one full decode each). Each is
+    written to a temp name and renamed when the pass succeeds, so an interrupted encode is never taken
+    for a proxy. Progress: work/<m>/progress/proxy.json (pipeline/progress.py)."""
     src = C.video(m)
     md = C.media(m)
-    for k in ("p360", "p720", "audio"):
-        out = md[k]
-        if out.exists():
-            continue
-        tmp = out.with_name(out.stem + ".part" + out.suffix)
-        cmd = media.ffmpeg_argv("-i", src, *media.PROXY_ARGS[k], tmp, log_flag="-v", nostats=True)
-        if k == "audio" and not dry and not probe(src)["has_audio"]:
-            # no sound track: a silent wav of the same length, so activity runs on motion alone
-            print("  the video has no audio: writing a silent wav (activity uses motion only)")
-            cmd = media.ffmpeg_argv("-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", probe(src)["duration"],
-                                    "-c:a", "pcm_s16le", tmp, log_flag="-v", nostats=True)
-        print("  $", " ".join(cmd))
-        if dry:
-            continue
+    todo = {k: md[k] for k in ("p360", "p720", "audio") if not md[k].exists()}
+    if not todo:
+        return 0
+    info = None if dry else probe(src)
+    tmp = {k: out.with_name(out.stem + ".part" + out.suffix) for k, out in todo.items()}
+    silent = "audio" in todo and info is not None and not info["has_audio"]
+    cmds = []
+    if silent:
+        # no sound track: a silent wav of the same length, so activity runs on motion alone
+        print("  the video has no audio: writing a silent wav (activity uses motion only)")
+        cmds.append(media.ffmpeg_argv("-f", "lavfi", "-i", "anullsrc=r=16000:cl=mono", "-t", info["duration"],
+                                      "-c:a", "pcm_s16le", tmp["audio"], log_flag="-v", nostats=True))
+    video_outs = {k: p for k, p in tmp.items() if not (silent and k == "audio")}
+    if video_outs:
+        cmds.append(proxy_argv(src, video_outs))
+    for cmd in cmds:
+        print("  $", " ".join(map(str, cmd)))
+    if dry:
+        return 0
+    for out in todo.values():
         out.parent.mkdir(parents=True, exist_ok=True)
-        rc = subprocess.call(cmd)
+    for cmd in cmds:
+        rc = _encode(cmd, m, info["duration"]) if "-progress" in cmd else subprocess.call(cmd)
         if rc != 0:
-            tmp.unlink(missing_ok=True)
+            for t in tmp.values():
+                t.unlink(missing_ok=True)
             return rc
-        tmp.rename(out)
+    for k, out in todo.items():
+        tmp[k].rename(out)
+    progress.report(m, "proxy", info["duration"], info["duration"], "s", force=True)
     return 0
 
 

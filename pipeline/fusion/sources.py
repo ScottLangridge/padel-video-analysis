@@ -18,6 +18,8 @@ class AstraRallies:
     """data/<m>/astra/annotations.json + overview.json (astra_merge)."""
     uses_rallies_local = False
     ball_rally_ids = True       # ball.json's ext.rally_id names these rallies (ball tracks Astra's)
+    # where a rally's ends come from when the tracks cannot say: (prov source, prov note, report wording)
+    sides_fallback = ("astra", "overview", "the overview")
 
     def __init__(self, inp):
         self.ann = inp.ann
@@ -79,6 +81,9 @@ class LocalRallies:
               "changeovers": changeovers}
         self.ov = inp.ov or ov          # an overview without annotations is still used
         self.lineups = self.ann.get("lineups") or self.ov.get("lineups")
+        # without an Astra overview, the fallback ends are players.json's line-ups (near_team above)
+        self.sides_fallback = AstraRallies.sides_fallback if inp.ov else \
+            ("fused", "players.json line-ups", "the players.json line-ups")
 
     def finish(self, works, scored, inp, stats):
         """Honest provenance for rallies built without Astra: times from the local in-play score,

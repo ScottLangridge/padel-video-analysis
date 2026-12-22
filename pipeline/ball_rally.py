@@ -22,6 +22,7 @@ import numpy as np
 import ball_flight as bf
 import ball_config
 import jsonio
+import progress
 from ball_cache import (BallCache, find_video, load_calibration, load_person_boxes, load_rallies, players_path,
                         source_fps, window_tag)
 from ball_camera import Camera
@@ -434,8 +435,10 @@ def track_all(match: str, workers=6, ids=None, pad=1.0, verify=True) -> None:
     todo.sort(key=lambda a: -(a[1]["end_s"] - a[1]["start_s"]) * max(1, len(a[1]["hits"])))
     print(f"[ball] tracking: {len(todo)} of {len(rallies)} rallies to do", file=sys.stderr, flush=True)
     t = time.time()
+    progress.report(match, "ball", len(rallies) - len(todo), len(rallies), "rallies", force=True)
     with mp.get_context("fork").Pool(workers) as pool:
         for k, (rid, ts) in enumerate(pool.imap_unordered(_track_job, todo), 1):
+            progress.report(match, "ball", len(rallies) - len(todo) + k, len(rallies), "rallies")
             print(f"[ball] done {k}/{len(todo)} {rid} ({ts} s), elapsed {time.time() - t:.0f} s",
                   file=sys.stderr, flush=True)
 

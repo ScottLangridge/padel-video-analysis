@@ -26,17 +26,37 @@ COURT_FILE = re.compile(r"Court(\d+)_+(\d\d)-(\d\d)-(\d{4})_+(\d\d)-(\d\d)-(\d\d
 
 def name_from_file(video: Path) -> dict:
     """Match id, title and recording times from the court system's file name
-    (Court7___16-12-2026___20-00-46___21-30-17__...), else a slug of the file name."""
+    (Court7___16-12-2026___20-00-46___21-30-17__... -> court7_2026-12-16_2000: court, date and start
+    time, so two sessions on one court and day get two ids), else a slug of the file name. Matches
+    made before the start time was in the id keep theirs (existing_match)."""
     mm = COURT_FILE.search(video.name)
     if mm:
         court, dd, mo, yy, h0, m0, s0, h1, m1, s1 = mm.groups()
         start = dt.datetime(int(yy), int(mo), int(dd), int(h0), int(m0), int(s0))
-        return {"id": f"court{int(court)}_{yy}-{mo}-{dd}",
+        return {"id": f"court{int(court)}_{yy}-{mo}-{dd}_{h0}{m0}",
                 "title": f"Court {int(court)}, {start:%a} {start.day} {start:%b %Y, %H:%M}",
                 "recorded_at": start.isoformat(), "recorded_end": f"{yy}-{mo}-{dd}T{h1}:{m1}:{s1}"}
     slug = re.sub(r"[^a-z0-9]+", "_", video.stem.lower()).strip("_")[:40] or "match"
     return {"id": slug if MATCH_ID.match(slug) else f"m_{slug}", "title": video.stem,
             "recorded_at": None, "recorded_end": None}
+
+
+def existing_match(video: Path) -> str | None:
+    """The id of a match whose match_config names this video as its source (so a video registered
+    before the id rule changed keeps its id), else None."""
+    for cfg_p in sorted((ROOT / "data").glob("*/match_config.json")):
+        try:
+            src = C.load(cfg_p.parent.name)["video"]["source"]["path"]
+        except (OSError, ValueError, KeyError, TypeError):
+            continue
+        if (ROOT / src).resolve() == video:
+            return cfg_p.parent.name
+    return None
+
+
+def match_id_for(video: Path, match_id: str | None = None) -> str:
+    """The id `new` gives this video: the one asked for, else an existing match's, else from the file name."""
+    return match_id or existing_match(video) or name_from_file(video)["id"]
 
 
 def cmd_new(a) -> int:
@@ -45,7 +65,7 @@ def cmd_new(a) -> int:
         raise SystemExit(f"new: {video} does not exist")
     info = probe(video)
     guess = name_from_file(video)
-    m = a.match_id or guess["id"]
+    m = match_id_for(video, a.match_id)
     if not MATCH_ID.match(m):
         raise SystemExit(f"new: match id {m!r} must match {MATCH_ID.pattern}")
     cfg_p = C.config_path(m)
@@ -78,7 +98,7 @@ def cmd_new(a) -> int:
             shutil.copy2(f, pdir / f.name)
     print(f"[new] Astra prompt templates -> {rel(pdir)}")
     if not a.no_proxy:
-        print("[new] proxies (decode-bound: about 2x real time for a 1080p50 source)")
+        print("[new] proxies (one decode of the source; progress in work/<m>/progress/proxy.json)")
         if (rc := make_proxies(m)) != 0:
             return rc
     print("[new] calibration stills")

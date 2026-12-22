@@ -1,0 +1,294 @@
+"""The unattended worker (pipeline/worker.py, pipeline/jobs/) and the stored Astra approval
+(orchestrator/astra_approval.py). Synthetic fixtures only: a temp match, a temp queue folder, a fake
+run.py, notifications off; nothing runs a stage and nothing calls codex or the network.
+
+  * requests: submit / validate / pending (temp files ignored) / finish
+  * outcome: every exit code of a phase -> state (quota, approval, calibration, login, lock, failure)
+  * gate: confirmations and approval before Astra; astra: false ends after the free stages
+  * approval: no file -> refused; budget minus paid answers since; confirm_stage never asks
+  * notify: message text, when a message is due (no repeats), ntfy.yml parsing, disabled sender
+  * eta: progress-based and rate-based ETA, rates recorded from a run record
+  * the worker end to end with a fake run.py: run -> needs you -> confirm, approve -> Astra ->
+    waiting for credits -> done; login expired -> needs you; cancel; restart recovery
+
+Run: python3 tests/pipeline/test_worker.py   (standard library only)
+"""
+import datetime as dt
+import json
+import os
+import shutil
+import sys
+import tempfile
+from pathlib import Path
+
+os.environ["PADEL_NOTIFY"] = "0"
+QUEUE_TMP = tempfile.mkdtemp(prefix="padel-queue-")
+os.environ["PADEL_QUEUE_DIR"] = QUEUE_TMP
+
+from _lib import ROOT, TEMP_PREFIX, Checks  # noqa: E402  (also puts pipeline/ on sys.path)
+import artefacts  # noqa: E402
+import config as C  # noqa: E402
+import progress  # noqa: E402
+from jobs import contract as K, eta, notify, outcome, requests, state  # noqa: E402
+from jobs.runner import Worker  # noqa: E402
+from orchestrator import astra_approval, astra_cost  # noqa: E402
+
+check = Checks()
+PREFIX = f"{TEMP_PREFIX}worker-{os.getpid()}-"
+
+FAKE_RUN = '''import json, os, sys
+args = sys.argv[1:]
+mode = "new" if args[0] == "new" else "stage" if "--stage" in args else "no_astra" if "--no-astra" in args else "astra"
+sc = json.load(open(os.environ["FAKE_SCENARIO"]))
+print("fake run.py", " ".join(args))
+print(sc.get(mode + "_out", ""))
+sys.exit(sc.get(mode, 0))
+'''
+
+
+def temp_match(name: str) -> str:
+    m = PREFIX + name
+    (ROOT / "data" / m).mkdir(parents=True, exist_ok=True)
+    C.save(m, {"match_id": m, "video": {"source": {"path": "nowhere.mp4", "duration": 5400.0}}})
+    return m
+
+
+def cleanup(m: str) -> None:
+    shutil.rmtree(ROOT / "data" / m, ignore_errors=True)
+    shutil.rmtree(artefacts.work_dir(m), ignore_errors=True)
+    C.load.cache_clear()
+
+
+def test_requests():
+    p = requests.submit("run", match=PREFIX + "x", by="test")
+    (K.requests_dir() / ".half.json.tmp").write_text("{")      # a temp file of an atomic write
+    got = requests.pending()
+    check([q for q, _ in got] == [p] and got[0][1]["kind"] == "run", got)
+    for bad in ({"kind": "nope"}, {"kind": "run"}, {"kind": "confirm", "match": "m", "items": ["x"]},
+                {"kind": "approve", "match": "m", "calls": -1}, {"kind": "run", "match": "m", "astra": "yes"}):
+        check(requests.validate(bad), f"invalid: {bad}")
+    check(requests.validate({"kind": "confirm", "match": "m", "items": ["players"]}) is None, "valid confirm")
+    try:
+        requests.submit("new")
+        check(False, "submit refuses an invalid request")
+    except ValueError:
+        pass
+    requests.finish(p, got[0][1], None)
+    check(not p.exists() and json.loads(K.request_log().read_text().splitlines()[-1])["ok"], "finished and logged")
+    (K.requests_dir() / ".half.json.tmp").unlink()
+
+
+def test_outcome():
+    job = {"match": "m", "log": "work/m/logs/x.log"}
+    now = dt.datetime(2026, 12, 22, 10, 0, 0)
+    d = outcome.after_phase(job, K.PHASE_LOCAL, 0, None, "")
+    check((d.state, d.phase) == (K.QUEUED, K.PHASE_GATE), d)
+    d = outcome.after_phase(job, K.PHASE_ASTRA, 0, None, "")
+    check((d.state, d.phase) == (K.DONE, K.PHASE_END), d)
+    d = outcome.after_phase(job, K.PHASE_ASTRA, 3, {"failed_stage": "astra_annotate"}, "STOPPED", now=now)
+    check(d.state == K.WAITING_CREDITS and d.extra["wait_until"] == "2026-12-22T15:00:00", d)
+    d = outcome.after_phase(job, K.PHASE_ASTRA, astra_approval.NEEDS_APPROVAL, {"failed_stage": "astra_endings"}, "",
+                            estimate={"calls": 7, "input_tokens": 1})
+    check(d.state == K.NEEDS_YOU and d.phase == K.PHASE_GATE and d.needs[0]["estimate"]["calls"] == 7, d)
+    d = outcome.after_phase(job, K.PHASE_LOCAL, 2, {"failed_stage": "calibrate"}, "")
+    check(d.state == K.NEEDS_YOU and d.needs == ["calibration"], d)
+    d = outcome.after_phase(job, K.PHASE_ASTRA, 1, {"failed_stage": "astra_overview"},
+                            '{"type":"turn.failed","error":{"message":"Your access token could not be refreshed."}}')
+    check(d.state == K.NEEDS_YOU and d.needs == ["astra_login"], d)
+    d = outcome.after_phase(job, K.PHASE_LOCAL, 1, None, "another run.py is running stages or `accept` on m "
+                            "(stage_state.lock is locked); wait for it to finish")
+    check((d.state, d.phase) == (K.QUEUED, K.PHASE_LOCAL), d)
+    d = outcome.after_phase(job, K.PHASE_LOCAL, 1, {"failed_stage": "players"}, "line 1\nTraceback\nBoom")
+    check(d.state == K.FAILED and d.extra["error"]["stage"] == "players" and "Boom" in d.extra["error"]["message"]
+          and d.extra["error"]["log"] == job["log"], d)
+    # gate
+    d = outcome.gate({"astra": False}, 10, False, None)
+    check(d.state == K.DONE, d)
+    d = outcome.gate({"astra": True, "confirmed": {"players": "t"}}, 10, False, {"calls": 10})
+    check(d.state == K.NEEDS_YOU and [n if isinstance(n, str) else n["id"] for n in d.needs] == ["facts", "astra_approval"], d)
+    d = outcome.gate({"confirmed": {"players": "t", "facts": "t"}}, 10, True, None)
+    check((d.state, d.phase) == (K.QUEUED, K.PHASE_ASTRA), d)
+    d = outcome.gate({"confirmed": {"players": "t", "facts": "t"}}, 0, False, None)
+    check((d.state, d.phase) == (K.QUEUED, K.PHASE_ASTRA), "nothing to pay for: no approval needed")
+
+
+def test_approval():
+    m = temp_match("approval")
+    try:
+        ok, why = astra_approval.check(m, 1, 1)
+        check(not ok and "no Astra approval" in why, why)
+        astra_approval.save(m, 10, 500_000, {"calls": 10}, by="test")
+        check(astra_approval.check(m, 10, 500_000)[0], "within")
+        check(not astra_approval.check(m, 11, 1)[0] and not astra_approval.check(m, 1, 500_001)[0], "over")
+        paid = artefacts.work_dir(m) / "astra" / "chunk_x" / "result.json"
+        paid.parent.mkdir(parents=True)
+        paid.write_text(json.dumps({"tag": "chunk", "usage": {"input_tokens": 60_000, "output_tokens": 1}}))
+        left = astra_approval.remaining(m, astra_approval.load(m))
+        check(left == {"calls": 9, "input_tokens": 440_000}, left)
+        st = {"name": "astra_overview", "todo": None}
+        asked = []
+        ok = astra_cost.confirm_stage(st, m, False, approval=lambda mm, c, t: asked.append(c) or (False, "no"))
+        check(not ok and asked == [astra_cost.astra_estimate(m, "astra_overview")["calls"]], asked)
+        check(astra_cost.confirm_stage(st, m, False, approval=lambda mm, c, t: (True, "ok")), "approved stage")
+    finally:
+        cleanup(m)
+
+
+def test_notify():
+    job = {"match": "court3_2026-12-19_1100", "title": "Court 3, Sat", "state": K.NEEDS_YOU, "phase": "gate",
+           "needs": [{"id": "players", "text": K.NEEDS["players"]},
+                     {"id": "astra_approval", "text": K.NEEDS["astra_approval"],
+                      "estimate": {"calls": 52, "input_tokens": 2_900_000}}], "notified": None}
+    msg = notify.message(job)
+    check(msg["title"] == "Court 3, Sat: needs you", msg)
+    check("- Confirm the players" in msg["message"] and "(52 calls, ~2.9M tokens)" in msg["message"], msg)
+    check(msg["url"] == "http://homeserver:3000/?match=court3_2026-12-19_1100&view=pipeline", msg)
+    check(notify.due(job), "first needs-you is due")
+    check(notify.maybe_notify(job, log=lambda s: None) and not notify.due(job), "sent once (disabled sender)")
+    job["needs"] = job["needs"][1:]
+    check(not notify.due(job), "one reason dealt with: no new message")
+    job["needs"].append({"id": "astra_login", "text": K.NEEDS["astra_login"]})
+    check(notify.due(job), "a new reason is news")
+    failed = {**job, "state": K.FAILED, "error": {"stage": "players", "message": "Boom", "log": "work/x.log"}}
+    check(notify.message(failed)["title"] == "Court 3, Sat: failed at players" and "work/x.log" in
+          notify.message(failed)["message"], notify.message(failed))
+    check(notify.message({**job, "state": K.RUNNING}) is None and not notify.due({**job, "state": K.QUEUED}), "quiet states")
+    state.transition(job, K.RUNNING, "again")
+    check(job["notified"] is None, "running again clears the last message")
+    check(notify.send({"title": "x"}) == "disabled", "PADEL_NOTIFY=0 sends nothing")
+    with tempfile.TemporaryDirectory() as d:
+        y = Path(d) / "ntfy.yml"
+        y.write_text("backends:\n  - pushover\npushover:\n    user_key: uTESTKEY\n")
+        check(notify.credentials(y) == ("uTESTKEY", notify.NTFY_DEFAULT_APP_TOKEN), notify.credentials(y))
+        y.write_text("pushover:\n  user_key: 'uK'\n  api_token: aT  # mine\nother:\n  user_key: no\n")
+        check(notify.credentials(y) == ("uK", "aT"), notify.credentials(y))
+        check(notify.credentials(Path(d) / "missing.yml")[0] is None, "no file: no user")
+
+
+def test_eta():
+    m = temp_match("eta")
+    try:
+        clock = eta.StageClock()
+        t0 = dt.datetime(2026, 12, 22, 10, 0, 0)
+        started = t0.isoformat()
+        r = eta.live(m, "activity", started, 5400.0, clock, now=t0 + dt.timedelta(seconds=60))
+        check(r["percent"] is None and r["eta_s"] == round(eta.SEED_RATES["activity"] * 5400 - 60), r)
+        progress.report(m, "players", 10, 90, "chunks", force=True)
+        rec = progress.read(m, "players")
+        stamp = dt.datetime.fromisoformat(rec["updated_at"])
+        r = eta.live(m, "players", (stamp - dt.timedelta(seconds=5)).isoformat(), 5400.0, clock, now=stamp)
+        check(r["percent"] == 11.1 and r["unit"] == "chunks", r)
+        progress.report(m, "players", 20, 90, "chunks", force=True)
+        r = eta.live(m, "players", (stamp - dt.timedelta(seconds=5)).isoformat(), 5400.0, clock,
+                     now=stamp + dt.timedelta(seconds=100))
+        check(r["eta_s"] == 700, r)      # 10 chunks per 100 s, 70 to go
+        eta.record_runs({"stages": [{"stage": "players", "started_at": "2026-12-22T10:00:00",
+                                     "ended_at": "2026-12-22T11:30:00", "rc": 0},
+                                    {"stage": "fuse", "started_at": "2026-12-22T11:30:00",
+                                     "ended_at": "2026-12-22T11:30:09", "rc": 0}]}, 5400.0)
+        check(eta.rate("players") == 1.0 and eta.rate("fuse") == eta.SEED_RATES["fuse"], eta.load_rates())
+    finally:
+        cleanup(m)
+        K.rates_file().unlink(missing_ok=True)
+
+
+class Fake:
+    """A fake run.py whose exit code per mode comes from a scenario file."""
+
+    def __init__(self, d: Path):
+        self.run_py, self.scenario = d / "run.py", d / "scenario.json"
+        self.run_py.write_text(FAKE_RUN)
+        os.environ["FAKE_SCENARIO"] = str(self.scenario)
+        self.set()
+
+    def set(self, **rcs):
+        self.scenario.write_text(json.dumps(rcs))
+
+
+def test_worker_end_to_end():
+    m = temp_match("e2e")
+    logins = [(True, "ok")]
+    with tempfile.TemporaryDirectory() as d:
+        fake = Fake(Path(d))
+        w = Worker(prefix=PREFIX, run_py=fake.run_py, login_check=lambda: logins[-1], log=lambda s: None,
+                   poll_s=0.05, status_s=0.05)
+        try:
+            requests.submit("run", match=m, by="test")
+            check(w.tick(), "local phase ran")
+            j = state.load(m)
+            check((j["state"], j["phase"]) == (K.QUEUED, K.PHASE_GATE) and j["log"].startswith(f"work/{m}/logs/"), j)
+            w.tick()
+            j = state.load(m)
+            check(j["state"] == K.NEEDS_YOU and state.need_ids(j) == ["players", "facts", "astra_approval"], j)
+            est = j["needs"][2]["estimate"]
+            check(est["calls"] > 0 and {r["stage"] for r in est["rows"]} ==
+                  {"astra_overview", "astra_annotate", "astra_endings"}, est)
+            check(j["notified"] == {"state": K.NEEDS_YOU, "needs": ["astra_approval", "facts", "players"]}, j["notified"])
+            requests.submit("confirm", match=m, items=["players", "facts"], by="test")
+            w.tick()
+            j = state.load(m)
+            check(j["state"] == K.NEEDS_YOU and state.need_ids(j) == ["astra_approval"], j)
+            requests.submit("approve", match=m, by="test")
+            w.tick()
+            a = astra_approval.load(m)
+            check(a and a["calls"] == est["calls"] and a["by"] == "test", a)
+            check(state.load(m)["phase"] == K.PHASE_ASTRA, state.load(m))
+            fake.set(astra=3)
+            w.tick()
+            j = state.load(m)
+            check(j["state"] == K.WAITING_CREDITS and j["wait_until"], j)
+            check(not w.tick(), "nothing runnable while waiting for credits")
+            j["wait_until"] = "2000-01-01T00:00:00"
+            state.save(j)
+            fake.set(astra=1, astra_out="ERROR: 401 Unauthorized: Please try signing in again")
+            w.tick()                    # wakes it, runs Astra, codex refuses the login
+            j = state.load(m)
+            check(j["state"] == K.NEEDS_YOU and state.need_ids(j) == ["astra_login"], j)
+            requests.submit("run", match=m, by="test")
+            logins.append((False, "codex plugin list: 401"))
+            w.tick()
+            w.tick()                    # gate -> astra -> the free login check says no
+            j = state.load(m)
+            check(j["state"] == K.NEEDS_YOU and state.need_ids(j) == ["astra_login"], j)
+            logins.append((True, "ok"))
+            fake.set(astra=0)
+            requests.submit("run", match=m, by="test")
+            for _ in range(3):
+                w.tick()
+            j = state.load(m)
+            check((j["state"], j["phase"]) == (K.DONE, K.PHASE_END), j)
+            # a failure, a retry of a named local stage, then cancel and restart recovery
+            fake.set(no_astra=1, no_astra_out="Traceback\nValueError: boom")
+            requests.submit("run", match=m, by="test")
+            w.tick()
+            j = state.load(m)
+            check(j["state"] == K.FAILED and "boom" in j["error"]["message"] and j["error"]["log"] == j["log"], j)
+            fake.set()
+            requests.submit("retry", match=m, stage="fuse", by="test")
+            requests.submit("retry", match=m, stage="astra_annotate", by="test")
+            w.tick()
+            log = [json.loads(x) for x in K.request_log().read_text().splitlines()][-2:]
+            check(log[0]["ok"] and not log[1]["ok"] and "not a local stage" in log[1]["error"], log)
+            check(state.load(m)["phase"] == K.PHASE_GATE and state.load(m)["retry_stage"] is None, state.load(m))
+            requests.submit("cancel", match=m, by="test")
+            w.tick()
+            check(state.load(m)["state"] == K.CANCELLED, state.load(m))
+            j = state.load(m)
+            state.transition(j, K.RUNNING, "pretend the worker died")
+            state.save(j)
+            w.recover()
+            check(state.load(m)["state"] == K.QUEUED, "a running job is queued again after a restart")
+            check(json.loads(K.worker_file().read_text())["pid"] == os.getpid(), "heartbeat")
+            check(all(not j["match"].startswith(TEMP_PREFIX) for j in state.all_jobs()), "live worker ignores tests")
+        finally:
+            cleanup(m)
+
+
+if __name__ == "__main__":
+    try:
+        for t in (test_requests, test_outcome, test_approval, test_notify, test_eta, test_worker_end_to_end):
+            t()
+    finally:
+        shutil.rmtree(QUEUE_TMP, ignore_errors=True)
+    print("test_worker:", "FAILED" if check.fails else "ok")
+    sys.exit(1 if check.fails else 0)

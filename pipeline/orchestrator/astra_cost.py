@@ -119,11 +119,18 @@ def fmt_tokens(n: float) -> str:
     return f"{n / 1e6:.2f}M" if n >= 1e6 else f"{n / 1e3:.0f}k"
 
 
-def print_estimate(m: str, names: list[str]) -> dict:
+def estimate(m: str, names: list[str]) -> dict:
+    """The run's estimate over the Astra stages `names`: per-stage rows and totals (+ API-price dollars)."""
     rows = [astra_estimate(m, n) for n in names]
     tot = {k: sum(r[k] for r in rows) for k in ("calls", "input_tokens", "output_tokens")}
     usd = tot["input_tokens"] * ((1 - CACHED_SHARE) * API_PRICE["in"] + CACHED_SHARE * API_PRICE["cached"]) \
         + tot["output_tokens"] * API_PRICE["out"]
+    return {"rows": rows, **tot, "usd_api_equivalent": round(usd, 1)}
+
+
+def print_estimate(m: str, names: list[str]) -> dict:
+    e = estimate(m, names)
+    rows, tot, usd = e["rows"], e, e["usd_api_equivalent"]
     print(f"\nAstra cost estimate for {m} (recipe: meta/ASTRA.md; cached answers cost nothing):")
     for r in rows:
         print(f"  {r['stage']:15} {r['calls']:3d} calls  ~{fmt_tokens(r['input_tokens']):>6} in  "
@@ -132,7 +139,7 @@ def print_estimate(m: str, names: list[str]) -> dict:
           f"~{fmt_tokens(tot['output_tokens']):>5} out   (~{CACHED_SHARE:.0%} of the input cached; "
           f"~${usd:.0f} at API list prices; ~3-5 min wall per call)")
     print("  Credits refresh every 5 h; a quota stop (exit 3) is safe: rerun `all` to resume.")
-    return {"rows": rows, **tot, "usd_api_equivalent": round(usd, 1)}
+    return e
 
 
 def astra_usage(m: str) -> dict:
@@ -173,15 +180,20 @@ def astra_todo(st: dict, m: str) -> dict:
             "basis": f"{n} calls the runner would make now (cached answers excluded)", "exact": True}
 
 
-def confirm_stage(st: dict, m: str, yes: bool) -> bool:
+def confirm_stage(st: dict, m: str, yes: bool, approval=None) -> bool:
     """Confirm one Astra stage's paid commands. Skipped only when the runner itself says it will
-    make no call; any doubt (recipe estimate) asks."""
+    make no call; any doubt (recipe estimate) asks. approval: astra_approval.check (unattended runs,
+    `--use-approval`): the stored approval must cover the calls, nobody is asked."""
     e = astra_todo(st, m)
     print(f"  {st['name']}: {e['calls']} Astra calls, ~{fmt_tokens(e['input_tokens'])} in / "
           f"~{fmt_tokens(e['output_tokens'])} out ({e['basis']})")
     if e["exact"] and e["calls"] == 0:
         print("  every answer is cached: nothing to pay for")
         return True
+    if approval is not None:
+        ok, why = approval(m, e["calls"], e["input_tokens"])
+        print(f"  {'approved' if ok else 'NOT approved'}: {why}")
+        return ok
     if yes:
         print("  --yes-astra given: going ahead.")
         return True

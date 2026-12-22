@@ -117,7 +117,7 @@ def build(inp, src, stats) -> list[RallyWork]:
                 stats.contradictions.append(
                     f"{rid} ({st:.0f} s): tracks put team A {tr_sides['A']}, overview {ov_sides['A']}")
         else:
-            sides, side_src = ov_sides, "astra"
+            sides, side_src = ov_sides, src.sides_fallback[0]
         # hits -> shots; clean up the serve sequence
         hits = sorted(ar["hits"], key=lambda h: h["t"])
         dead_hits = []
@@ -184,7 +184,7 @@ def build(inp, src, stats) -> list[RallyWork]:
                       "confidence": END_REASON_RECUT_CONF,
                       "note": f"post-point or phantom hits cut; from {er_src} (Astra said {ar['end_reason']})"},
                      "sides": {"source": side_src, "confidence": SIDES_TRACKS_CONF if side_src == "cv" else SIDES_OVERVIEW_CONF,
-                               "note": "player tracks" if side_src == "cv" else f"overview ({why})"},
+                               "note": "player tracks" if side_src == "cv" else f"{src.sides_fallback[1]} ({why})"},
                      "teams": {"source": "astra", "note": "line-up from the overview + stills (astra_merge)"},
                      **({"end_t": prov_end} if prov_end else {})},
             "ext": {"astra_id": ar["id"], "set": ar.get("set"), "astra_server": ar.get("server"),

@@ -13,12 +13,17 @@ python3 pipeline/run.py all --match ID                # + Astra: prints the cost
 python3 pipeline/run.py status --match ID             # or the app's Pipeline tab
 ```
 
+Unattended (the `worker` service drives the same commands, one match phase at a time, and asks Scott on
+his phone for the calibration, the players, the match facts and the Astra approval): docs/WORKER.md.
+
 1. **`new`** probes the video (ffprobe), writes `data/<id>/match_config.json` (video facts, proxy
    and audio paths, `astra.source`; the id, title and recording times come from the court
-   system's file name `CourtN___DD-MM-YYYY___HH-MM-SS___HH-MM-SS...` when it has that form),
+   system's file name `CourtN___DD-MM-YYYY___HH-MM-SS___HH-MM-SS...` when it has that form: id
+   `courtN_YYYY-MM-DD_HHMM`, the start time keeping two sessions on one court and day apart; a video
+   already registered keeps its match's id, so court7_2026-12-16 and court3_2026-12-19 keep theirs),
    copies the Astra prompt templates (`pipeline/prompts/`) to `data/<id>/astra/prompts/`, makes
-   the proxies under `work/<id>/proxy/` (360p10, 720p25, 16 kHz wav; about 2x real time for a
-   1080p50 source; `--no-proxy` leaves them to `all`) and the calibration stills
+   the proxies under `work/<id>/proxy/` (360p10, 720p25, 16 kHz wav, all three in one decode of the
+   source since 2026-12-22, progress in `work/<id>/progress/proxy.json`; `--no-proxy` leaves them to `all`) and the calibration stills
    (`work/<id>/calib/background.jpg`: median of 15 frames, no players).
 2. **Calibration** (once per camera position, docs/CALIBRATION.md "New match"). `new` first tries
    every earlier calibrated match: its guide lines are refined on the new background and the
@@ -31,7 +36,9 @@ python3 pipeline/run.py status --match ID             # or the app's Pipeline ta
 3. **`all`** runs every stage that is missing or stale, in order. Before the first Astra stage it
    prints the calls and tokens it expects (from the match length or the existing plans, minus
    cached answers; recipe in meta/ASTRA.md, about 52 calls / 2.9M input tokens for 90 minutes)
-   and without `--yes-astra` or a terminal it stops there (exit 2). Each Astra stage then runs
+   and without `--yes-astra` or a terminal it stops there (exit 2). `--use-approval` (the worker)
+   spends only within the stored approval `work/<id>/astra_approval.json`, else exit 5 before any
+   call (docs/WORKER.md "Astra approval"). Each Astra stage then runs
    its free planning (`plan`, `build`), asks its own runner for the paid calls it would make
    (`astra_annotate.py todo`, `astra_endings.py todo`) and confirms that number (`--yes-astra` or
    a "y"); only a runner that reports 0 calls skips the question.
@@ -68,7 +75,9 @@ therefore makes every stage after `calibrate` stale except the Astra ones.
 `tests/pipeline/test_stage_inputs.py` scans each stage's code for the files it reads and fails
 when one is not an input. CV stages use `.venv/bin/python` (CPU
 torch, OpenCV, OpenVINO); `model.py`, `fuse.py` (with its `fusion/` package) and `run.py` need only the standard library.
-`GET /api/status?match=<id>` (src/server.js) serves `run.py status --json --match <id>`: stage
+While running, `all` / `--stage` record the current stage in `work/<m>/progress/_run.json`, and the
+proxy, players and ball stages their done/total in `work/<m>/progress/<stage>.json` (docs/WORKER.md
+"Progress"). `GET /api/status?match=<id>` (src/server.js) serves `run.py status --json --match <id>`: stage
 states, output files, coverage, Astra usage (summed over the cached answers), calibration.
 Each stage there has `state`, `why`, and, for fresh and stale stages, `rule` (`fingerprint` or
 `mtime`) and, when stale by fingerprint, `changed` (the input files whose content changed).
@@ -117,7 +126,7 @@ evidence that its outputs are what the current code makes from the current input
 
 | # | stage | script | inputs | outputs | cost (court7) |
 |---|---|---|---|---|---|
-| 0 | proxy | ffmpeg (in `run.py`) | `video.source.path` | `work/<m>/proxy/match_360p10.mp4`, `match_720p25.mp4`, `audio_16k.wav` (court7: `work/proxy/`, via match_config) | ~3 h (decode-bound) |
+| 0 | proxy | ffmpeg, one pass (in `run.py`) | `video.source.path` | `work/<m>/proxy/match_360p10.mp4`, `match_720p25.mp4`, `audio_16k.wav` (court7: `work/proxy/`, via match_config) | ~3 h (decode-bound) |
 | 1 | calibrate | `pipeline/calib_setup.py` + `pipeline/calibrate.py` | `calibration_points.json` or a same-camera match's guides -> `data/<m>/calibration_guides.json`, source frames | `data/<m>/calibration.json` (+ copy in `work/<m>/`), overlays in `work/<m>/calib_check/` | ~1 min |
 | 2 | activity | `pipeline/activity.py` | 360p proxy, audio, court region (match_config `activity` or from the calibration) | `work/<m>/activity.csv`, `rallies_candidates.csv` (court7: `work/`) | minutes |
 | 3 | astra_overview | `pipeline/astra_annotate.py overview`, `astra_merge.py overview` | 360p proxy, `prompts/overview_*_v1.txt` | `work/<m>/astra/overview_<k>.json`, `data/<m>/astra/overview.json` | 1 call per 45 min |

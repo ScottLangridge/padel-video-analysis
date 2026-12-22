@@ -34,7 +34,6 @@ from artefacts import ROOT  # noqa: E402
 from tools.ball.markers import viewer_markers  # noqa: E402
 
 import ball_config  # noqa: E402
-from ball_config import BURNED_IN_MASKS  # noqa: E402
 import config  # noqa: E402
 import artefacts  # noqa: E402
 import match_cli  # noqa: E402
@@ -130,7 +129,7 @@ class PlayerBoxes:
         return out
 
 
-def logo_mask(h, w, masks=BURNED_IN_MASKS):
+def logo_mask(h, w, masks=()):
     """True where proposals may lie: everywhere but the burned-in overlays (ball_config.burned_in_masks)."""
     return apply_masks(np.ones((h, w), bool), masks, False)
 
@@ -170,7 +169,7 @@ BODY = 0.4          # score factor inside a (10 % padded) player box
 BODY_SEP = 10       # proposals on one body closer than this are duplicates
 
 
-def proposals(a, b, c, k=SHOW, boxes=(), masks=BURNED_IN_MASKS):
+def proposals(a, b, c, k=SHOW, boxes=(), masks=()):
     """Tracker-independent ball proposals in frame b: [(x, y, score, kind)], proxy px, best first.
 
     m: brightness max(G, R) above both neighbouring frames (the ball on the dark court);

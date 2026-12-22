@@ -1,0 +1,143 @@
+# The pipeline worker
+
+`pipeline/worker.py` (code: `pipeline/jobs/`) drives matches through the pipeline unattended: upload,
+`new`, calibration, the free local stages, then, once Scott has confirmed the players and match facts
+and approved the Astra spend, Astra + ball + shots + fuse. It runs **one phase of one match at a time**
+(the 4-core home server is shared with Jellyfin), survives restarts of the web app and of the server
+(a stopped phase resumes from the stages' own checkpoints), and pushes a phone notification when a
+match needs Scott, waits for Astra credits, is done or failed.
+
+It never runs stage code itself: every phase is a `run.py` subprocess, so the stage table, caching,
+fingerprints and the per-match lock (docs/PIPELINE.md) apply unchanged.
+
+## Ops (homeserver)
+
+```bash
+docker compose --profile worker up -d worker            # start (restart: unless-stopped: survives reboots)
+docker compose logs -f worker                           # its log (one line per state change / request)
+docker compose stop worker                              # stop: the running run.py is stopped, the job queued again
+docker compose run --rm pipeline python pipeline/worker.py status            # every job (or --match ID, --json)
+docker compose run --rm pipeline python pipeline/worker.py submit run --match ID
+docker compose run --rm pipeline python pipeline/worker.py submit approve --match ID     # the estimate it showed
+docker compose run --rm pipeline python pipeline/worker.py submit confirm --match ID --item players --item facts
+```
+
+- Service `worker` in `compose.yaml`: the pipeline image, `cpu_shares: 64` like `pipeline`, the same mounts
+  (repo at its host path, `~/.codex`, `~/.config/Ultralytics`) plus `~/.config/ntfy` read-only. Profile
+  `worker`: a plain `docker compose up -d` (`~/scripts/docker/update-all.sh`) neither starts nor stops it.
+- A phase's output goes to `work/<m>/logs/<time>-<phase>.log` (the job record names the current one).
+- Without Docker: `python3 pipeline/worker.py serve` from the repo root (`--once`: stop when idle).
+- Tests: `tests/pipeline/test_worker.py` (fake run.py, temp queue via `PADEL_QUEUE_DIR`, `PADEL_NOTIFY=0`).
+  The live worker ignores `zz-test-*` matches.
+
+## Requests
+
+A request is a JSON file in `work/_queue/requests/`, named `<UTC time>-<random>-<kind>.json` so that name
+order is submission order. Write it atomically: to a dot-named temp file in the same folder, then rename
+(files starting with `.` are ignored). `jobs/requests.py submit()` does this for Python clients; the web app
+writes the same files. The worker takes them in order between polls (every 2 s while a phase runs, every
+5 s when idle), appends `{"request", "req", "ok", "error", "at"}` to `work/_queue/requests.jsonl` and deletes
+the file. Every request may carry `"by"` (who asked; shown in the log).
+
+| kind | fields | effect |
+|---|---|---|
+| `new` | `video` (path, absolute or repo-relative; must exist), optional `match_id`, `title`, `astra` (default true) | a job for the match `run.py new` would create (`match_id`, else an existing match with that source video, else from the file name: `court3_2026-12-19_1100`), starting with `run.py new` (skipped when the match_config exists) |
+| `run` | `match`, optional `astra` | run / continue: queued at its current phase (from the start of the local phase when done or cancelled). A match with a match_config but no job gets one |
+| `approve` | `match`, optional `calls`, `input_tokens` | store the Astra approval (default: the estimate in the job's `astra_approval` need, else a fresh one) and continue |
+| `confirm` | `match`, `items` (list of `players`, `facts`) | record that Scott confirmed them (the web app writes the facts themselves, e.g. match_config, before sending this) and continue |
+| `retry` | `match`, optional `stage` (a local stage) | queued again at the failed phase; with `stage`, `run.py --match M --stage S` runs first (forced rerun). Astra stages resume by themselves: retry without `stage` |
+| `cancel` | `match` | stops the match's running `run.py` (its process group) and marks the job `cancelled`; `run` restarts it |
+
+An invalid request (unknown kind, missing field, a running match for `run`/`retry`/`new`) is logged with its
+error and dropped.
+
+## States
+
+`work/<m>/job.json` `state`:
+
+| state | meaning | leaves by |
+|---|---|---|
+| `queued` | runnable; the oldest queued job runs next (skipped while another `run.py` holds the match's lock) | the worker |
+| `running` | a phase's `run.py` is running (`live` has the stage, % and ETA) | the phase ending |
+| `needs_you` | `needs`: one or more of `calibration`, `players`, `facts`, `astra_approval` (with `estimate`), `astra_login` | `confirm` / `approve` / `run`; `calibration` also when calibration points or guides appear; `astra_login` also when the free login check passes again (re-checked every 15 min) |
+| `waiting_credits` | an Astra runner stopped on credits / rate limit (exit 3); `wait_until` = then + 5 h | the time passing, or `run` |
+| `done` | every stage ran (or the free ones, with `astra: false`) | `run` |
+| `failed` | `error`: `stage`, `rc`, `message` (log tail), `log` | `retry` / `run` |
+| `cancelled` | stopped by `cancel` | `run` |
+
+Phases (`phase`): `new` (`run.py new`: probe, match_config, prompts, proxies, stills, calibration reuse) ->
+`local` (`run.py all --no-astra`; exit 2 from `calibrate` = needs you `calibration`) -> `gate` (no
+subprocess: with `astra` true, `players` and `facts` must be confirmed, and when Astra calls are due the
+stored approval must cover the estimate; else needs you) -> `astra` (`run.py all --use-approval`: the Astra
+stages and the ones that need them; exit 3 = waiting for credits, exit 5 = the approval does not cover a
+stage's exact call count, needs you `astra_approval` with the new estimate; codex refusing the login =
+needs you `astra_login`) -> `end`. The decisions are `pipeline/jobs/outcome.py` (pure, tested).
+
+"Waiting for you" and "waiting for credits" are normal states, not failures. A phase that cannot start
+because a person's `run.py` holds the match's lock stays queued.
+
+## Status
+
+The web app reads, per match, `work/<m>/job.json` (written only by the worker, atomically):
+
+```json
+{"match": "court3_2026-12-19_1100", "state": "running", "phase": "local", "astra": true,
+ "needs": [], "wait_until": null, "error": null, "confirmed": {"players": "2026-12-22T10:00:00"},
+ "live": {"stage": "players", "stage_started_at": "...", "percent": 41.7, "done": 25, "total": 60,
+          "unit": "chunks", "eta_s": 2900, "updated_at": "..."},
+ "log": "work/court3_2026-12-19_1100/logs/20261222-100000-local.log", "video_s": 3579.0,
+ "queued_at": "...", "created_at": "...", "updated_at": "...", "history": [{"at", "state", "phase", "note"}],
+ "notified": {"state": "needs_you", "needs": ["players"]}}
+```
+
+- `needs[]`: `{"id", "text"}` (+ `estimate` for `astra_approval`: `calls`, `input_tokens`, `output_tokens`,
+  `rows[]` per Astra stage). The texts are `jobs/contract.py` `NEEDS`.
+- `live` is rewritten every 10 s while running (null otherwise). `percent`/`done`/`total` only for stages
+  that report progress; `eta_s` null when unknown.
+- `error.log` / `log`: tail these for the log view.
+- `work/_queue/worker.json`: the worker's heartbeat (`pid`, `started_at`, `heartbeat_at`, `running`); a
+  heartbeat older than a minute means the worker is not running.
+- `python pipeline/worker.py status --json`: all of it in one document.
+
+## Progress
+
+One convention (`pipeline/progress.py`): a stage that can count its work writes
+`work/<m>/progress/<stage>.json` = `{"stage", "done", "total", "unit", "updated_at"}`. Today: `proxy`
+(seconds of source encoded, from `ffmpeg -progress`; the three proxies are made in one decode since
+2026-12-22), `players` (detection chunks), `ball` (rallies tracked). Other stages are indeterminate.
+`run.py all` / `--stage` records which stage runs now in `work/<m>/progress/_run.json`
+(`orchestrator/run_record.py`: stage, start times, exit codes, the failed stage, an uncovered approval).
+
+ETA (`jobs/eta.py`): from the stage's progress since it started when it has advanced, else the stage's
+rate (seconds of wall time per second of video) times the video length minus the time spent. Rates are
+learnt per stage on this machine (`work/_queue/rates.json`, median of the last 5 runs of >= 60 s), seeded
+from the bench numbers (`SEED_RATES`).
+
+## Astra approval
+
+The worker never pays for Astra without a stored approval: `work/<m>/astra_approval.json`
+(`orchestrator/astra_approval.py`; written by the worker on an `approve` request): the approved `calls` and
+`input_tokens`, the estimate shown, and the Astra usage at that moment. `run.py all --use-approval` checks
+the run's estimate and then each Astra stage's exact call count against what is left (approved minus what
+was paid since: every cached paid answer counts) and exits 5 before any call when it does not fit. Without
+the flag nothing changed for people: an interactive "y" or `--yes-astra`, never the file.
+
+From the CLI, until the web has its button: `python pipeline/worker.py submit approve --match ID` approves
+the estimate the job shows (`worker.py status --match ID`), or pass `--calls N --input-tokens N`.
+
+## Astra login
+
+Before the Astra phase the worker runs the free check `jobs/astra_login.py`: `codex login status` and
+`codex plugin list`, which reports the 401 of a dead refresh token (2026-12-19). A failed check, or an
+Astra stage failing with a 401 / "could not be refreshed" in its log, is needs you `astra_login`; fix it with
+`docker compose run --rm pipeline codex login --device-auth`, then `submit run` (or wait: re-checked every
+15 min).
+
+## Notifications
+
+`jobs/notify.py`: a Pushover push on entering `needs_you` (and on a new reason while in it), `waiting_credits`,
+`done` and `failed`, with a link to `http://homeserver:3000/?match=<m>&view=pipeline` (`PADEL_APP_URL`
+overrides the base). One per change: `job.notified` remembers the last one and is cleared when the job runs
+again. The user key comes from `~/.config/ntfy/ntfy.yml` (`pushover: user_key`, mounted read-only; never in
+the repo); the app token from `pushover: api_token` there, else `$PUSHOVER_API_TOKEN`, else ntfy's public
+default token (what the `ntfy` CLI itself uses). `PADEL_NOTIFY=0` turns them off.

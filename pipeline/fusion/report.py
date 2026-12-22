@@ -52,10 +52,10 @@ def render(ctx: ReportContext) -> str:
     if inp.tr.ok:
         n_cov = sum(1 for r in R if r["prov"]["sides"]["source"] == "cv")
         lines += [f"- player tracks: to {inp.tr.t_end:.0f} s of {inp.source['duration']:.0f} s; "
-                  f"sides from tracks in {n_cov}/{len(R)} rallies (rest from the overview)",
+                  f"sides from tracks in {n_cov}/{len(R)} rallies (rest from {ctx.source.sides_fallback[2]})",
                   f"- hits with a tracked hitter position: {cs.get('hits_with_position', 0)}/{cs.get('hits', 0)}"]
     else:
-        lines.append("- player tracks: none (sides from the overview, no contact positions)")
+        lines.append(f"- player tracks: none (sides from {ctx.source.sides_fallback[2]}, no contact positions)")
     tsx = stats.trim
     lines += [f"- rally ends (post-point trimming): {tsx.get('hits_trimmed', 0)} post-point hits cut in "
               f"{tsx.get('rallies_hits_trimmed', 0)} rallies (ball net/out flight + endings "

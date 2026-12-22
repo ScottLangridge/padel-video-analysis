@@ -49,6 +49,18 @@ Legend: [ ] todo · [~] in progress · [x] done · [-] dropped. History of finis
 ## Pipeline
 - [ ] Shot types: the local classifier (`shots.py`) has shipped and beats Astra on the hand labels (43/55 vs 28/55), but is still weak; next round with more labels in data/<m>/labels/shot_types.json.
 - [ ] Hits: a detection-level phantom test (does one ballistic path explain the detections across the claimed hit?) in the ball stage (docs/PIPELINE.md "The audit").
+- [~] Add match wizard (feature branch add-match): the worker is built (branch am-worker, docs/WORKER.md). Open: the
+  web side (wizard + Pipeline tab read `work/<m>/job.json`, write request files, approve / confirm buttons, log tail);
+  start the service (`docker compose --profile worker up -d worker`) once the web side is merged.
+- [ ] Worker follow-ups: ETA for the Astra stages from the exact call count (now a per-video-second rate); ball
+  progress covers the tracking only (candidate detection before it is indeterminate); a progress record for
+  `appearance`/`shots` pose; own Pushover app token in ntfy.yml (`api_token`) if ntfy's shared default is ever rate-limited.
+- [ ] court7 after the am-worker merge: its match_config gained `ball` (the old code defaults, identical behaviour),
+  so `status` shows every stage after calibrate stale by `match_config.json`. Evidence that it cannot change
+  outputs: `ball_config` returns exactly the old defaults (tests/pipeline/test_ball_config.py) and nothing else reads
+  `ball`; then `run.py accept --match court7_2026-12-16 --stage ...` (docs/PIPELINE.md "Fingerprints").
+- [ ] court3: `detect.crop_y0` 186 in its match_config is now what derive_tiles gives (even rounding): the
+  WORKAROUND note can go.
 
 ## Infrastructure (homeserver)
 - [x] Docker: one image for the app and the pipeline, web as a compose service (2026-12-19, LOGBOOK; meta/ENVIRONMENT.md "Docker").

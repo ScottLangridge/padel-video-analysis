@@ -175,8 +175,8 @@ python3 pipeline/run.py all --match <id>              # + Astra: prints calls/to
 python3 pipeline/run.py status --match <id>           # or the app's Pipeline tab
 ```
 
-- `new` probes the video, writes `data/<id>/match_config.json`, makes the proxies (~2× real
-  time) and a player-free background still, and **tries to reuse an earlier calibration** if the
+- `new` probes the video, writes `data/<id>/match_config.json`, makes the proxies (one decode of
+  the source) and a player-free background still, and **tries to reuse an earlier calibration** if the
   camera is in the same position (≤ 3 px RMS, or ≤ 6 px "nudged"). If that fails, click the court
   landmarks at `http://localhost:3000/calibrate.html?match=<id>` and run `run.py calibrate --match <id>`
   ([CALIBRATION](docs/CALIBRATION.md#new-match)).
@@ -186,6 +186,8 @@ python3 pipeline/run.py status --match <id>           # or the app's Pipeline ta
 - `--no-astra` gives rallies from local CV only, with no shots, servers, winners or scores.
 - CV stages are slow on this CPU (players ~1.6 h, ball 2–4 h) and resumable. Details:
   [PIPELINE](docs/PIPELINE.md#process-a-new-match).
+- Unattended: the `worker` service runs these one match at a time and pushes to Scott's phone when a
+  match needs him (calibration, players, facts, the Astra approval) or is done ([WORKER](docs/WORKER.md)).
 
 ## Astra usage (court7)
 

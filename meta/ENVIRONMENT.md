@@ -35,6 +35,7 @@ docker compose up -d web                                # the app on :3000, rest
 docker compose run --rm pipeline scripts/test.sh        # tests / pipeline, at low CPU priority
 docker compose run --rm pipeline python pipeline/run.py status --match <id>
 docker compose run --rm pipeline bash                   # a shell
+docker compose --profile worker up -d worker            # the unattended pipeline worker (docs/WORKER.md)
 ```
 
 - Image: ubuntu:24.04 (the host's ffmpeg 6.1.1 and Python 3.12.3), Node 24.14.1, the requirements in
@@ -51,6 +52,10 @@ docker compose run --rm pipeline bash                   # a shell
 - `network_mode: host` and `HOST=0.0.0.0`: the server listens on every interface, as the old systemd unit did.
   LAN and tailnet clients can read (`data/`, `work/`); writes need a loopback client (`src/server.js`
   `isLoopback`). With published ports the host's own browser would arrive from the bridge IP and be read-only.
+- `worker` (profile `worker`, `restart: unless-stopped`): `python pipeline/worker.py serve`, the unattended
+  pipeline worker (docs/WORKER.md). Same image, mounts and `cpu_shares` as `pipeline`, plus `~/.config/ntfy`
+  read-only (the Pushover user key for its phone pushes). `docker compose up -d` without the profile
+  (update-all) leaves it alone; `docker compose stop worker` queues the running job again (it resumes on start).
 - `pipeline` has `cpu_shares: 64` (cgroup cpu.weight 12 vs 100 for the other containers): idle-time speed
   is the host's, under load Jellyfin & co. win. Threads are unchanged (4 CPUs, torch/OpenVINO as on the host).
 - Playwright/Chromium are **host-only** (`~/browser-tools`): UI snapshot baselines are screenshots from the
