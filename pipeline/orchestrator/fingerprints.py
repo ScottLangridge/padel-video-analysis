@@ -133,3 +133,18 @@ def match_lock(m: str):
             yield
         finally:
             fcntl.flock(f, fcntl.LOCK_UN)
+
+
+def lock_held(m: str) -> bool:
+    """Is a run.py holding the match's lock right now (match_lock)? For callers that would rather wait
+    than start a run.py that exits at once (the worker)."""
+    p = state_path(m).with_suffix(".lock")
+    if not p.exists():
+        return False
+    with open(p) as f:
+        try:
+            fcntl.flock(f, fcntl.LOCK_EX | fcntl.LOCK_NB)
+        except BlockingIOError:
+            return True
+        fcntl.flock(f, fcntl.LOCK_UN)
+    return False

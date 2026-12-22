@@ -6,10 +6,12 @@
         stills, try to reuse an earlier match's calibration (same camera), print the next steps
   python3 pipeline/run.py calibrate --match ID
         clicked landmarks (web/calibrate.html) or a same-camera match -> guides -> calibrate.py
-  python3 pipeline/run.py all --match ID [--no-astra | --yes-astra] [--dry-run]
+  python3 pipeline/run.py all --match ID [--no-astra | --yes-astra | --use-approval] [--dry-run]
         every stage that is missing or stale, in order. Before any Astra stage: a cost estimate
         and --yes-astra or an interactive yes. --no-astra runs everything that needs no Astra
-        (rallies from the local in-play score; no shots, servers or winners)
+        (rallies from the local in-play score; no shots, servers or winners). --use-approval (the
+        worker, docs/WORKER.md): the stored approval work/<m>/astra_approval.json must cover the
+        calls, else exit 5 before any call
   python3 pipeline/run.py status --match ID [--json]     per-stage state; --json without --match: all
   python3 pipeline/run.py accept --match ID --stage S [--stage S ...]
         record the current fingerprints of the named stages with outputs: their outputs count as
@@ -96,6 +98,8 @@ def main(argv=None) -> int:
     g.add_argument("--yes-astra", action="store_true", help="spend Astra credits without asking")
     if sub == "all":
         g.add_argument("--no-astra", action="store_true", help="skip every Astra stage and what needs it")
+        g.add_argument("--use-approval", action="store_true",
+                       help="unattended: spend only within work/<m>/astra_approval.json, else exit 5 (docs/WORKER.md)")
     else:
         ap.add_argument("--status", action="store_true", help="only report stage freshness")
     a = ap.parse_args(argv)
@@ -107,7 +111,7 @@ def main(argv=None) -> int:
     kinds = {s["name"]: s["kind"] for s in stages(m)}
     if mode == MODE_NO_ASTRA and any(kinds[s] != "local" for s in a.stage or []):
         ap.error("--no-astra with an Astra stage in --stage: drop one of them")
-    return execute(m, a.stage, mode, a.dry_run, a.yes_astra)
+    return execute(m, a.stage, mode, a.dry_run, a.yes_astra, getattr(a, "use_approval", False))
 
 
 if __name__ == "__main__":

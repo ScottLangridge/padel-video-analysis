@@ -98,7 +98,7 @@ def cmd_new(a) -> int:
             shutil.copy2(f, pdir / f.name)
     print(f"[new] Astra prompt templates -> {rel(pdir)}")
     if not a.no_proxy:
-        print("[new] proxies (decode-bound: about 2x real time for a 1080p50 source)")
+        print("[new] proxies (one decode of the source; progress in work/<m>/progress/proxy.json)")
         if (rc := make_proxies(m)) != 0:
             return rc
     print("[new] calibration stills")
