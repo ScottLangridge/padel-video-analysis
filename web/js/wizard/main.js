@@ -7,13 +7,14 @@
 // docs/WEB.md "Add match wizard".
 import { h } from "../ui/dom.js";
 import { jobStatus, sendRequest, playerNames, listMatches } from "../jobs/api.js";
-import { steps, currentStep, headline, workerLine, liveLine, approvalOf, approvalText, fmtTokens, appUrl, wizardUrl, STATE_TEXT } from "../jobs/status.js";
+import { steps, currentStep, headline, workerLine, liveLine, approvalOf, approvalText, fmtTokens, appUrl, wizardUrl, qualityNeed, STATE_TEXT } from "../jobs/status.js";
 import { uploadFile, waitForMatch, resubmit, fmtBytes } from "./upload.js";
 import { renderFacts } from "./facts.js";
 import { renderPlayers } from "./players.js";
 import { poller } from "./poll.js";
 
 const POLL_MS = 3000;
+const APPROVAL_SCOPE = "Each run asks again: this approval covers this run only, up to the estimate shown. It ends when the run finishes or is cancelled. A retry after a failure or a credits wait uses what is left of it.";
 const params = new URLSearchParams(location.search);
 const root = document.getElementById("wz-app");
 const sub = document.getElementById("wz-sub");
@@ -78,7 +79,7 @@ function waitScreen(id) {
       if (r.match) location.replace(wizardUrl(r.match));
       else {
         // A refusal can be passing ("<match> is running"): the same file can be sent again.
-        msg.className = "wz-msg wz-error"; msg.textContent = `The worker could not use the file: ${r.error}`;
+        msg.className = "wz-msg wz-error"; msg.textContent = `The worker refused this upload: ${r.error}`;
         const again = h("button.wz-btn.wz-primary", { type: "button" }, "Send it to the worker again");
         again.addEventListener("click", () => { again.disabled = true; resubmit(id).then(() => waitScreen(id), (e) => { msg.textContent = `Not sent: ${e.message}`; again.disabled = false; }); });
         msg.after(h("div.wz-actions", again));
@@ -96,7 +97,7 @@ function matchScreen(m) {
 
   const astraBody = (el) => {
     const a = approvalOf(st.job);
-    if (!a) { el.replaceChildren(h("p.wz-hint", "Asked once the players and the facts are confirmed. This approval covers this run only; a later re-run asks again.")); return; }
+    if (!a) { el.replaceChildren(h("p.wz-hint", `Asked once the players and the facts are confirmed. ${APPROVAL_SCOPE}`)); return; }
     const msg = h("p.wz-msg", { role: "status" });
     const yes = h("button.wz-btn.wz-primary", { type: "button" }, `Approve: ${approvalText(a)}`);
     yes.addEventListener("click", async () => {
@@ -107,7 +108,7 @@ function matchScreen(m) {
     el.replaceChildren(
       h("table.wz-table", h("tr", h("th", "Stage"), h("th", "Calls"), h("th", "Input"), h("th", "Output")),
         a.rows.map((r) => h("tr", h("td", r.stage), h("td", r.calls), h("td", fmtTokens(r.input_tokens)), h("td", fmtTokens(r.output_tokens))))),
-      h("p.wz-hint", "Credits come from the Codex plan; the dollars are the API list price, for scale. Cached answers are never paid twice. This approval covers this run only; a later re-run asks again."),
+      h("p.wz-hint", `Credits come from the Codex plan; the dollars are the API list price, for scale. Cached answers are never paid twice. ${APPROVAL_SCOPE}`),
       h("div.wz-actions", yes), msg);
   };
 
@@ -140,6 +141,18 @@ function matchScreen(m) {
     if (id === "players") return renderPlayers(el, st, { names, onSaved: () => { playerNames(m).then((n) => { names = n; }); refresh(); } });
     if (id === "astra") return astraBody(el);
     if (id === "process" || id === "prepare") return processBody(el);
+    if (id === "calibration" && qualityNeed(st.job)) {
+      // The fit failed the worker's quality gate: refine the points, or go on as it is (`run`).
+      const msg = h("p.wz-msg", { role: "status" });
+      const go = h("button.wz-btn.wz-ghost", { type: "button" }, "Go on as it is");
+      go.addEventListener("click", async () => {
+        go.disabled = true;
+        try { await sendRequest(m, { kind: "run" }); msg.textContent = "Sent: the worker goes on with this calibration."; refresh(); }
+        catch (e) { msg.textContent = `Not sent: ${e.message}`; msg.className = "wz-msg wz-error"; go.disabled = false; }
+      });
+      return el.replaceChildren(h("p.wz-hint", "Moving or adding points on the calibration page and confirming them makes the worker fit the court again."),
+        h("div.wz-actions", h("a.wz-btn.wz-primary", { href: `/calibrate.html?match=${encodeURIComponent(m)}` }, "Open the calibration page"), go), msg);
+    }
     if (id === "calibration") {
       return el.replaceChildren(h("p.wz-hint", "On the calibration page the AI's proposal is pre-placed on a still of the empty court (dashed rings, marked AI): drag a point that is off, add or remove points, then press Confirm points. The worker continues by itself."),
         h("div.wz-actions", h("a.wz-btn.wz-primary", { href: `/calibrate.html?match=${encodeURIComponent(m)}` }, "Open the calibration page")));

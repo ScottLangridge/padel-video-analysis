@@ -60,6 +60,8 @@ const pyKinds = Object.fromEntries([...contract.match(/^KINDS = \{([\s\S]*?)^\}/
 check(JSON.stringify(pyKinds) === JSON.stringify(queueLib.KINDS), "src/lib/queue.js KINDS = pipeline/jobs/contract.py KINDS");
 const pyItems = [...contract.match(/^CONFIRM_ITEMS = \(([^)]*)\)/m)[1].matchAll(/"(\w+)"/g)].map((x) => x[1]);
 check(JSON.stringify(pyItems) === JSON.stringify(queueLib.CONFIRM_ITEMS), "CONFIRM_ITEMS agree");
+const { CALIBRATION_QUALITY_TEXT } = await import("../../web/js/jobs/status.js");
+check(contract.match(/^CALIBRATION_QUALITY_TEXT = "([^"]*)"/m)?.[1] === CALIBRATION_QUALITY_TEXT, "CALIBRATION_QUALITY_TEXT agrees with pipeline/jobs/contract.py");
 const pyPhaseKinds = [...readFileSync(path.join(root, "pipeline/schema.py"), "utf8").match(/^PHASE_KINDS = \(([^)]*)\)/m)[1].matchAll(/"(\w+)"/g)].map((x) => x[1]);
 check(JSON.stringify(pyPhaseKinds) === JSON.stringify(require("../../src/lib/phases.js").PHASE_KINDS), "PHASE_KINDS agree with pipeline/schema.py");
 

@@ -33,6 +33,13 @@ check(c.calibration.state === "needs" && /AI pass failed: claude timed out/.test
 c = byId(steps({ ...base, job: job({ state: "needs_you", phase: "local", needs: [{ id: "calibration", text: "Check" }] }),
   files: { ...base.files, calibration_points: { status: "confirmed" } } }));
 check(c.calibration.state === "sent", "confirmed on the page, the worker has not noticed yet: sent");
+const qJob = job({ state: "needs_you", phase: "local", needs: [{ id: "calibration", text: "x", quality: true, error: "landmark RMS 3.1 px > 2.5", at: "2026-12-22T10:00:00" }] });
+c = byId(steps({ ...base, job: qJob, files: { ...base.files, calibration: true, calibration_points: { status: "confirmed", saved: "2026-12-01T10:00:00Z" } } }));
+check(c.calibration.state === "needs" && /fit looks poor.*RMS 3\.1/.test(c.calibration.text), `poor fit: needs you with the reason (${c.calibration.text})`);
+c = byId(steps({ ...base, job: qJob, files: { ...base.files, calibration: true, calibration_points: { status: "confirmed", saved: "2026-12-23T10:00:00Z" } } }));
+check(c.calibration.state === "sent", "poor fit: points saved after it = sent");
+c = byId(steps({ ...base, job: qJob, pending: [{ kind: "run" }] }));
+check(c.calibration.state === "sent", "poor fit: go on as it is (run pending) = sent");
 c = byId(steps({ ...base, job: job({ phase: "calib" }) }));
 check(c.calibration.state === "running" && c.prepare.state === "done" && c.process.state === "waiting", "the AI pass runs");
 check(currentStep(steps({ ...base, job: job({ state: "needs_you", needs: [{ id: "calibration" }] }) })) === "calibration", "the open step is the one that needs you");

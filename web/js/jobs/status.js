@@ -25,6 +25,10 @@ export const STEPS = ["upload", "prepare", "calibration", "facts", "players", "a
 /** Needs-you ids (jobs/contract.py NEEDS) -> the wizard step that answers them. */
 export const NEED_STEP = { calibration: "calibration", facts: "facts", players: "players", astra_approval: "astra", astra_login: "process" };
 
+/** The needs-you text of a calibration that failed the worker's quality gate: pipeline/jobs/contract.py
+ * CALIBRATION_QUALITY_TEXT (its owner; tests/server/wizard-api.mjs checks the two agree). */
+export const CALIBRATION_QUALITY_TEXT = "Check the court calibration: the fit looks poor (fix the points, or Run to go on as it is)";
+
 export const wizardUrl = (m, step = null) => `/wizard.html?match=${encodeURIComponent(m)}${step ? `#${step}` : ""}`;
 export const appUrl = (m) => `/?match=${encodeURIComponent(m)}`;
 
@@ -84,8 +88,13 @@ export function approvalOf(job) {
 /** One line for the approve button: "12 calls · 1.30M input tokens · ~$11". */
 export const approvalText = (a) => `${a.calls} call${a.calls === 1 ? "" : "s"} · ${fmtTokens(a.input_tokens)} input tokens · ${fmtTokens(a.output_tokens)} output${a.usd != null ? ` · ~$${Math.round(a.usd)} at API prices` : ""}`;
 
-/** The needs-you text of the calibration card: the AI proposal's score, or why there is none. */
+/** The calibration need of a job that failed the quality gate (docs/WORKER.md "Calibration"), or null. */
+export const qualityNeed = (job) => (job?.needs ?? []).find((x) => x.id === "calibration" && x.quality) ?? null;
+
+/** The needs-you text of the calibration card: the quality gate's reason, the AI proposal's score, or why there is none. */
 export function calibrationText(job, cp) {
+  const q = qualityNeed(job);
+  if (q) return `${CALIBRATION_QUALITY_TEXT}. ${q.error ?? ""}`.trim();
   const n = (job?.needs ?? []).find((x) => x.id === "calibration");
   const p = n?.proposal;
   if (p || cp?.status === "proposed") {
@@ -133,8 +142,12 @@ export function steps(st) {
   // Calibration (docs/WORKER.md "Calibration"): when no earlier match has the same camera the worker runs the
   // AI first pass (phase `calib`) and asks (needs `calibration`, with the proposal's score or the AI's error);
   // a person confirms on /calibrate.html (points status "confirmed"), which the worker notices by itself.
-  const cp = f.calibration_points;
-  if (needs.has("calibration") && cp && cp.status !== "proposed") add("calibration", "Calibrate the court", "sent", "Confirmed; the worker continues next.");
+  const cp = f.calibration_points, q = qualityNeed(job);
+  // A poor fit: answered by points saved after the need (`at`, the worker's local time) or a `run` ("go on as it is").
+  const refined = q && cp?.saved && Date.parse(cp.saved) > Date.parse(q.at ?? "");
+  if (q && (refined || pendingKind(st, "run"))) add("calibration", "Calibrate the court", "sent", "Answered; the worker continues next.");
+  else if (q) add("calibration", "Calibrate the court", "needs", calibrationText(job, cp));
+  else if (needs.has("calibration") && cp && cp.status !== "proposed") add("calibration", "Calibrate the court", "sent", "Confirmed; the worker continues next.");
   else if (needs.has("calibration")) add("calibration", "Calibrate the court", "needs", calibrationText(job, cp));
   else if (running && job.phase === "calib") add("calibration", "Calibrate the court", "running", "The AI places the court points (about a minute).");
   else if (cp?.status === "confirmed") add("calibration", "Calibrate the court", "done", "Confirmed by you.");

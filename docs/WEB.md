@@ -267,13 +267,18 @@ Phone-sized screens work (one column; the facts video sticks to the top while sc
    The header says whether the worker is alive (heartbeat < 1 min), the job's state, requests not yet
    taken and the last refused one. Step cards from `jobs/status.js steps()`: upload, prepare (`new`
    phase), **calibration** (running during the worker's AI pass, phase `calib`; needs `calibration` -> the
-   proposal's score or the AI's error, and a link to `/calibrate.html?match=<id>`; "sent" once
+   proposal's score or the AI's error, and a link to `/calibrate.html?match=<id>`; a fit that failed the
+   worker's quality gate (`quality`: `jobs/status.js CALIBRATION_QUALITY_TEXT`, mirrored from
+   `pipeline/jobs/contract.py`, plus the reason) adds "Go on as it is" (`run`) and is "sent" once points are
+   saved after the need's `at` or a `run` waits; otherwise "sent" once
    `calibration_points.json` is confirmed and the worker has not noticed yet, then "done"; docs/WORKER.md
    "Calibration"), **match facts** (available once the
    proxy exists; changing them later makes stages that read `match_config.json` stale), **players**
    (after the players stage), **Astra approval** (the estimate in the job's need: calls, tokens, rough $ at
    API prices; one tap approves exactly what was shown: the server accepts `approve` only while the job
-   asks and only for that estimate; the approval covers this run only, a later re-run asks again), **analysis** (stage, %, ETA, error, log, retry / run again / cancel) and **open the match**.
+   asks and only for that estimate; the page says "Each run asks again: this approval covers this run only, up
+   to the estimate shown. It ends when the run finishes or is cancelled. A retry after a failure or a credits
+   wait uses what is left of it."), **analysis** (stage, %, ETA, error, log, retry / run again / cancel) and **open the match**.
    A card is "Needs you", "You can do this now", "Sent" (answered, the worker has not taken it yet),
    "Running", "Later", "Done", "Failed" or "Skipped".
 3. **Facts** (`facts.js`): warm-up end (empty = none), match start, match end, best of 1/3/5, final set

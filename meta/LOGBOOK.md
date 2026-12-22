@@ -695,7 +695,10 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
 - `approve` is accepted only while the job needs you `astra_approval`, passes no amount (the worker takes the
   need's estimate) and a stale page's amount is refused (409). `confirm` while the job needs you only for items
   among its needs; otherwise it is a pre-confirmation. Facts saved while the job waits for something else are
-  written, the confirm waits (`deferred`). Wizard: "This approval covers this run only; a later re-run asks again."
+  written, the confirm waits (`deferred`). Wizard: "Each run asks again: this approval covers this run only, ..."
+  (the worker drops the approval at done / cancelled, branch am-fix-pipe). Calibration card: a fit that failed
+  the worker's quality gate shows CALIBRATION_QUALITY_TEXT (mirrored from contract.py, tested) + the reason, the
+  calibration page link and "Go on as it is" (`run`).
 - Write policy: the `Tailscale-Funnel-Request` header refuses a write; a proxied request (X-Forwarded-For,
   Forwarded, X-Real-IP) is refused unless `WRITE_TRUST_PROXY=1` (then the last X-Forwarded-For entry must be
   private); `*.ts.net` is no longer a default write Host. docs/WEB.md says how to add a Caddy route safely.
