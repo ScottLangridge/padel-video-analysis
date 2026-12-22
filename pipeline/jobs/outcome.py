@@ -17,18 +17,19 @@ from dataclasses import dataclass, field
 
 from orchestrator.astra_approval import NEEDS_APPROVAL
 
-from calib_status import NONE, PROPOSED
+from calib_status import NONE, PROPOSED, QUALITY_RC
 
-from .contract import (CALIBRATION_PROPOSED_TEXT, CONFIRM_ITEMS, CREDITS_WAIT_S, DONE, FAILED, NEEDS, NEEDS_YOU,
+from .contract import (CALIBRATION_PROPOSED_TEXT, CALIBRATION_QUALITY_TEXT, CONFIRM_ITEMS, CREDITS_WAIT_S, DONE, FAILED, NEEDS, NEEDS_YOU,
                        PHASE_ASTRA, PHASE_CALIB, PHASE_END, PHASE_GATE, PHASE_LOCAL, PHASE_NEW, QUEUED,
                        WAITING_CREDITS)
 
 RC_CALIBRATION = 2      # the calibrate stage: no confirmed points and no same-camera match (local_stages)
 RC_QUOTA = 3            # an Astra runner stopped on credits / rate limit (astra.py, astra_job.py)
-# codex cannot authenticate (2026-12-19: "Your access token could not be refreshed", `codex plugin list`:
-# 401 Unauthorized, "Could not parse your authentication token. Please try signing in again.")
-AUTH_RE = re.compile(r"\b401\b|unauthori[sz]ed|could not be refreshed|sign(ing)? in again|log ?in again|"
-                     r"not logged in|authentication token|refresh token", re.I)
+# codex's own words when it cannot authenticate (2026-12-19: "Your access token could not be refreshed",
+# `codex plugin list`: "401 Unauthorized", "Could not parse your authentication token. Please try signing in
+# again."). Only a hint in the failure note: needs-you `astra_login` takes a failing fresh login check.
+CODEX_AUTH_RE = re.compile(r"401 Unauthorized|could not be refreshed|sign(ing)? in again|"
+                           r"authentication token", re.I)
 LOCKED_RE = re.compile(r"is locked\)?; wait for it to finish")    # fingerprints.match_lock's refusal
 NEXT = {PHASE_NEW: PHASE_LOCAL, PHASE_LOCAL: PHASE_GATE, PHASE_ASTRA: PHASE_END}
 
@@ -46,8 +47,13 @@ def approval_need(estimate: dict | None) -> dict:
     return {"id": "astra_approval", "text": NEEDS["astra_approval"], "estimate": estimate}
 
 
-def calibration_need(proposal: dict | None = None, error: str | None = None) -> dict:
-    """needs-you `calibration`: with the AI proposal's score summary to check, or why there is none."""
+def calibration_need(proposal: dict | None = None, error: str | None = None, quality: str | None = None,
+                     at: str | None = None) -> dict:
+    """needs-you `calibration`: with the AI proposal's score summary to check, or why there is none, or
+    (quality) why the calibrate stage's fit failed the unattended gate (`at`: when; a points file changed
+    after it wakes the job)."""
+    if quality:
+        return {"id": "calibration", "text": CALIBRATION_QUALITY_TEXT, "error": quality, "quality": True, "at": at}
     if proposal:
         return {"id": "calibration", "text": CALIBRATION_PROPOSED_TEXT, "proposal": proposal}
     return {"id": "calibration", "text": NEEDS["calibration"], **({"error": error} if error else {})}
@@ -60,6 +66,12 @@ def calibration_next(calib: str | None, proposal: dict | None, note: str) -> Dec
     return Decision(NEEDS_YOU, PHASE_LOCAL, note, [calibration_need(proposal)])
 
 
+def quality_reason(log_tail: str) -> str:
+    """The calibrate stage's "calibration quality: ..." line (local_stages.quality_gate)."""
+    hits = [l.strip() for l in log_tail.splitlines() if l.strip().startswith("calibration quality:")]
+    return hits[-1].split(":", 1)[1].strip()[:400] if hits else "the fit failed the quality checks (see the log)"
+
+
 def error_message(log_tail: str, lines: int = 6, chars: int = 600) -> str:
     tail = [l for l in log_tail.splitlines() if l.strip()][-lines:]
     return "\n".join(tail)[-chars:]
@@ -67,10 +79,11 @@ def error_message(log_tail: str, lines: int = 6, chars: int = 600) -> str:
 
 def after_phase(job: dict, phase: str, rc: int, run: dict | None, log_tail: str, *,
                 now: dt.datetime | None = None, estimate: dict | None = None, calib: str | None = None,
-                proposal: dict | None = None) -> Decision:
+                proposal: dict | None = None, login: tuple[bool, str] | None = None) -> Decision:
     """The next state after `run.py` (or calib_ai.py for `calib`) ran `phase` and exited with `rc`. run: its
     run record (orchestrator/run_record.py; None for `new` and `calib`). estimate: what the approval must cover
-    (rc 5). calib: calib_status.state() now; proposal: calib_status.proposal() (the AI's score)."""
+    (rc 5). calib: calib_status.state() now; proposal: calib_status.proposal() (the AI's score). login: a
+    fresh astra_login.check() (ok, why), made by the runner only when an Astra-kind stage failed."""
     now = now or dt.datetime.now()
     failed_stage = (run or {}).get("failed_stage")
     if phase == PHASE_CALIB:
@@ -88,6 +101,10 @@ def after_phase(job: dict, phase: str, rc: int, run: dict | None, log_tail: str,
         return Decision(QUEUED, phase, "another run.py holds the match's lock: will retry")
     if phase == PHASE_LOCAL and rc == RC_CALIBRATION and failed_stage == "calibrate":
         return calibration_next(calib, proposal, "no calibration")
+    if phase == PHASE_LOCAL and rc == QUALITY_RC and failed_stage == "calibrate":
+        why = quality_reason(log_tail)
+        return Decision(NEEDS_YOU, PHASE_LOCAL, f"calibration quality: {why}",
+                        [calibration_need(quality=why, at=now.isoformat(timespec="seconds"))])
     if phase == PHASE_ASTRA and rc == RC_QUOTA:
         until = (now + dt.timedelta(seconds=CREDITS_WAIT_S)).isoformat(timespec="seconds")
         return Decision(WAITING_CREDITS, PHASE_ASTRA, f"Astra credits or rate limit ({failed_stage})",
@@ -95,10 +112,12 @@ def after_phase(job: dict, phase: str, rc: int, run: dict | None, log_tail: str,
     if phase == PHASE_ASTRA and rc == NEEDS_APPROVAL:
         return Decision(NEEDS_YOU, PHASE_GATE, f"the Astra approval does not cover {failed_stage or 'the run'}",
                         [approval_need(estimate)])
-    if phase == PHASE_ASTRA and AUTH_RE.search(log_tail):
-        return Decision(NEEDS_YOU, PHASE_GATE, "codex cannot log in", ["astra_login"])
+    if phase == PHASE_ASTRA and login is not None and not login[0]:
+        return Decision(NEEDS_YOU, PHASE_GATE, f"codex cannot log in: {login[1]}", ["astra_login"])
     stage = failed_stage or phase
-    return Decision(FAILED, phase, f"{stage} failed (exit {rc})",
+    hint = " (codex reported a login error, but the login check passes now)" \
+        if login is not None and CODEX_AUTH_RE.search(log_tail) else ""
+    return Decision(FAILED, phase, f"{stage} failed (exit {rc}){hint}",
                     extra={"error": {"stage": stage, "rc": rc, "message": error_message(log_tail),
                                      "log": job.get("log")}})
 

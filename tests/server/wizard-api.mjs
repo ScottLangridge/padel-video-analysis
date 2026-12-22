@@ -3,7 +3,7 @@
 // Spawns src/server.js with a temporary worker queue ($PADEL_QUEUE_DIR) and upload folder ($PADEL_UPLOAD_DIR),
 // so no request ever reaches a live worker, and a temporary match zz-test-wizard-<pid> under data/ and work/.
 import { spawn, execFileSync } from "node:child_process";
-import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, mkdtempSync } from "node:fs";
+import { mkdirSync, writeFileSync, readFileSync, rmSync, existsSync, readdirSync, mkdtempSync, utimesSync } from "node:fs";
 import { createRequire } from "node:module";
 import http from "node:http";
 import net from "node:net";
@@ -14,8 +14,7 @@ import { TEMP_PREFIX, check, done, root, skipPart } from "../lib/harness.mjs";
 const require = createRequire(import.meta.url);
 const policy = require("../../src/lib/policy.js");
 const { badPhases } = require("../../src/lib/phases.js");
-const { safeName } = require("../../src/api/uploads.js");
-const { pickFrame } = require("../../src/lib/playerstill.js");
+const { pickFrame, startLineup } = require("../../src/lib/playerstill.js");
 const queueLib = require("../../src/lib/queue.js");
 
 const M = `${TEMP_PREFIX}wizard-${process.pid}`;
@@ -23,6 +22,8 @@ const dataDir = path.join(root, "data", M), workDir = path.join(root, "work", M)
 const tmp = mkdtempSync(path.join(os.tmpdir(), "padel-wizard-"));
 const QUEUE = path.join(tmp, "queue"), UPLOADS = path.join(tmp, "uploads");
 const reqDir = path.join(QUEUE, "requests");
+process.env.PADEL_UPLOAD_DIR = UPLOADS;      // for expireStale() called in this process
+const { safeName, expireStale } = require("../../src/api/uploads.js");
 
 // --- pure parts ---------------------------------------------------------------------------------
 // Write policy: private clients, Host names a rebinding page cannot have.
@@ -30,10 +31,27 @@ for (const a of ["127.0.0.1", "::1", "::ffff:192.168.1.20", "10.0.0.5", "172.20.
   check(policy.privateAddress(a), `private client ${a}`);
 }
 for (const a of ["8.8.8.8", "::ffff:1.2.3.4", "172.32.0.1", "100.128.0.1", "2001:db8::1", ""]) check(!policy.privateAddress(a), `public client ${a} refused`);
-for (const n of ["localhost", "127.0.0.1", "[::1]", "homeserver", "192.168.1.5", "padel.homeserver", "homeserver.tail1234.ts.net", "nas.local"]) {
+for (const n of ["localhost", "127.0.0.1", "[::1]", "homeserver", "192.168.1.5", "padel.homeserver", "nas.local"]) {
   check(policy.writeHostTrusted(n), `write Host ${n} trusted`);
 }
-for (const n of ["evil.example", "homeserver.evil.example", "ts.net", "", "a.b.c.com"]) check(!policy.writeHostTrusted(n), `write Host ${n} refused`);
+for (const n of ["evil.example", "homeserver.evil.example", "ts.net", "homeserver.tail1234.ts.net", "", "a.b.c.com"]) check(!policy.writeHostTrusted(n), `write Host ${n} refused`);
+process.env.WRITE_HOSTS = ".tail1234.ts.net";
+check(policy.writeHostTrusted("homeserver.tail1234.ts.net") && !policy.writeHostTrusted("x.other.ts.net"), "a tailnet name only through $WRITE_HOSTS");
+delete process.env.WRITE_HOSTS;
+// Proxies: a Funnel request is public; a proxied request (the peer is the proxy) is not trusted unless $WRITE_TRUST_PROXY.
+const fakeReq = (headers, peer = "127.0.0.1") => ({ socket: { remoteAddress: peer }, headers: { host: "padel.homeserver", "content-type": "application/json", ...headers } });
+check(policy.writeRefused(fakeReq({})) === null, "a direct private write is accepted");
+check(/Funnel/.test(policy.writeRefused(fakeReq({ "tailscale-funnel-request": "?1" }))?.[1]), "write through a Tailscale Funnel refused");
+for (const hdr of [{ "x-forwarded-for": "192.168.1.9" }, { forwarded: "for=1.2.3.4" }, { "x-real-ip": "10.0.0.2" }]) {
+  check(/reverse proxy/.test(policy.writeRefused(fakeReq(hdr))?.[1]), `proxied write refused without WRITE_TRUST_PROXY (${Object.keys(hdr)[0]})`);
+}
+process.env.WRITE_TRUST_PROXY = "1";
+check(policy.writeRefused(fakeReq({ "x-forwarded-for": "6.6.6.6, 100.73.1.2" })) === null, "trusted proxy: the last X-Forwarded-For entry is the client");
+check(policy.writeRefused(fakeReq({ "x-forwarded-for": "100.73.1.2, 8.8.8.8" }))?.[0] === 403, "trusted proxy: a public client refused");
+check(policy.writeRefused(fakeReq({ "x-forwarded-for": "10.0.0.2" }, "8.8.8.8"))?.[0] === 403, "a public peer is never a trusted proxy");
+check(policy.writeRefused(fakeReq({ forwarded: "for=10.0.0.2" }))?.[0] === 403, "trusted proxy without X-Forwarded-For refused");
+check(policy.clientLabel(fakeReq({ "x-forwarded-for": "100.73.1.2" })) === "web 100.73.1.2", "the request's `by` names the proxied client");
+delete process.env.WRITE_TRUST_PROXY;
 
 // The request kinds and phase kinds agree with the Python owners.
 const contract = readFileSync(path.join(root, "pipeline/jobs/contract.py"), "utf8");
@@ -42,6 +60,8 @@ const pyKinds = Object.fromEntries([...contract.match(/^KINDS = \{([\s\S]*?)^\}/
 check(JSON.stringify(pyKinds) === JSON.stringify(queueLib.KINDS), "src/lib/queue.js KINDS = pipeline/jobs/contract.py KINDS");
 const pyItems = [...contract.match(/^CONFIRM_ITEMS = \(([^)]*)\)/m)[1].matchAll(/"(\w+)"/g)].map((x) => x[1]);
 check(JSON.stringify(pyItems) === JSON.stringify(queueLib.CONFIRM_ITEMS), "CONFIRM_ITEMS agree");
+const { CALIBRATION_QUALITY_TEXT } = await import("../../web/js/jobs/status.js");
+check(contract.match(/^CALIBRATION_QUALITY_TEXT = "([^"]*)"/m)?.[1] === CALIBRATION_QUALITY_TEXT, "CALIBRATION_QUALITY_TEXT agrees with pipeline/jobs/contract.py");
 const pyPhaseKinds = [...readFileSync(path.join(root, "pipeline/schema.py"), "utf8").match(/^PHASE_KINDS = \(([^)]*)\)/m)[1].matchAll(/"(\w+)"/g)].map((x) => x[1]);
 check(JSON.stringify(pyPhaseKinds) === JSON.stringify(require("../../src/lib/phases.js").PHASE_KINDS), "PHASE_KINDS agree with pipeline/schema.py");
 
@@ -78,6 +98,15 @@ const f0 = pickFrame(pj, 0, [0, 20]);
 check(f0 && f0.i === 2 && f0.t === 0.4 && f0.boxes.length === 4, "player frame: skips interpolated and unsure samples");
 pj.players.P4.bx.fill(700); pj.players.P4.by.fill(200);
 check(pickFrame(pj, 0, [0, 20]) === null, "player frame: overlapping boxes refused");
+
+// Teams at the match start (pipeline/lineup_rules.py lineups(): override, else players.json; A = P1's pair).
+const lus = { lineups: [{ t0: 0, teams: { A: ["P1", "P2"], B: ["P3", "P4"] }, near: "A" }, { t0: 900, teams: { A: ["P1", "P4"], B: ["P2", "P3"] }, near: "B" }] };
+const atStart = (t0) => startLineup(lus, { phases: [{ kind: "match", t0, t1: t0 + 10 }] });
+check(JSON.stringify(atStart(100)) === JSON.stringify({ teams: { A: ["P1", "P2"], B: ["P3", "P4"] }, near: "A" }), "line-up at the match start: the first one");
+check(atStart(1000).teams.A.join() === "P1,P4" && atStart(1000).near === "B", "line-up at the match start: a later one (the warm-up had others)");
+check(startLineup(lus, { lineups: [{ from_s: 0, teams: { A: ["P2", "P3"], B: ["P1", "P4"] }, near: "A" }] }).teams.A.join() === "P1,P4"
+  && startLineup(lus, { lineups: [{ from_s: 0, teams: { A: ["P2", "P3"], B: ["P1", "P4"] }, near: "A" }] }).near === "B", "match_config override first; team A is P1's pair");
+check(startLineup(null, {}) === null && startLineup({ lineups: [] }, {}) === null, "no line-up before player tracking");
 
 // --- the server --------------------------------------------------------------------------------
 mkdirSync(dataDir, { recursive: true }); mkdirSync(workDir, { recursive: true });
@@ -118,17 +147,24 @@ try {
   check((await req("POST", `/api/jobs/${TEMP_PREFIX}nobody/requests`, { headers: JSONH, body: { kind: "run" } })).status === 404, "unknown match refused");
   check((await req("POST", `/api/jobs/${M}/requests`, { headers: JSONH, body: { kind: "new", video: "/etc/passwd" } })).status === 400, "new only through an upload");
   check((await req("POST", `/api/jobs/${M}/requests`, { headers: JSONH, body: { kind: "confirm", items: ["calibration"] } })).status === 400, "confirm: only players / facts");
-  check((await req("POST", `/api/jobs/${M}/requests`, { headers: JSONH, body: { kind: "approve", calls: -1 } })).status === 400, "approve: whole numbers");
+  check((await req("POST", `/api/jobs/${M}/requests`, { headers: JSONH, body: { kind: "approve" } })).status === 409, "approve refused: no job asks for it");
   check((await req("POST", `/api/jobs/${M}/requests`, { body: { kind: "run" } })).status === 415, "request without JSON content type refused");
   check((await req("POST", `/api/jobs/${M}/requests`, { headers: { ...JSONH, Origin: "http://evil.example" }, body: { kind: "run" } })).status === 403, "cross-origin request refused");
   check((await req("POST", `/api/jobs/${M}/requests`, { headers: { ...JSONH, "Sec-Fetch-Site": "cross-site" }, body: { kind: "run" } })).status === 403, "cross-site request refused");
-  check((await req("POST", `/api/jobs/${M}/requests`, { headers: JSONH, body: { kind: "approve", calls: 12, input_tokens: 600000, by: "x" } })).status === 202, "approve accepted");
+  const needsJob = (state, needs, extra = {}) => writeFileSync(path.join(workDir, "job.json"), JSON.stringify({ match: M, state, phase: "gate", astra: true, needs, confirmed: {}, ...extra }));
+  needsJob("needs_you", [{ id: "facts", text: "Facts" }]);
+  check((await req("POST", `/api/jobs/${M}/requests`, { headers: JSONH, body: { kind: "approve" } })).status === 409, "approve refused while the job needs something else");
+  needsJob("needs_you", [{ id: "astra_approval", text: "Approve", estimate: { calls: 12, input_tokens: 600000 } }]);
+  check((await req("POST", `/api/jobs/${M}/requests`, { headers: JSONH, body: { kind: "approve", calls: 13, input_tokens: 600000 } })).status === 409, "approve refused: not the estimate shown now (stale tab)");
+  check((await req("POST", `/api/jobs/${M}/requests`, { headers: JSONH, body: { kind: "approve", calls: -1 } })).status === 409, "approve refused: a client-chosen amount");
+  check((await req("POST", `/api/jobs/${M}/requests`, { headers: JSONH, body: { kind: "confirm", items: ["players"] } })).status === 409, "confirm refused while the job needs something else");
+  check((await req("POST", `/api/jobs/${M}/requests`, { headers: JSONH, body: { kind: "approve", calls: 12, input_tokens: 600000, by: "x" } })).status === 202, "approve accepted while the job asks for it");
   const names = requests().sort();
   check(names.length === 2 && names.every((n) => /^\d{8}T\d{12}Z-[0-9a-f]{6}-(run|approve)\.json$/.test(n)), "request files named <UTC time>-<random>-<kind>.json");
   check(!readdirSync(reqDir).some((n) => n.startsWith(".")), "no temp files left (atomic: dot temp, then rename)");
   const [r1, r2] = names.map(readReq);
   check(r1.kind === "run" && r1.match === M && /^web /.test(r1.by) && /^\d{4}-\d\d-\d\dT\d\d:\d\d:\d\d$/.test(r1.at), "run request shape (by, local at)");
-  check(r2.kind === "approve" && r2.calls === 12 && r2.input_tokens === 600000 && r2.by !== "x", "approve request: the estimate shown, `by` set by the server");
+  check(r2.kind === "approve" && !("calls" in r2) && !("input_tokens" in r2) && r2.by !== "x", "approve request: no client amounts (the worker takes the need's estimate), `by` set by the server");
   // The worker's own validator accepts what the web writes.
   const py = process.env.PYTHON || (existsSync(path.join(root, ".venv/bin/python")) ? path.join(root, ".venv/bin/python") : "python3");
   try {
@@ -158,6 +194,16 @@ try {
   check(f1.status === 200 && cfg.phases[0].t0 === 12.3 && cfg.phases[0].t1 === 3000 && cfg.title === "Wizard test", "facts written to match_config (rounded, rest kept)");
   check(f1.json.request && readReq(f1.json.request).kind === "confirm" && readReq(f1.json.request).items[0] === "facts", "facts: a confirm facts request follows");
   check((await req("PUT", `/api/jobs/${M}/facts`, { headers: JSONH, body: { phases: [{ kind: "match", t0: 0, t1: 9000 }] } })).status === 400, "facts past the video end refused");
+  const jobBefore = readFileSync(path.join(workDir, "job.json"), "utf8");
+  needsJob("needs_you", [{ id: "calibration", text: "Calibrate" }]);
+  const nReq = requests().length;
+  const f2 = await req("PUT", `/api/jobs/${M}/facts`, { headers: JSONH, body: { phases: [{ kind: "match", t0: 20, t1: 3000 }] } });
+  check(f2.status === 200 && f2.json.deferred === true && f2.json.request === null && requests().length === nReq, "facts saved while the job waits for calibration: the confirm waits");
+  needsJob("running", []);
+  const pre = await req("POST", `/api/jobs/${M}/requests`, { headers: JSONH, body: { kind: "confirm", items: ["players"] } });
+  check(pre.status === 202, "confirm ahead of the gate (job running) accepted");
+  rmSync(path.join(reqDir, pre.json.request));
+  writeFileSync(path.join(workDir, "job.json"), jobBefore);
   check((await req("PUT", `/api/jobs/${M}/facts`, { headers: { ...JSONH, Host: "evil.example" }, body: { phases: good } })).status === 403, "facts: foreign Host refused");
 
   // --- overrides before match.json (player names in the wizard)
@@ -206,6 +252,12 @@ try {
   rmSync(path.join(workDir, "job.json"));
   writeFileSync(path.join(QUEUE, "requests.jsonl"), JSON.stringify({ request: newReq, req: nr, ok: false, error: "new: not a video" }) + "\n");
   check((await req("GET", url)).json.error === "new: not a video", "upload: the worker's error is shown");
+  const re = await req("POST", `${url}/submit`, { headers: JSONH, body: {} });
+  const meta = JSON.parse(readFileSync(path.join(UPLOADS, id, "upload.json"), "utf8"));
+  check(re.status === 200 && re.json.request !== newReq && re.json.pending === true && re.json.error === null && existsSync(path.join(reqDir, re.json.request)),
+    "refused upload sent again: a fresh `new` request");
+  check(meta.refused?.[0] === newReq && meta.request === re.json.request, "the refused request is kept in the upload's record");
+  rmSync(path.join(reqDir, re.json.request));
   check((await req("GET", "/api/uploads/u1/../../x")).status !== 200 && [400, 404].includes((await req("GET", "/api/uploads/..%2f..%2fetc")).status), "upload ids: no path traversal");
 
   // --- player check
@@ -214,12 +266,47 @@ try {
   try { execFileSync("ffmpeg", ["-hide_banner", "-loglevel", "error", "-f", "lavfi", "-i", "testsrc=size=320x180:rate=25", "-t", "4", "-y", path.join(workDir, "proxy.mp4")]); }
   catch { ff = false; }
   writeFileSync(path.join(dataDir, "match_config.json"), JSON.stringify({ ...cfg, phases: [{ kind: "match", t0: 0, t1: 3 }] }));
+  const lu = (await req("GET", `/api/jobs/${M}`)).json.lineup;
+  check(lu?.teams?.A?.join() === "P1,P2" && lu.near === null, "status: the line-up at the match start");
   if (ff) {
     const pc = await req("GET", `/api/jobs/${M}/players?k=0`);
-    check(pc.status === 200 && pc.json.players.length === 4 && pc.json.players[2].team === "B" && pc.json.t < 3, "player check: four players with boxes in the match phase");
+    check(pc.status === 200 && pc.json.players.length === 4 && pc.json.players[2].team === "B" && pc.json.t < 3 && pc.json.lineup.teams.B.join() === "P3,P4",
+      "player check: four players with boxes in the match phase, teams from the line-up");
     check(existsSync(path.join(root, pc.json.image.slice(1))), "player check: the frame is written under work/<m>/wizard/");
   } else skipPart("ffmpeg not found: player frame not taken");
   check((await req("GET", `/api/jobs/${M}/players?k=99`)).status === 400, "player check: k range");
+
+  // --- the Pipeline tab: an AI proposal is not shown as clicked landmarks
+  writeFileSync(path.join(dataDir, "calibration_points.json"), JSON.stringify({ image_size: [320, 180], points: { far_left_corner: [1, 2] }, status: "proposed" }));
+  const ps = await req("GET", `/api/status?match=${M}`);
+  if (ps.status === 200) check(ps.json.calibration?.points_status === "proposed", "status: calibration points_status");
+  else skipPart(`pipeline status unavailable: ${ps.body.slice(0, 80)}`);
+
+  // --- disk: a new upload needs room for itself and what the unfinished ones still have to receive
+  const free = await import("node:fs/promises").then((f) => f.statfs(UPLOADS)).then((s) => s.bavail * s.bsize);
+  const GB40 = 40 * 1024 ** 3, MARGIN = 2 * 1024 ** 3;
+  if (free < 30 * GB40) {
+    let made = 0, last;
+    for (let i = 0; i < 31; i++) {
+      last = await mk({ name: `big${i}.mp4`, size: GB40 });
+      if (last.status !== 201) break;
+      made++;
+    }
+    check(last.status === 507 && made === Math.max(0, Math.floor((free - MARGIN) / GB40)), `disk check counts the unfinished uploads (${made} of 40 GB fit in ${(free / 1e9).toFixed(0)} GB)`);
+  } else skipPart("more than 1.2 TB free: the disk sum check is not exercised");
+
+  // --- abandoned uploads expire; finished ones stay
+  const mkOld = (uid, complete, days) => {
+    const d = path.join(UPLOADS, uid); mkdirSync(d, { recursive: true });
+    writeFileSync(path.join(d, "upload.json"), JSON.stringify({ id: uid, name: "x.mp4", size: 10, ...(complete ? { complete_at: "2026-01-01T00:00:00" } : {}) }));
+    const f = path.join(d, complete ? "x.mp4" : ".x.mp4.part"); writeFileSync(f, "12345");
+    const t = new Date(Date.now() - days * 86400e3);
+    for (const p of [f, path.join(d, "upload.json")]) utimesSync(p, t, t);
+  };
+  mkOld("u20260101-000000-aaaaaa", false, 30); mkOld("u20260101-000000-bbbbbb", false, 1); mkOld("u20260101-000000-cccccc", true, 30);
+  const gone = await expireStale();
+  check(gone.includes("u20260101-000000-aaaaaa") && !existsSync(path.join(UPLOADS, "u20260101-000000-aaaaaa")), "an unfinished upload idle for a month is deleted");
+  check(existsSync(path.join(UPLOADS, "u20260101-000000-bbbbbb")) && existsSync(path.join(UPLOADS, "u20260101-000000-cccccc")), "a recent unfinished and an old finished upload stay");
 } finally {
   srv.kill();
   rmSync(dataDir, { recursive: true, force: true }); rmSync(workDir, { recursive: true, force: true }); rmSync(tmp, { recursive: true, force: true });

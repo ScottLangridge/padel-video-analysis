@@ -11,12 +11,16 @@ from __future__ import annotations
 
 import datetime as dt
 import json
+import re
 import secrets
 from pathlib import Path
 
 import jsonio
+from orchestrator.new_match import MATCH_ID
 
 from .contract import CONFIRM_ITEMS, KINDS, request_log, requests_dir
+
+STAGE_NAME = re.compile(r"^[a-z0-9_]{1,40}$")      # as src/lib/queue.js
 
 
 def submit(kind: str, *, by: str = "cli", **fields) -> Path:
@@ -35,19 +39,28 @@ def submit(kind: str, *, by: str = "cli", **fields) -> Path:
 
 
 def validate(req) -> str | None:
-    """None when `req` is a well-formed request, else what is wrong."""
+    """None when `req` is a well-formed request, else what is wrong. The same checks as the web's
+    src/lib/queue.js validateRequest (types, MATCH_ID), so nothing malformed reaches the worker's handlers."""
     if not isinstance(req, dict) or req.get("kind") not in KINDS:
         return f"unknown request kind {req.get('kind') if isinstance(req, dict) else req!r}; kinds: {', '.join(KINDS)}"
     missing = [f for f in KINDS[req["kind"]] if not req.get(f)]
     if missing:
         return f"{req['kind']}: missing {', '.join(missing)}"
+    for k in ("match", "match_id"):
+        if k in req and not (isinstance(req[k], str) and MATCH_ID.match(req[k])):
+            return f"bad {k} (must match {MATCH_ID.pattern})"
+    for k, limit in (("video", 4096), ("title", 200), ("by", 200)):
+        if k in req and not (isinstance(req[k], str) and len(req[k]) <= limit):
+            return f"{k} must be a string of at most {limit} characters"
+    if "stage" in req and not (isinstance(req["stage"], str) and STAGE_NAME.match(req["stage"])):
+        return "retry: bad stage name"
     if req["kind"] == "confirm":
         items = req["items"]
-        if not isinstance(items, list) or not set(items) <= set(CONFIRM_ITEMS):
+        if not isinstance(items, list) or not all(isinstance(i, str) for i in items) or not set(items) <= set(CONFIRM_ITEMS):
             return f"confirm: items must be a list of {', '.join(CONFIRM_ITEMS)}"
     if req["kind"] == "approve":
         for k in ("calls", "input_tokens"):
-            if k in req and (not isinstance(req[k], int) or req[k] < 0):
+            if k in req and (not isinstance(req[k], int) or isinstance(req[k], bool) or req[k] < 0):
                 return f"approve: {k} must be a whole number >= 0"
     if "astra" in req and not isinstance(req["astra"], bool):
         return "astra must be true or false"

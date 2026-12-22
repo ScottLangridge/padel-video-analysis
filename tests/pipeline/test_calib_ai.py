@@ -200,6 +200,23 @@ class Status(unittest.TestCase):
             calib_ai.propose(self.m, prior="none", drift=False, ask=stub)
         self.assertEqual(json.loads((self.data / "calibration_points.json").read_text())["status"], CS.CONFIRMED)
 
+    def test_confirmed_during_the_call_is_kept(self):
+        """Check-then-write: a person confirms points while Claude answers; the proposal must not replace them."""
+        (self.data / "match_config.json").write_text(json.dumps({"match_id": self.m, "video": {"source": {
+            "path": "assets/none.mp4", "duration": 600.0, "width": 1920, "height": 1080}}}))
+        (self.work / "calib").mkdir(parents=True)
+        cv2.imwrite(str(self.work / "calib" / "background.jpg"), self.draw_court())
+        mine = {"image_size": list(SIZE), "points": {"far_T": px("far_T")}, "status": CS.CONFIRMED}
+
+        def stub(blocks, schema, model):
+            (self.data / "calibration_points.json").write_text(json.dumps(mine))     # the web's Confirm points
+            return answer(A.AI_LANDMARKS), {"model": "stub", "input_tokens": 1}
+
+        with self.assertRaises(SystemExit):
+            calib_ai.propose(self.m, prior="none", drift=False, ask=stub)
+        self.assertEqual(json.loads((self.data / "calibration_points.json").read_text()), mine)
+        self.assertEqual(len(list(calib_ai.ai_dir(self.m).glob("answer_*.json"))), 1, "the paid answer stays cached")
+
 
 class ClaudeCli(unittest.TestCase):
     def test_result_of(self):
@@ -231,6 +248,16 @@ class ClaudeCli(unittest.TestCase):
                 self.assertIn("seeded", claude_cli.seed_credential())
                 self.assertEqual((cfg / ".credentials.json").read_text(), '{"t": 1}')
                 self.assertEqual((cfg / ".credentials.json").stat().st_mode & 0o777, 0o600)
+                # with expiresAt: the container's refreshed (newer) copy is kept, a newer host copy wins
+                cred = lambda t: json.dumps({"claudeAiOauth": {"accessToken": f"a{t}", "expiresAt": t}})  # noqa: E731
+                seed.write_text(cred(100))
+                self.assertIn("seeded", claude_cli.seed_credential())             # private copy had no expiresAt
+                (cfg / ".credentials.json").write_text(cred(200))                  # the container CLI refreshed
+                self.assertIn("kept", claude_cli.seed_credential())
+                self.assertEqual(claude_cli.expires_at(cfg / ".credentials.json"), 200)
+                seed.write_text(cred(300))                                         # the host refreshed later
+                self.assertIn("seeded", claude_cli.seed_credential())
+                self.assertEqual(claude_cli.expires_at(cfg / ".credentials.json"), 300)
             finally:
                 for k, v in old.items():
                     os.environ.pop(k, None) if v is None else os.environ.__setitem__(k, v)

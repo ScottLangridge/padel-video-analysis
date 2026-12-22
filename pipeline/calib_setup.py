@@ -204,7 +204,7 @@ def reuse(match: str, only: str | None = None) -> dict:
             g["check_times"] = check_times(float(C.load(match)["video"]["source"]["duration"]))
             g["_doc"] = (f"Guides reused from {other} by pipeline/calib_setup.py reuse "
                          f"({dt.date.today().isoformat()}): {r['why']}. " + g.get("_doc", ""))
-            g["_reused_from"] = {k: r[k] for k in ("from", "rms_px", "max_px")}
+            g["_reused_from"] = {k: r[k] for k in ("from", "rms_px", "max_px", "inlier_frac")}
             write_guides(match, g)
             break
     report = {"match": match, "ok": any(r["ok"] for r in tried), "tried": tried,

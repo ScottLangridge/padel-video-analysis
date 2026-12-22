@@ -56,9 +56,9 @@ TILES = (4, 2)              # no prior: the frame in this many crops (columns, r
 TILE_ZOOM = 1.5
 MARGIN = 44                 # ruler margin around every image (px)
 SNAP_MAX_PX = 12.0          # a point snaps to the refined line crossing when this close (always, when the fit is ok)
-OK_RMS_PX = 2.5             # score ok: refined-landmark homography RMS ...
-OK_MIN_INLIER = 0.3         # ... every guide line's inlier fraction (side-wall edges: ~0.45-0.6 on good fits) ...
-OK_DRIFT_PX = 2.0           # ... drift median at every check time
+# score ok: refined-landmark homography RMS <= OK_RMS_PX, every guide line's inlier fraction >= OK_MIN_INLIER,
+# drift median <= OK_DRIFT_PX at every check time (calib_status: the same limits gate unattended runs) ...
+from calib_status import OK_DRIFT_PX, OK_MIN_INLIER, OK_RMS_PX  # noqa: E402
 OK_MIN_POINTS = 6           # ... and at least this many points
 
 
@@ -219,6 +219,15 @@ def existing_status(match: str) -> str | None:
     return calib_status.points_status(match)
 
 
+def refuse_human_points(match: str, force: bool) -> None:
+    """SystemExit when data/<m>/calibration_points.json holds a person's points (never replaced without
+    --force). Checked before the Claude call and again just before the write; the answer stays cached."""
+    st = existing_status(match)
+    if st not in (None, CS.PROPOSED) and not force:
+        raise SystemExit(f"calib_ai: {artefacts.artefact_rel(match, 'calibration_points')} holds points a person "
+                         f"clicked or confirmed (status {st}); not replacing them (--force to)")
+
+
 def answer_path(match: str, key: str) -> Path:
     """The cached answer for these inputs (prompt, images, model, schema): one file per key."""
     return ai_dir(match) / f"answer_{key}.json"
@@ -228,10 +237,7 @@ def propose(match: str, model: str = claude_cli.DEFAULT_MODEL, prior: str | None
             fresh: bool = False, force: bool = False, dry_run: bool = False, ask=claude_cli.ask) -> dict | None:
     """The whole first pass; returns the calibration_points.json written (None on --dry-run).
     `ask` is claude_cli.ask (tests pass a stub). SystemExit when nothing can be proposed."""
-    st = existing_status(match)
-    if st not in (None, CS.PROPOSED) and not force:
-        raise SystemExit(f"calib_ai: {artefacts.artefact_rel(match, 'calibration_points')} holds points a person "
-                         f"clicked or confirmed (status {st}); not replacing them (--force to)")
+    refuse_human_points(match, force)
     bg = CS.background(match)
     size = (bg.shape[1], bg.shape[0])
     prior_m, H0 = prior_homography(match, size, prior)
@@ -273,6 +279,7 @@ def propose(match: str, model: str = claude_cli.DEFAULT_MODEL, prior: str | None
           "notes": rec["answer"].get("notes", ""), "score": sc}
     doc = A.proposal_doc(size, snapped, ai)
     p = artefacts.artefact(match, "calibration_points")
+    refuse_human_points(match, force)       # again: a person may have confirmed points during the call (~1 min)
     jsonio.write_json(p, doc, indent=1, newline=True)
     print(f"calib_ai: wrote {CS.rel(p)}: {len(snapped)} points, proposed (needs a person's confirmation); "
           f"score {'OK' if sc['ok'] else 'NOT OK'}: {sc['why']}")

@@ -167,6 +167,27 @@ def astra_usage(m: str) -> dict:
     return {**tot, "by_kind": by_kind}
 
 
+def paid_usage(m: str) -> dict:
+    """Paid calls and input tokens for the Astra approval budget (astra_approval): like astra_usage, but
+    also every paid attempt that left no result.json. Per answer folder under work/<m>/astra/: the
+    attempts in its attempts.json (astra.py records every attempt; "quota" refusals cost nothing), and at
+    least the result.json's own call when the folder predates attempts.json. Read-only; it feeds no cache key."""
+    calls = tokens = 0
+    root = artefacts.work_dir(m) / "astra"
+    folders = {p.parent for pat in ("**/attempts.json", "**/result.json") for p in root.glob(pat)}
+    for d in folders:
+        try:
+            att = json.loads((d / "attempts.json").read_text()) if (d / "attempts.json").exists() else []
+            res = json.loads((d / "result.json").read_text()) if (d / "result.json").exists() else None
+        except (OSError, ValueError):
+            continue
+        paid = [a for a in att if isinstance(a, dict) and a.get("status") != "quota"]
+        res_tokens = int(((res or {}).get("usage") or {}).get("input_tokens") or 0) if isinstance(res, dict) else 0
+        calls += max(len(paid), 1 if res is not None else 0)
+        tokens += max(sum(int(a.get("input_tokens") or 0) for a in paid), res_tokens)
+    return {"calls": calls, "input_tokens": tokens}
+
+
 def astra_todo(st: dict, m: str) -> dict:
     """The paid calls the stage's own runner would make now, asked from the runner itself after its
     free planning commands (exact), or from the recipe when it cannot say (overview)."""

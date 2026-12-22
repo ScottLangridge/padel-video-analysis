@@ -4,6 +4,7 @@ Standard library only.
 """
 from __future__ import annotations
 
+import os
 import subprocess
 from pathlib import Path
 
@@ -99,9 +100,22 @@ def run_calibrate(m: str, dry: bool = False) -> int:
         print("  $", " ".join(cmd))
         if not dry and (rc := subprocess.call(cmd)) != 0:
             return rc
-    if not dry:
-        print(f"  check the overlays in work/{m}/calib_check/ (overlay_background.jpg): the red and green "
-              "court lines must sit on the painted lines")
+    if dry:
+        return 0
+    print(f"  check the overlays in work/{m}/calib_check/ (overlay_background.jpg): the red and green "
+          "court lines must sit on the painted lines")
+    return quality_gate(m)
+
+
+def quality_gate(m: str) -> int:
+    """Unattended runs (the worker sets calib_status.GATE_ENV): a fit with quality problems stops the run
+    here (exit calib_status.QUALITY_RC) before players, ball and Astra use it; a person checks it."""
+    problems = calib_status.quality_problems(m)
+    if problems:
+        print(f"  calibration quality: {'; '.join(problems)}")
+    if problems and os.environ.get(calib_status.GATE_ENV) == "1":
+        print(f"  unattended run ({calib_status.GATE_ENV}=1): stopping before the stages that use the calibration")
+        return calib_status.QUALITY_RC
     return 0
 
 

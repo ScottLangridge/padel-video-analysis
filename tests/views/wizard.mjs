@@ -2,7 +2,8 @@
 // the facts form <-> match_config phases (wizard/facts.js), the player crops and names (wizard/players.js),
 // the resumable upload against a stubbed server (wizard/upload.js), the header switcher (ui/matchswitch.js).
 //   node tests/views/wizard.mjs
-import { steps, currentStep, headline, workerLine, liveLine, approvalOf, approvalText, fmtEta, wizardUrl } from "../../web/js/jobs/status.js";
+import { steps, currentStep, headline, workerLine, liveLine, approvalOf, approvalText, fmtEta, wizardUrl, teamsText } from "../../web/js/jobs/status.js";
+import { poller } from "../../web/js/wizard/poll.js";
 import { parseTime, showTime, formToPhases, phasesToForm } from "../../web/js/wizard/facts.js";
 import { cropStyle, namesPatch } from "../../web/js/wizard/players.js";
 import { uploadFile, nextChunk, backoff } from "../../web/js/wizard/upload.js";
@@ -32,6 +33,13 @@ check(c.calibration.state === "needs" && /AI pass failed: claude timed out/.test
 c = byId(steps({ ...base, job: job({ state: "needs_you", phase: "local", needs: [{ id: "calibration", text: "Check" }] }),
   files: { ...base.files, calibration_points: { status: "confirmed" } } }));
 check(c.calibration.state === "sent", "confirmed on the page, the worker has not noticed yet: sent");
+const qJob = job({ state: "needs_you", phase: "local", needs: [{ id: "calibration", text: "x", quality: true, error: "landmark RMS 3.1 px > 2.5", at: "2026-12-22T10:00:00" }] });
+c = byId(steps({ ...base, job: qJob, files: { ...base.files, calibration: true, calibration_points: { status: "confirmed", saved: "2026-12-01T10:00:00Z" } } }));
+check(c.calibration.state === "needs" && /fit looks poor.*RMS 3\.1/.test(c.calibration.text), `poor fit: needs you with the reason (${c.calibration.text})`);
+c = byId(steps({ ...base, job: qJob, files: { ...base.files, calibration: true, calibration_points: { status: "confirmed", saved: "2026-12-23T10:00:00Z" } } }));
+check(c.calibration.state === "sent", "poor fit: points saved after it = sent");
+c = byId(steps({ ...base, job: qJob, pending: [{ kind: "run" }] }));
+check(c.calibration.state === "sent", "poor fit: go on as it is (run pending) = sent");
 c = byId(steps({ ...base, job: job({ phase: "calib" }) }));
 check(c.calibration.state === "running" && c.prepare.state === "done" && c.process.state === "waiting", "the AI pass runs");
 check(currentStep(steps({ ...base, job: job({ state: "needs_you", needs: [{ id: "calibration" }] }) })) === "calibration", "the open step is the one that needs you");
@@ -78,6 +86,12 @@ const back = phasesToForm(r.phases);
 check(back.warmupEnd === 537.5 && back.matchStart === 540 && back.setsA === 2 && back.winner === "A" && back.practiceAfter && back.complete, "phases -> form round trip");
 check(phasesToForm(null).bestOf === 3 && phasesToForm(null).matchStart === null, "no phases: defaults");
 
+// --- teams: from the line-up at the match start, not P1 + P2
+const tt = teamsText({ teams: { A: ["P1", "P4"], B: ["P2", "P3"] }, near: "B" }, { P1: "Scott", P4: "Dave" });
+check(tt.A === "Scott + Dave" && tt.B === "P2 + P3" && /team B starts at the near end/.test(tt.hint), `teams from the line-up: ${tt.hint}`);
+check(!/near end/.test(teamsText({ teams: { A: ["P1", "P2"], B: ["P3", "P4"] }, near: null }).hint), "no near end when the line-up does not say");
+check(/pair with P1/.test(teamsText(null).hint) && teamsText(null).A === "P1's pair", "before player tracking: team A is P1's pair");
+
 // --- players
 const cs = cropStyle([1354, 774, 195, 228], [1920, 1080], 150);
 check(cs.height === "150px" && parseFloat(cs.width) > 100 && cs.backgroundPosition.startsWith("-"), `crop style ${JSON.stringify(cs)}`);
@@ -116,6 +130,33 @@ check(nextChunk(10, 25, 8).end === 18 && nextChunk(24, 25, 8).end === 25 && back
   check(store.submitted && res.request === "r.json", "upload submitted at the end");
   check(store.bytes.length === 100 && store.bytes.every((b, i) => b === i), "every byte once, in order, after a partial chunk and a lost connection");
   check(progress.some((p) => p.retrying) && progress.at(-1).received === 100, "progress reports the retry and the end");
+}
+
+{
+  // A full disk (507) stops the upload with the server's message instead of retrying forever.
+  const fetchImpl = async (url) => (url === "/api/uploads" ? new Response(JSON.stringify({ id: "u2", received: 0, complete: false }), { status: 201 })
+    : new Response(JSON.stringify({ error: "Not enough disk space: 1.0 GB free" }), { status: 507 }));
+  const err = await uploadFile(Object.assign(new Blob([new Uint8Array(10)]), { name: "m.mp4" }), { fetchImpl, chunk: 5 }).then(() => null, (e) => e);
+  check(/disk space/.test(err?.message), "507: the upload stops with the disk message");
+}
+
+// --- polling: refresh() during an in-flight poll does not start a second loop
+{
+  const timers = new Map();
+  let nextId = 1, ticks = 0, release = null;
+  const setTimer = (fn) => { const id = nextId++; timers.set(id, fn); return id; };
+  const clearTimer = (id) => timers.delete(id);
+  const p = poller(() => { ticks++; return new Promise((res) => { release = res; }); }, () => 3000, { setTimer, clearTimer });
+  const first = p.refresh();
+  p.refresh(); p.refresh();                       // a button and the tab coming back, while the poll waits
+  release(); await Promise.resolve(); await new Promise((r) => setImmediate(r));
+  release(); await first;
+  check(ticks === 2 && timers.size === 1, `overlapping refreshes: one more tick, one timer (${ticks} ticks, ${timers.size} timers)`);
+  const [[id, fn]] = timers; timers.delete(id);
+  const t = fn(); release(); await t;
+  check(ticks === 3 && timers.size === 1, "the timer's poll schedules exactly one next one");
+  p.stop();
+  check(timers.size === 0, "stop clears the timer");
 }
 
 // --- match switcher

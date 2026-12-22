@@ -1,9 +1,10 @@
 #!/usr/bin/env python3
 """Pipeline orchestrator. docs/PIPELINE.md ("Process a new match") is the guide.
 
-  python3 pipeline/run.py new --video /path/match.mp4 [--match-id ID] [--title T]
+  python3 pipeline/run.py new --video /path/match.mp4 [--match-id ID] [--title T] [--resume]
         probe the video, write data/<id>/match_config.json, make the proxies and the calibration
-        stills, try to reuse an earlier match's calibration (same camera), print the next steps
+        stills, try to reuse an earlier match's calibration (same camera), print the next steps.
+        --resume (the worker): finish an interrupted `new` of the same video, keeping its match_config
   python3 pipeline/run.py calibrate --match ID
         clicked landmarks (web/calibrate.html) or a same-camera match -> guides -> calibrate.py
   python3 pipeline/run.py all --match ID [--no-astra | --yes-astra | --use-approval] [--dry-run]
@@ -76,6 +77,8 @@ def main(argv=None) -> int:
         ap.add_argument("--title")
         ap.add_argument("--force", action="store_true", help="rewrite an existing match_config.json")
         ap.add_argument("--no-proxy", action="store_true", help="leave the proxies to `all`")
+        ap.add_argument("--resume", action="store_true",
+                        help="the match_config exists for this same video (an interrupted `new`): keep it, finish the rest")
         return cmd_new(ap.parse_args(argv))
     match_cli.add_match_arg(ap)
     if sub == "status":

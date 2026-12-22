@@ -271,6 +271,13 @@ async function pipelineStatus(req, res, match) {
     try { await fsp.access(path.join(REPO, "data", match, "match_config.json")); } catch { return send(res, 404, "No such match (no match_config.json)"); }
   }
   const [code, body] = await runStatus(match);
+  // The calibration points' state (pipeline/calib_status.py points_status: "proposed" = the AI's, not
+  // confirmed yet; any other readable file = a person's), so the Pipeline tab does not show a proposal
+  // as clicked landmarks.
+  if (match && code === 200 && body?.calibration?.points) {
+    const doc = await fsp.readFile(path.join(REPO, "data", match, "calibration_points.json"), "utf8").then(JSON.parse, () => null);
+    return send(res, code, { ...body, calibration: { ...body.calibration, points_status: doc?.status === "proposed" ? "proposed" : "confirmed" } }, { "Cache-Control": "no-store" });
+  }
   send(res, code, body, { "Cache-Control": "no-store" });
 }
 
@@ -304,4 +311,6 @@ server.listen(PORT, HOST, () => {
   const shown = address.includes(":") ? `[${address}]` : address;
   console.log(`Padel Video Coach on http://${LAN ? shown : "localhost"}:${port}` +
               (LAN ? "  (LAN: anyone on this network can read data/ and work/; LAN / tailnet devices can save, src/lib/policy.js)" : ""));
+  uploadsApi.expireStale().then((ids) => { if (ids.length) console.log(`Deleted ${ids.length} abandoned upload(s): ${ids.join(", ")}`); },
+    (e) => console.error(`upload expiry: ${e.message}`));
 });

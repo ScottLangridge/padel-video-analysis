@@ -82,7 +82,17 @@ the guide part:
   the old guides are copied (video and check times updated) and `calibrate.py` refits everything on
   the new video. On court7's own footage: 0.99 px RMS; shifted by 4 px: accepted as nudged (4.8 px);
   8 px: refused (9.1 px); 12 px, rotated or mirrored: lines not found. Report:
-  `work/<m>/calib/reuse.json`.
+  `work/<m>/calib/reuse.json`; the accepted guides record `_reused_from` (match, RMS, max, inlier fractions).
+  The 0.35 side-wall floor, re-measured 2026-12-22 on both backgrounds: side-wall fractions of a same or
+  nudged camera were 0.46-0.58 (court3) and 0.60-0.68 (court7), and no wrong camera ever reached the inlier
+  test: court3's background with court7's guides and court7's with court3's (lines not found), court3 shifted
+  6 / 8 px (refused by RMS, 6.1 / 8.2 px) or by 12 / 30 / 60 px, 8 px down or rotated 1 deg (lines not found);
+  court3 shifted 2 / 4 px, 4 px down, 4+4 px, rotated 0.5 deg: accepted (2.3-5.8 px RMS). The RMS limits refuse
+  a moved camera; the worker's quality gate (below) is the backstop on a bad fit.
+- **Quality gate (the worker)**: an unattended run (`PADEL_CALIB_GATE=1`, set by the worker) stops after
+  `calibrate.py` when the fit is poor (`calib_status.quality_problems`: landmark RMS > 2.5 px, a line's inlier
+  fraction < 0.3, a drift median > 2 px at any check time; the AI score's limits) and asks a person
+  (docs/WORKER.md "Calibration"). court3 and court7 pass (1.0 px RMS, drift medians <= 1.13 px).
 - **New camera position: AI first pass, then a person confirms** (Scott, 2026-12-22: "an AI does the
   first pass, then the human confirms or refines"). `pipeline/calib_ai.py propose --match <m>` (about
   1 minute; one subscription Claude call through `pipeline/claude_cli.py`, the only place the pipeline

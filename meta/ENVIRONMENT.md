@@ -81,8 +81,15 @@ docker compose --profile worker up -d worker            # the unattended pipelin
   service mounts the host's `~/.claude` **read-only** at `/seed/claude` (the folder, not the file: the CLI renames
   `.credentials.json` when it refreshes the token, so a single-file mount goes stale) and sets
   `PADEL_CLAUDE_SEED=/seed/claude/.credentials.json`, `CLAUDE_CONFIG_DIR=/tmp/padel-claude`; `claude_cli.py`
-  copies only the credential into that private dir before every call, so the container never writes the host's
-  `~/.claude` and sees none of its settings (the scottcast stack on homeserver does the same). The call runs with
+  copies only the credential into that private dir before a call, and only when the host's copy is newer (its
+  `claudeAiOauth.expiresAt`) than the private one, so a token the container CLI refreshed is not overwritten by
+  the host's older copy; the container never writes the host's `~/.claude` and its CLI sees none of its
+  settings (the scottcast stack on homeserver does the same). Caveat: if refresh tokens are single-use, a
+  refresh inside the container may invalidate the host's refresh token (host CLI: `claude /login`); not seen
+  yet. Exposure: the mount is the whole `~/.claude` (transcripts, memory, settings), readable by the
+  container's processes, because the credential file sits directly in it and is replaced by rename on refresh
+  (a single-file mount goes stale); narrowing it would need a host-side copy of the credential into its own
+  folder (another moving part), so it is left as is. The call runs with
   `--safe-mode --tools "" --no-session-persistence` (images in, JSON-schema answer out, no tools). On the host the
   CLI is `~/.local/bin/claude` (native installer; `CLAUDE_BIN` overrides) with the normal `~/.claude` login.
   Not exercised in the container against the real stack yet (checked on 2026-12-22 with a throwaway image:
