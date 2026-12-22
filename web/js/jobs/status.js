@@ -55,7 +55,7 @@ export function liveLine(job) {
   const parts = [`Stage ${l.stage ?? "?"}`];
   if (pct != null) parts.push(`${Math.round(pct)} %${l.total ? ` (${l.done}/${l.total} ${l.unit ?? ""})`.replace(/ \)$/, ")") : ""}`);
   const eta = fmtEta(l.eta_s);
-  if (eta) parts.push(`about ${eta} left`);
+  if (eta) parts.push(eta === "under a minute" ? `${eta} left` : `about ${eta} left`);
   return { stage: l.stage ?? null, percent: pct, text: parts.join(" · ") };
 }
 

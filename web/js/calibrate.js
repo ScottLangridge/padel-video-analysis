@@ -300,7 +300,9 @@ async function main() {
       dirty = false;
       for (const k of pts.keys()) touched.add(k);
       msg.className = "cal-msg cal-ok";
-      msg.replaceChildren(`Confirmed ${pts.size} points. The calibration is recomputed from them by:`,
+      msg.replaceChildren(`Confirmed ${pts.size} points. The worker continues by itself (`,
+        h("a", { href: `/wizard.html?match=${encodeURIComponent(id)}` }, "back to the wizard"),
+        "); without the worker, the calibration is recomputed from them by:",
         h("code.cal-cmd", `python3 pipeline/run.py calibrate --match ${id}`));
       draw();
     } catch (err) {

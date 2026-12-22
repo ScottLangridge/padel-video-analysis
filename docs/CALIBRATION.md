@@ -76,7 +76,8 @@ the guide part:
 - **Same camera (automatic)**: `calib_setup.py reuse` takes every match with guides and a
   calibration and the same image size, newest first, refines its guide lines on the new
   background (`calibrate.detect_landmarks`) and measures how far the landmarks are from where the
-  OLD homography puts them. Every line found (inlier fraction >= 0.5) and <= 3 px RMS: same camera
+  OLD homography puts them. Every line found (inlier fraction >= 0.5; the side-wall floor edges >= 0.35, since
+  2026-12-22: court3's own 3-minute excerpt gave 0.44 on the left wall at 1.4 px RMS) and <= 3 px RMS: same camera
   position; <= 6 px RMS (max 12): camera nudged, the guides still lie within their bands. Either way
   the old guides are copied (video and check times updated) and `calibrate.py` refits everything on
   the new video. On court7's own footage: 0.99 px RMS; shifted by 4 px: accepted as nudged (4.8 px);

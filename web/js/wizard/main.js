@@ -116,7 +116,7 @@ function matchScreen(m) {
       });
       return b;
     };
-    el.replaceChildren(
+    el.replaceChildren(...[   // replaceChildren would print a null child as "null"
       live?.percent != null ? h("progress.wz-progress", { max: 100, value: live.percent }) : null,
       h("p", headline(st).detail || headline(st).text),
       job?.error?.message ? h("pre.wz-log", job.error.message.split("\n").slice(-12).join("\n")) : null,
@@ -125,7 +125,7 @@ function matchScreen(m) {
         job?.state === "failed" ? act("Retry", { kind: "retry" }, "wz-primary") : null,
         ["cancelled", "done"].includes(job?.state) || !job ? act("Run again", { kind: "run" }) : null,
         ["queued", "running", "waiting_credits", "needs_you"].includes(job?.state) ? act("Cancel", { kind: "cancel" }) : null),
-      msg);
+      msg].filter(Boolean));
   };
 
   const fill = (id, el) => {
