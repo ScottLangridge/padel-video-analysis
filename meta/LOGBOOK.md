@@ -601,3 +601,25 @@ Scott approved the proposal written after the tidy-up; set up so a tidy-up day i
 - Why: on court7 `status` showed 8 stages "not done" (`pipeline/schema.py is newer`) with current outputs, and
   `all --no-astra` would have re-run the multi-hour ball stage for identical output. To do after the merge: golden
   check, then `run.py accept --match court7_2026-12-16 --stage ...` for the stages it vouches for.
+
+## 2026-12-22 Pipeline worker for the "Add match" wizard (Claude subagent; branch am-worker)
+- `pipeline/worker.py` + `pipeline/jobs/` (contract, requests, state, outcome, eta, notify, astra_login, runner):
+  a file-based queue (request files in `work/_queue/requests/`, status in `work/<m>/job.json`, one writer each,
+  `tests/structure/test_worker_files.py`) that runs one match phase at a time as `run.py` subprocesses: `new` ->
+  `all --no-astra` -> gate (players, facts confirmed; Astra approved) -> `all --use-approval`. States queued,
+  running, needs_you, waiting_credits (5 h), done, failed, cancelled; resumes after restarts. docs/WORKER.md.
+- Astra approval for unattended runs: `run.py all --use-approval` spends only within `work/<m>/astra_approval.json`
+  (approved minus paid since), else exit 5 before any call; interactive and `--yes-astra` unchanged. Login check
+  before Astra: in the container today `codex plugin list` reports the 401 (dead refresh token, TASKS
+  "Infrastructure"), so the worker would say needs you "Astra login expired".
+- Progress: `pipeline/progress.py` files (proxy seconds, players chunks, ball rallies), `run.py` records the current
+  stage (`work/<m>/progress/_run.json`), ETA from learnt per-stage rates. Proxies now in ONE ffmpeg decode: on a
+  20 s court3 clip the three outputs are byte-identical to the three separate encodes, 7.3 s vs 10.8 s.
+- Pushover pushes (ntfy.yml's user key, mounted read-only) on needs_you / waiting_credits / done / failed, one per
+  change; one real test push sent and received ("sent").
+- Court 3 fixes: crop_y0 rounded to even (+ cache check); ids `courtN_YYYY-MM-DD_HHMM` (registered videos keep
+  theirs); ball masks and holdout per match only (court7's moved into its config, court3's 3 logos added); fuse
+  without an overview credits the players.json line-ups for the fallback sides.
+- Smoke: the real worker on a 20 s synthetic video (temp match): new (proxies, stills) -> local -> needs you
+  "calibration", as designed. compose service `worker` (profile `worker`), `docker compose config` OK; not started.
+

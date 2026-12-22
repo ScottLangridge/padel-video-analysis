@@ -2,6 +2,7 @@
 #   docker compose up -d web                                         the app on :3000 (restart: unless-stopped)
 #   docker compose run --rm pipeline python pipeline/run.py status --match <id>   pipeline / tests, low CPU priority
 #   docker compose run --rm pipeline scripts/test.sh
+#   docker compose --profile worker up -d worker                     the unattended pipeline worker (docs/WORKER.md)
 # The server's stack folder ~/docker/padel-video/compose.yaml includes this file.
 # Never run compose with sudo: paths come from ${HOME}.
 name: padel-video
@@ -48,3 +49,22 @@ services:
       - *repo
       - ${HOME}/.codex:${HOME}/.codex                             # codex login + sessions (astra.py reads them)
       - ${HOME}/.config/Ultralytics:${HOME}/.config/Ultralytics   # same YOLO settings as on the host
+
+  # The unattended pipeline worker (docs/WORKER.md): one match phase at a time through run.py, requests from
+  # work/_queue/requests/, status in work/<m>/job.json, phone pushes. Same image, mounts and CPU priority as
+  # `pipeline`; ntfy.yml (Pushover keys) read-only. Profile `worker`: a plain `docker compose up -d` (update-all)
+  # neither starts nor stops it; once started, restart: unless-stopped brings it back after a reboot.
+  worker:
+    <<: *app
+    profiles: [worker]
+    command: ["python", "pipeline/worker.py", "serve"]
+    cpu_shares: 64
+    restart: unless-stopped
+    stop_grace_period: 30s      # SIGTERM stops the running run.py and queues the job again (it resumes on start)
+    environment:
+      <<: *env
+    volumes:
+      - *repo
+      - ${HOME}/.codex:${HOME}/.codex
+      - ${HOME}/.config/Ultralytics:${HOME}/.config/Ultralytics
+      - ${HOME}/.config/ntfy:${HOME}/.config/ntfy:ro               # Pushover user key (jobs/notify.py)
